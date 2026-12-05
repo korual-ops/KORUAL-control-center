@@ -1,0 +1,29 @@
+name: KORUAL Autonomous Operations
+on:
+  pull_request:
+    paths:
+      - 'automation/**'
+      - '.github/workflows/korual-autonomous.yml'
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+permissions:
+  contents: read
+concurrency:
+  group: korual-autonomous-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node automation/engine.mjs --self-test
+      - name: Read-only health check
+        if: github.event_name != 'pull_request'
+        env:
+          KORUAL_HEALTH_TARGETS: ${{ vars.KORUAL_HEALTH_TARGETS }}
+        run: node automation/engine.mjs
