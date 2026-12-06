@@ -23,14 +23,21 @@ export async function checkHealth(base, fetcher = fetch, delay = sleep) {
     const parsed = new URL(base);
     if (parsed.protocol !== 'https:' || parsed.username || parsed.password || parsed.search || parsed.hash || parsed.pathname !== '/') throw Error();
     if (!['.vercel.app', '.up.railway.app'].some(s => parsed.hostname.endsWith(s))) throw Error();
-    url = new URL('/health', parsed);
+    url = new URL(parsed.hostname.endsWith('.vercel.app') ? '/api/health' : '/health', parsed);
   } catch { return { status: 'configuration_error', attempts: 0 }; }
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const response = await fetcher(url, { signal: AbortSignal.timeout(8000), redirect: 'manual', headers: {accept: 'application/json'} });
       const code = response.status;
+      if (response.ok) {
+        const contentType = response.headers.get('content-type') || '';
+        const isJson = /^application\/json(?:\s*;|$)/i.test(contentType);
+        if (!isJson) await response.body?.cancel();
+        const data = isJson ? await response.json().catch(() => null) : null;
+        if (data?.ok === true) return { status: 'http_reachable', attempts: attempt, httpStatus: code };
+        return { status: 'review_required', attempts: attempt, httpStatus: code };
+      }
       await response.body?.cancel();
-      if (response.ok) return { status: 'http_reachable', attempts: attempt, httpStatus: code };
       if (code < 500 && code !== 429) return { status: 'review_required', attempts: attempt, httpStatus: code };
     } catch { /* transient network error; do not log secrets */ }
     if (attempt < 3) await delay(1000 * 2 ** (attempt - 1));
@@ -69,12 +76,26 @@ async function selfTest() {
   assert.equal(authorize('payment'), 'owner_approval_required');
   assert.equal(authorize('health_check'), 'read_only_allowed');
   let calls = 0;
-  const mock = async () => ({ok: ++calls === 3, status: calls === 3 ? 200 : 503});
+  const mock = async url => {
+    assert.equal(url.pathname, '/api/health');
+    return ++calls === 3 ? Response.json({ok:true}) : new Response(null, {status:503});
+  };
   assert.deepEqual(await checkHealth('https://example.vercel.app', mock, async () => {}), {status:'http_reachable', attempts:3, httpStatus:200});
   assert.equal((await checkHealth('http://localhost', mock)).status, 'configuration_error');
   assert.equal((await checkHealth('https://example.vercel.app', async () => ({ok:false,status:403}))).attempts, 1);
   assert.equal((await run({})).healthStatus, 'not_configured');
-  console.log('11 self-test assertions passed');
+  for (const response of [
+    new Response('<html></html>', {headers:{'content-type':'text/html'}}),
+    Response.json({ok:false}),
+    new Response('{bad', {headers:{'content-type':'application/json'}}),
+  ]) {
+    assert.deepEqual(await checkHealth('https://example.vercel.app', async () => response), {status:'review_required', attempts:1, httpStatus:200});
+  }
+  assert.equal((await checkHealth('https://example.up.railway.app', async url => {
+    assert.equal(url.pathname, '/health');
+    return Response.json({ok:true});
+  })).status, 'http_reachable');
+  console.log('Self-tests passed');
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (process.argv.includes('--self-test')) await selfTest();
