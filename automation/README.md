@@ -10,3 +10,7 @@ Read-only worker, separate from the production Express server. No dependency ins
 - No automatic payments, orders, public messaging, customer changes, budgets or deployments. Unknown actions require approval. The policy is advisory for this read-only worker and must be enforced by any future write API.
 - Stop scheduled execution by disabling the workflow in GitHub Actions. No production code or database modifications are required for this version.
 - Next stages: authenticated private data connector, durable job store with idempotency keys, reconciliation and review queue, signed notification delivery and approved supplier integrations.
+
+## Verified production check
+
+Set `KORUAL_HEALTH_TARGETS` initially to `https://korual-control-center.vercel.app`. Vercel is checked at `/api/health`; Railway targets, when separately verified, are checked at `/health`. A passing response must be HTTP 2xx JSON with `ok: true`. HTML fallbacks are not healthy responses. This smoke test does not validate downstream transactions or data freshness.
