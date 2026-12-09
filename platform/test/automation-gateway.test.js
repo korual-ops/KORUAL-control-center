@@ -1,0 +1,174 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { ALLOWED_ACTIONS, authorizedInternalRequest, normalizeAction } from '../api/korual.js';
+import healthHandler from '../api/health.js';
+
+const TOKEN = 'i'.repeat(40);
+const GAS_URL = 'https://script.google.com/macros/s/DEPLOYMENT/exec';
+
+function makeRes() {
+  return {
+    statusCode: 200,
+    headers: {},
+    body: null,
+    setHeader(name, value) { this.headers[name] = value; },
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; }
+  };
+}
+
+function withEnv(overrides, fn) {
+  const saved = {};
+  for (const key of Object.keys(overrides)) {
+    saved[key] = process.env[key];
+    if (overrides[key] === undefined) delete process.env[key];
+    else process.env[key] = overrides[key];
+  }
+  return Promise.resolve()
+    .then(fn)
+    .finally(() => {
+      for (const key of Object.keys(saved)) {
+        if (saved[key] === undefined) delete process.env[key];
+        else process.env[key] = saved[key];
+      }
+    });
+}
+
+test('only explicit automation actions are accepted', () => {
+  assert.equal(normalizeAction('syncOrders'), 'syncOrders');
+  assert.equal(normalizeAction('  listRecords '), 'listRecords');
+  assert.equal(normalizeAction('deleteAll'), null);
+  assert.equal(normalizeAction(''), null);
+  assert.equal(normalizeAction(undefined), null);
+  assert.equal(ALLOWED_ACTIONS.has('ping'), true);
+});
+
+test('a bearer token of the right value and length is required', () => {
+  assert.equal(authorizedInternalRequest({ headers: {} }, TOKEN), false);
+  assert.equal(authorizedInternalRequest({ headers: { authorization: 'Bearer short' } }, TOKEN), false);
+  assert.equal(authorizedInternalRequest({ headers: { authorization: 'Bearer ' + 'x'.repeat(40) } }, TOKEN), false);
+  assert.equal(authorizedInternalRequest({ headers: { authorization: 'Basic ' + TOKEN } }, TOKEN), false);
+  assert.equal(authorizedInternalRequest({ headers: { authorization: 'Bearer ' + TOKEN } }, TOKEN), true);
+  assert.equal(authorizedInternalRequest({ headers: { authorization: 'Bearer ' + TOKEN } }, 'short'), false);
+});
+
+test('the public liveness probe reveals nothing operational', async () => {
+  const { default: handler } = await import('../api/korual.js');
+  const res = makeRes();
+  await handler({ method: 'GET', query: { action: 'ping' }, headers: {} }, res);
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(res.body, { ok: true, service: 'korual-automation-gateway' });
+  assert.equal(res.headers['Cache-Control'], 'no-store');
+
+  const otherRes = makeRes();
+  await handler({ method: 'GET', query: { action: 'listRecords' }, headers: {} }, otherRes);
+  assert.equal(otherRes.statusCode, 405);
+});
+
+test('operational calls are closed until the internal token is configured', async () => {
+  await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: undefined }, async () => {
+    const { default: handler } = await import('../api/korual.js');
+    const res = makeRes();
+    await handler({ method: 'POST', body: { action: 'summary', payload: {} }, headers: {} }, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.body.error, 'INTERNAL_AUTH_NOT_CONFIGURED');
+  });
+});
+
+test('an anonymous or wrongly signed call never reaches Apps Script', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (...args) => { calls.push(args); throw new Error('must not be called'); };
+  try {
+    await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: TOKEN }, async () => {
+      const { default: handler } = await import('../api/korual.js');
+      const anonymous = makeRes();
+      await handler({ method: 'POST', body: { action: 'listRecords', payload: { entity: 'products' } }, headers: {} }, anonymous);
+      assert.equal(anonymous.statusCode, 401);
+      assert.equal(anonymous.body.error, 'UNAUTHORIZED');
+
+      const wrong = makeRes();
+      await handler({ method: 'POST', body: { action: 'listRecords', payload: {} }, headers: { authorization: 'Bearer ' + 'x'.repeat(40) } }, wrong);
+      assert.equal(wrong.statusCode, 401);
+      assert.equal(calls.length, 0);
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('an authorised call forwards only the action, payload envelope and server secret', async () => {
+  const seen = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url, options) => {
+    seen.push({ url: String(url), options });
+    return { ok: true, status: 200, text: async () => JSON.stringify({ ok: true, records: [] }) };
+  };
+  try {
+    await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas-secret', KORUAL_INTERNAL_API_TOKEN: TOKEN }, async () => {
+      const { default: handler } = await import('../api/korual.js');
+      const res = makeRes();
+      await handler({
+        method: 'POST',
+        body: { action: 'listRecords', payload: { entity: 'products' }, injected: true },
+        headers: { authorization: 'Bearer ' + TOKEN, 'content-type': 'application/json' }
+      }, res);
+      assert.equal(res.statusCode, 200);
+      assert.equal(seen.length, 1);
+      assert.match(seen[0].url, /^https:\/\/script\.google\.com\//);
+      assert.match(seen[0].url, /action=listRecords/);
+      const forwarded = JSON.parse(seen[0].options.body);
+      assert.deepEqual(Object.keys(forwarded).sort(), ['action', 'payload', 'secret']);
+      assert.equal(forwarded.secret, 'gas-secret');
+      assert.equal(forwarded.injected, undefined);
+      assert.equal(seen[0].options.redirect, 'follow');
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('oversized payloads and a non-Google upstream are refused', async () => {
+  await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: TOKEN }, async () => {
+    const { default: handler } = await import('../api/korual.js');
+    const large = makeRes();
+    await handler({
+      method: 'POST',
+      body: { action: 'createRecord', payload: { entity: 'products', record: { SKU: 'x'.repeat(40 * 1024) } } },
+      headers: { authorization: 'Bearer ' + TOKEN }
+    }, large);
+    assert.equal(large.statusCode, 413);
+  });
+
+  await withEnv({ KORUAL_GAS_URL: 'https://evil.example/exec', KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: TOKEN }, async () => {
+    const { default: handler } = await import('../api/korual.js');
+    const res = makeRes();
+    await handler({ method: 'POST', body: { action: 'summary', payload: {} }, headers: { authorization: 'Bearer ' + TOKEN } }, res);
+    assert.equal(res.statusCode, 502);
+    assert.equal(res.body.error, 'KORUAL_UPSTREAM_INVALID');
+  });
+});
+
+test('health reports readiness without leaking the spreadsheet id', async () => {
+  await withEnv({
+    KORUAL_GAS_URL: GAS_URL,
+    KORUAL_GAS_SECRET: 'gas',
+    KORUAL_INTERNAL_API_TOKEN: TOKEN,
+    KORUAL_SPREADSHEET_ID: '1-XYUbU6Os5q7P_9qFnTFmkva3o0KhrgPHd-AyA6-bts'
+  }, async () => {
+    const res = makeRes();
+    await healthHandler({}, res);
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ok, true);
+    assert.equal(res.body.upstream, 'ready');
+    assert.equal(JSON.stringify(res.body).includes('1-XYUbU6'), false);
+    assert.equal(JSON.stringify(res.body).includes('spreadsheet'), false);
+  });
+
+  await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: undefined }, async () => {
+    const res = makeRes();
+    await healthHandler({}, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.body.ok, false);
+  });
+});

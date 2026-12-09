@@ -10,7 +10,7 @@ import './roadmap.css';
 import './premium.css';
 
 const sheetsUrl = 'https://docs.google.com/spreadsheets/d/1-XYUbU6Os5q7P_9qFnTFmkva3o0KhrgPHd-AyA6-bts/edit';
-const links = { sheets: sheetsUrl, drive: 'https://drive.google.com/drive/u/1/home', github: 'https://github.com/korual-ops/KORUAL-control-center', vercel: 'https://vercel.com/korual-ops-projects/korual-control-center-1xoe', script: 'https://script.google.com/u/1/home/projects/1bsmTlQME7petvQ5dydYU9n-c53qWpMjadwQ8-waOi0T4J8W3QEDpP1GN/edit' };
+const links = { sheets: sheetsUrl, drive: 'https://drive.google.com/drive/u/1/home', github: 'https://github.com/korual-ops/KORUAL-control-center', vercel: 'https://vercel.com/korual-ops-projects/korual-control-center-1xoe', script: 'https://script.google.com/home' };
 const actions = [
   { id: 'syncProducts', title: '상품 동기화', description: '상품 마스터와 판매 상태를 갱신합니다.', cadence: '필요 시', icon: Boxes },
   { id: 'syncOrders', title: '주문 동기화', description: '신규 주문과 결제 상태를 수집합니다.', cadence: '필요 시', icon: PackageCheck },

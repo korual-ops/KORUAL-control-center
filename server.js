@@ -5,6 +5,7 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import jwt from 'jsonwebtoken';
 import { createClient } from '@supabase/supabase-js';
+import { createOperatorRouter } from './lib/operator-router.mjs';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -278,7 +279,17 @@ app.get('/platform/summary', (_req, res) => {
   res.json({ ok: true, platform: 'KORUAL Super Platform', version: '1.2.0', database: 'Supabase', modules: ['commerce', 'travel', 'ai-agent', 'business', 'finance', 'developer-api', 'life-services'], operating_model: 'cashflow -> leverage -> system -> automation -> asset -> network effect' });
 });
 
-app.use(['/service-requests', '/marketplace', '/auth', '/admin'], requireRuntimeConfig);
+app.use(['/service-requests', '/marketplace', '/auth', '/admin', '/operator'], requireRuntimeConfig);
+
+// Operator BFF (#28). Mounted before the legacy /auth and /admin routes so that
+// /operator/api never falls through to them. The feature flag defaults to off:
+// the migration and the smoke test must pass first (see docs/operator-bff.md).
+const operatorRouter = createOperatorRouter({
+  db: supabaseAdmin,
+  authenticate: authenticateOperator,
+  getProfileById
+});
+app.use('/operator/api', operatorRouter);
 
 app.get('/marketplace/summary', async (req, res) => {
   try {
@@ -363,36 +374,48 @@ app.post('/service-requests', async (req, res) => {
   }
 });
 
+async function authenticateOperator({ username, password, ip, userAgent }) {
+  const profile = await getProfileByIdentifier(username);
+  if (!profile) {
+    await auditLogin({ email: username, userId: null, success: false, ip, userAgent, reason: 'NO_USER' });
+    return { ok: false, status: 401, code: 'INVALID_CREDENTIALS' };
+  }
+  if (!profile.active) {
+    await auditLogin({ email: profile.email, userId: profile.id, success: false, ip, userAgent, reason: 'INACTIVE' });
+    return { ok: false, status: 403, code: 'INACTIVE_USER' };
+  }
+  if (profile.locked_until && new Date(profile.locked_until).getTime() > Date.now()) {
+    await auditLogin({ email: profile.email, userId: profile.id, success: false, ip, userAgent, reason: 'LOCKED' });
+    return { ok: false, status: 423, code: 'LOCKED', extra: { locked_until: profile.locked_until } };
+  }
+  const { data: authData, error: authError } = await supabaseAdmin.auth.signInWithPassword({ email: profile.email, password });
+  if (authError || !authData.user) {
+    const newFail = (profile.fail_count || 0) + 1;
+    const lockedUntil = newFail >= MAX_FAIL ? new Date(Date.now() + LOCK_MINUTES * 60 * 1000).toISOString() : null;
+    await supabaseAdmin.from('profiles').update({ fail_count: newFail, ...(lockedUntil ? { locked_until: lockedUntil } : {}) }).eq('id', profile.id);
+    await auditLogin({ email: profile.email, userId: profile.id, success: false, ip, userAgent, reason: 'WRONG_PW' });
+    return { ok: false, status: 401, code: 'INVALID_CREDENTIALS', extra: { fail_count: newFail, locked_until: lockedUntil } };
+  }
+  const { data: updated, error: updateError } = await supabaseAdmin.from('profiles').update({ last_login_at: new Date().toISOString(), last_ip: ip, fail_count: 0, locked_until: null }).eq('id', profile.id).select('*').single();
+  if (updateError) throw updateError;
+  await auditLogin({ email: updated.email, userId: updated.id, success: true, ip, userAgent, reason: 'OK' });
+  return { ok: true, profile: updated };
+}
+
 app.post('/auth/login', async (req, res) => {
   try {
     const { username, password } = req.body || {};
     if (!username || !password) return res.status(400).json({ ok: false, error: 'MISSING_CREDENTIALS' });
-    const ip = getClientIp(req);
-    const ua = req.headers['user-agent'] || null;
-    const profile = await getProfileByIdentifier(username);
-    if (!profile) {
-      await auditLogin({ email: username, userId: null, success: false, ip, userAgent: ua, reason: 'NO_USER' });
-      return res.status(401).json({ ok: false, error: 'INVALID_CREDENTIALS' });
+    const result = await authenticateOperator({
+      username,
+      password,
+      ip: getClientIp(req),
+      userAgent: req.headers['user-agent'] || null
+    });
+    if (!result.ok) {
+      return res.status(result.status).json(Object.assign({ ok: false, error: result.code }, result.extra || {}));
     }
-    if (!profile.active) {
-      await auditLogin({ email: profile.email, userId: profile.id, success: false, ip, userAgent: ua, reason: 'INACTIVE' });
-      return res.status(403).json({ ok: false, error: 'INACTIVE_USER' });
-    }
-    if (profile.locked_until && new Date(profile.locked_until).getTime() > Date.now()) {
-      await auditLogin({ email: profile.email, userId: profile.id, success: false, ip, userAgent: ua, reason: 'LOCKED' });
-      return res.status(423).json({ ok: false, error: 'LOCKED', locked_until: profile.locked_until });
-    }
-    const { data: authData, error: authError } = await supabaseAdmin.auth.signInWithPassword({ email: profile.email, password });
-    if (authError || !authData.user) {
-      const newFail = (profile.fail_count || 0) + 1;
-      const lockedUntil = newFail >= MAX_FAIL ? new Date(Date.now() + LOCK_MINUTES * 60 * 1000).toISOString() : null;
-      await supabaseAdmin.from('profiles').update({ fail_count: newFail, ...(lockedUntil ? { locked_until: lockedUntil } : {}) }).eq('id', profile.id);
-      await auditLogin({ email: profile.email, userId: profile.id, success: false, ip, userAgent: ua, reason: 'WRONG_PW' });
-      return res.status(401).json({ ok: false, error: 'INVALID_CREDENTIALS', fail_count: newFail, locked_until: lockedUntil });
-    }
-    const { data: updated, error: updateError } = await supabaseAdmin.from('profiles').update({ last_login_at: new Date().toISOString(), last_ip: ip, fail_count: 0, locked_until: null }).eq('id', profile.id).select('*').single();
-    if (updateError) throw updateError;
-    await auditLogin({ email: updated.email, userId: updated.id, success: true, ip, userAgent: ua, reason: 'OK' });
+    const updated = result.profile;
     setAuthCookie(res, signToken({ sub: updated.id, email: updated.email, role: updated.role, display_name: updated.display_name || updated.email }));
     return res.json({ ok: true, user: { id: updated.id, username: updated.display_name || updated.email, role: updated.role, display_name: updated.display_name || updated.email } });
   } catch (error) {
