@@ -59,12 +59,28 @@ alter table public.provider_quotes
   check (source_type <> 'provider_confirmed' or provider_confirmed_at is not null);
 
 -- Backfill: keep the historical amount, declare the fee composition unknown.
+-- FIX (2026-12-10): the original file set total_amount = amount here, which
+-- violates provider_quotes_total_consistency (total requires base + mandatory).
+-- Because the constraint is created earlier in this transaction, that UPDATE
+-- aborted the whole migration whenever any row had amount not null, which the
+-- beta booking RPCs always write. total_amount now stays NULL so the row is
+-- honestly reported as "fees unknown"; the UI and quote-trust.mjs fall back to
+-- the legacy `amount` column and label the quote FEES_UNKNOWN.
+-- If legacy rows must stay comparable as base-only totals, use the commented
+-- variant below instead (it records mandatory_fees = 0, i.e. "none recorded").
 update public.provider_quotes
-   set total_amount = amount,
-       source_type  = 'estimate',
+   set source_type  = 'estimate',
        trust_flags  = array['FEES_UNKNOWN']
- where total_amount is null
-   and amount is not null;
+ where total_amount is null;
+
+-- update public.provider_quotes
+--    set base_amount    = amount,
+--        mandatory_fees = 0,
+--        total_amount   = amount,
+--        source_type    = 'estimate',
+--        trust_flags    = array['FEES_UNKNOWN']
+--  where total_amount is null
+--    and amount is not null;
 
 create index if not exists provider_quotes_request_total_idx
   on public.provider_quotes(request_id, total_amount)
