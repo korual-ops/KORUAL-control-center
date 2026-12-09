@@ -1,4 +1,5 @@
-import { rm, mkdir, copyFile } from 'node:fs/promises';
+import { rm, mkdir, copyFile, readFile, writeFile } from 'node:fs/promises';
+import { toBrowserModule } from '../shared/quote-trust-build.mjs';
 
 const base = new URL('./', import.meta.url);
 const dist = new URL('./dist/', import.meta.url);
@@ -46,4 +47,9 @@ for (const file of files) {
   await copyFile(new URL(file, base), new URL(file, dist));
 }
 
-console.log(`KORUAL production build complete: ${files.length} assets`); // success-flow-2026-10-02
+// The quote source/fee/expiry engine is shared with the Node tests and the edge
+// function; the browser gets a generated classic script (see shared/quote-trust.mjs).
+const trust = await readFile(new URL('../shared/quote-trust.mjs', import.meta.url), 'utf8');
+await writeFile(new URL('./dist/quote-trust.js', base), toBrowserModule(trust));
+
+console.log(`KORUAL production build complete: ${files.length} assets + quote-trust.js`); // success-flow-2026-10-02

@@ -34,6 +34,7 @@
   let liveQuoteKeys=new Set();
   let quoteRequestVersion=0;
   let quoteAbortController=null;
+  let quoteReceivedAt=0;
   const quoteResponseCache=new Map();
   const trackedRecommendationEvents=new Set();
   let sortMode='recommended';
@@ -241,10 +242,12 @@
   async function fetchQuotesStable(requestForApi,signal){
     const key=quoteCacheKey(requestForApi);
     const cached=quoteResponseCache.get(key);
-    if(cached&&Date.now()-cached.at<15000)return cached.data;
+    if(cached&&Date.now()-cached.at<15000){quoteReceivedAt=cached.at;return cached.data;}
     const data=await fetchApi('quotes',{request:requestForApi},{signal});
     if(signal?.aborted)throw new DOMException('Request cancelled','AbortError');
-    quoteResponseCache.set(key,{at:Date.now(),data});
+    const receivedAt=Date.now();
+    quoteReceivedAt=receivedAt;
+    quoteResponseCache.set(key,{at:receivedAt,data});
     if(quoteResponseCache.size>12){
       const oldest=[...quoteResponseCache.entries()].sort((a,b)=>a[1].at-b[1].at)[0]?.[0];
       if(oldest)quoteResponseCache.delete(oldest);
@@ -401,7 +404,7 @@
     liveQuoteKeys.clear();
     quoteCatalog={...sampleQuotes};
     state.selectedQuote=null;
-    for(const key of Object.keys(sampleQuotes)) updateQuoteCard({key,provider_name:sampleQuotes[key].name,amount:sampleQuotes[key].price,trust:sampleQuotes[key].trust,label:sampleQuotes[key].label,rating:sampleQuotes[key].rating,response_minutes:sampleQuotes[key].response});
+    for(const key of Object.keys(sampleQuotes)) updateQuoteCard({key,demo:true,provider_name:sampleQuotes[key].name,amount:sampleQuotes[key].price,trust:sampleQuotes[key].trust,label:sampleQuotes[key].label,rating:sampleQuotes[key].rating,response_minutes:sampleQuotes[key].response});
     renderQuotesSelection();
     if(quoteContext) quoteContext.textContent='서버에서 검증된 베타 견적을 불러오는 중…';
     try{
@@ -465,7 +468,12 @@
             enginePriority:data?.request?.priority_mode||null,
             engineVersion:data?.engine_version||null,
             pricingBasis:data?.pricing_basis||null,
-            quoteExpiresIn:Number(data?.quote_expires_in_seconds)||null,
+            quoteExpiresIn:optionalNumber(data?.quote_expires_in_seconds),
+            sourceType:q.source_type||null,
+            totalAmount:optionalNumber(q.total_amount),
+            baseAmount:optionalNumber(q.base_amount),
+            mandatoryFees:q.mandatory_fees===null?null:optionalNumber(q.mandatory_fees),
+            validUntil:typeof q.valid_until==='string'?q.valid_until:null,
             position:Number(q.presentation_order)||index+1
           };
           updateQuoteCard(q);
@@ -576,6 +584,24 @@
         :q.availability.status==='unavailable'
           ?'마감'
           :'일정 확인';
+    }
+    // Source/fee/expiry gate (#29): the card says what kind of price this is and
+    // shows the mandatory-fee composition instead of a single "total" number.
+    const copy=quoteAssessment(q,q.key);
+    const priceCaption=$('.price-row small',card);
+    if(copy&&priceCaption) priceCaption.textContent=copy.label;
+    const priceBlock=price?price.parentElement:null;
+    if(copy&&priceBlock){
+      let feeLine=$('.fee-breakdown',card);
+      if(!feeLine){
+        feeLine=document.createElement('em');
+        feeLine.className='fee-breakdown';
+        priceBlock.appendChild(feeLine);
+      }
+      feeLine.textContent=copy.feeLine;
+      feeLine.style.display=copy.feeLine?'':'none';
+      card.dataset.trustKind=copy.kind;
+      card.dataset.trustFlags=copy.flags.join('|');
     }
   }
 
@@ -832,11 +858,23 @@
     return map[state.preferences.priority]||'균형';
   }
 
+  function quoteAssessment(q,key){
+    const trust=typeof window!=='undefined'?window.KorualQuoteTrust:null;
+    if(!trust||typeof trust.evaluate!=='function'||!q)return null;
+    const expiresIn=optionalNumber(quoteCatalog?.[key||q.key]?.quoteExpiresIn);
+    try{
+      return trust.cardCopy(q,{now:Date.now(),receivedAt:quoteReceivedAt||Date.now(),ttlSeconds:expiresIn});
+    }catch(error){
+      return null;
+    }
+  }
+
   function isEligible(id){
     const q=quoteCatalog[id];
     const dateRequested=Boolean(state.currentRequest?.desiredDate);
     const dateEligible=!dateRequested||q?.availability?.status==='available';
-    return Boolean(q && !q.demo && quoteMode==='live' && liveQuoteKeys.has(id) &&
+    const notExpired=!q?.validUntil||!(Date.parse(q.validUntil)<=Date.now());
+    return Boolean(q && !q.demo && quoteMode==='live' && liveQuoteKeys.has(id) && notExpired &&
       (!state.preferences.verifiedOnly||q.verified) &&
       (!state.preferences.budgetCap||q.price<=state.preferences.budgetCap) &&
       dateEligible);
@@ -1066,6 +1104,12 @@
     applyDecisionLens();
     renderBundlePlan();
   }
+
+  // Re-evaluate the cards so an expired quote cannot be selected without a reload.
+  setInterval(()=>{
+    if(quoteMode!=='live')return;
+    applyDecisionLens();
+  },15000);
 
   document.addEventListener('click',e=>{
     const btn=e.target.closest?.('[data-quote]');

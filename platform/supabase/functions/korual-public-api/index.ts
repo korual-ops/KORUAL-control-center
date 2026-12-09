@@ -1,5 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
+// #29: one shared judgement for browser, Node tests and this edge function.
+import { annotateEstimateQuote, bookingDecision, issuanceDecision } from "../../../../shared/quote-gates.mjs";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -756,6 +758,8 @@ Deno.serve(async (req: Request) => {
       for(const token of tokens){
         const quote=await verifyQuoteToken(cleanText(token,6000));
         if(!quote)return json(origin,{ok:false,error:"QUOTE_TOKEN_INVALID"},409);
+        const gate=bookingDecision({token:quote,now:Date.now()});
+        if(gate.decision!=="allow")return json(origin,{ok:false,error:gate.code},409);
         const {data:provider,error}=await db.from("providers").select("is_demo").eq("provider_key",quote.provider_key).single();
         if(error||!provider)return json(origin,{ok:false,error:"PROVIDER_UNAVAILABLE"},409);
         if(provider.is_demo)return json(origin,{ok:false,error:"DEMO_BOOKING_DISABLED"},409);
@@ -1166,20 +1170,46 @@ Deno.serve(async (req: Request) => {
       } else {
         shortlist = selectDiverseShortlist(candidates, 3);
       }
+      const issuedAt = Date.now();
+      const quoteTtlSeconds = Math.round(QUOTE_TTL_MS / 1000);
+      const quoteContext = { now: issuedAt, receivedAt: issuedAt, ttlSeconds: quoteTtlSeconds, desiredDate: desiredDate || null };
+      shortlist = shortlist
+        .map((c: any) => annotateEstimateQuote(c, {
+          issuedAt,
+          ttlSeconds: quoteTtlSeconds,
+          desiredDate: desiredDate || null,
+          regionMatch: Boolean(region)
+        }))
+        .filter((c: any) => issuanceDecision(c, quoteContext).keep);
       for (let i = 0; i < shortlist.length; i++) {
         const c = shortlist[i];
         c.presentation_order = i + 1;
         c.quote_token = await signQuote({
           v: 1,
           provider_key: c.provider_key,
-          amount: c.amount,
+          amount: c.total_amount,
+          total: c.total_amount,
+          base: c.base_amount,
+          fees_total: c.mandatory_fees,
+          currency: c.currency,
+          source_type: c.source_type,
           services,
           region: region || null,
           priority_mode: priorityMode,
           desired_date: desiredDate,
           engine_version: ENGINE_VERSION,
-          exp: Date.now() + QUOTE_TTL_MS
+          exp: issuedAt + QUOTE_TTL_MS
         });
+        // The token exists now, so re-evaluate to publish the final flags.
+        const settled = annotateEstimateQuote(c, {
+          issuedAt,
+          ttlSeconds: quoteTtlSeconds,
+          desiredDate: desiredDate || null,
+          regionMatch: Boolean(region)
+        });
+        c.trust_flags = settled.trust_flags;
+        c.requestable = settled.requestable;
+        c.quote_label = settled.quote_label;
       }
 
       let recommendationRunId: string | null = null;
@@ -1268,7 +1298,14 @@ Deno.serve(async (req: Request) => {
         recommendation_run_id: recommendationRunId,
         decision_context: decisionContext,
         pricing_basis: "database_benchmark_profiles",
-        quote_expires_in_seconds: Math.round(QUOTE_TTL_MS / 1000),
+        quote_expires_in_seconds: quoteTtlSeconds,
+        quote_policy: {
+          source_type: "estimate",
+          comparison_basis: "base_only_with_unknown_fees",
+          ttl_seconds: quoteTtlSeconds,
+          generated_at: new Date(issuedAt).toISOString(),
+          note: "mandatory fees are unknown for benchmark estimates; total_amount is the estimate, not a provider-confirmed total"
+        },
         quotes: shortlist
       });
     }
@@ -1533,6 +1570,8 @@ Deno.serve(async (req: Request) => {
       if (!payload || payload.bundle!==true) {
         return json(origin,{ok:false,error:"QUOTE_TOKEN_INVALID"},409);
       }
+      const bundleHoldGate=bookingDecision({token:payload,now:Date.now()});
+      if(bundleHoldGate.decision!=="allow")return json(origin,{ok:false,error:bundleHoldGate.code},409);
       const tokenServices=(Array.isArray(payload.services)?payload.services:[])
         .map((x:unknown)=>cleanText(x,60)).filter(Boolean);
       if (tokenServices.length!==1) {
@@ -1753,6 +1792,8 @@ Deno.serve(async (req: Request) => {
 
       const payload = await verifyQuoteToken(token);
       if (!payload) return json(origin, { ok: false, error: "QUOTE_TOKEN_INVALID" }, 409);
+      const holdGate = bookingDecision({ token: payload, now: Date.now() });
+      if (holdGate.decision !== "allow") return json(origin, { ok: false, error: holdGate.code }, 409);
       const tokenDesiredDate = cleanText(payload.desired_date, 10);
       if (tokenDesiredDate && tokenDesiredDate !== desiredDate) {
         return json(origin, { ok: false, error: "QUOTE_DATE_MISMATCH" }, 409);
@@ -1807,6 +1848,8 @@ Deno.serve(async (req: Request) => {
 
       const payload = await verifyQuoteToken(token);
       if (!payload) return json(origin, { ok: false, error: "QUOTE_TOKEN_INVALID" }, 409);
+      const holdGate = bookingDecision({ token: payload, now: Date.now() });
+      if (holdGate.decision !== "allow") return json(origin, { ok: false, error: holdGate.code }, 409);
       const tokenDesiredDate = cleanText(payload.desired_date, 10);
       if (tokenDesiredDate && seoulDateString(new Date(startsAt)) !== tokenDesiredDate) {
         return json(origin, { ok: false, error: "QUOTE_DATE_MISMATCH" }, 409);
@@ -1911,6 +1954,7 @@ Deno.serve(async (req: Request) => {
 
       let providerKey = "";
       let amount = 0;
+      let tokenPayload: any = null;
       let tokenServices: string[] = [];
 
       const token = cleanText(body?.quote_token, 6000);
@@ -1918,8 +1962,11 @@ Deno.serve(async (req: Request) => {
         const payload = await verifyQuoteToken(token);
         if (!payload) return json(origin, { ok: false, error: "QUOTE_TOKEN_INVALID" }, 409);
 
+        const tokenGate = bookingDecision({ token: payload, now: Date.now() });
+        if (tokenGate.decision !== "allow") return json(origin, { ok: false, error: tokenGate.code }, 409);
+        tokenPayload = payload;
         providerKey = cleanText(payload.provider_key, 120);
-        amount = Math.round(Number(payload.amount));
+        amount = Math.round(Number(tokenGate.amount));
         tokenServices = payload.services.map((x: unknown) => cleanText(x, 60));
         const tokenDesiredDate = cleanText(payload.desired_date, 10);
         if (tokenDesiredDate && tokenDesiredDate !== desiredDate) {
@@ -1966,6 +2013,26 @@ Deno.serve(async (req: Request) => {
       }
       if (!providerCoversRegion(provider, region)) {
         return json(origin, { ok: false, error: "REGION_NOT_SUPPORTED" }, 409);
+      }
+
+      // #29: an expired or superseded stored quote cannot be confirmed, even
+      // when the signed token itself is still inside its TTL.
+      if (tokenPayload && tokenPayload.qid) {
+        const quoteId = cleanText(tokenPayload.qid, 80);
+        const { data: quoteRow } = await db
+          .from("provider_quotes")
+          .select("id,provider_id,provider_key,status,quote_expires_at,total_amount,provider_confirmed_at")
+          .eq("id", quoteId)
+          .maybeSingle();
+        const rowGate = bookingDecision({
+          token: tokenPayload,
+          now: Date.now(),
+          row: quoteRow ?? null,
+          provider: { id: provider.id, provider_key: provider.provider_key }
+        });
+        if (rowGate.decision !== "allow") {
+          return json(origin, { ok: false, error: rowGate.code }, 409);
+        }
       }
 
       const { data, error } = await db.rpc("create_beta_booking_v2", {
