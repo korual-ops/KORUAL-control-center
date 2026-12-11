@@ -2,7 +2,7 @@
 
 이 문서는 이슈 #28의 서버측 BFF 구현을 설명한다. 브라우저는 이제 `/api/korual`을 직접 부르지 않고
 `/operator/api/*`만 호출한다. `KORUAL_INTERNAL_API_TOKEN`을 읽는 코드는 두 곳뿐이다
-(`lib/operator-gateway.mjs`, `platform/api/korual.js`).
+(`platform/lib/operator/operator-gateway.mjs`, `platform/api/korual.js`).
 
 ## 1. 요청 파이프라인
 
@@ -25,7 +25,7 @@
 - Idle 30분 / Absolute 8시간, `last_seen_at`은 60초에 1회만 갱신, 사용자당 동시 세션 5개(초과 시 최고령 폐기).
 - 역할은 세션이 아니라 매 요청 `profiles`에서 다시 읽는다(세션 행의 role은 감사용 스냅샷).
 
-## 2. 권한 매트릭스 (`lib/operator-policy.mjs`)
+## 2. 권한 매트릭스 (`platform/lib/operator/operator-policy.mjs`)
 
 | action | ADMIN | MANAGER | GUEST |
 |---|---|---|---|
@@ -67,8 +67,16 @@ UI 버튼 노출은 편의일 뿐이며 최종 판정은 서버가 한다. 시�
 | IP 전체 | 300회/분 |
 | `sync*` | 세션당 6회/분 |
 
-현재 구현은 **프로세스 로컬**이다. 서버리스 다중 인스턴스에서는 인스턴스마다 버킷이 따로 놀므로,
-트래픽이 생기면 `operator_rate_windows`(마이그레이션에 생성됨) 기반으로 승격해야 한다.
+두 가지 구현이 같은 계약(`hit(key, cost)` → `{allowed, remaining, retryAfterSeconds, limit, windowMs}`)을 쓴다.
+
+- 기본값(`KORUAL_OPERATOR_RATE_LIMIT` 미설정): **프로세스 로컬** Map. 단일 상시 프로세스(Railway/VM)에서만 정확하다.
+- `KORUAL_OPERATOR_RATE_LIMIT=postgres`: `public.operator_rate_windows` 한 행을 `operator_rate_hit()`로 갱신하는 **공유 카운터**.
+  서버리스 인스턴스가 몇 개 떠 있든 한도는 하나다. `hit()`이 프로미스이므로 라우터는 두 종류 모두 `await`한다.
+- 공유 카운터의 DB 호출이 실패하면 열어주지 않는다(fail-open 아님). 그 인스턴스의 로컬 버킷으로 떨어져
+  최악의 경우 인스턴스당 한도까지만 허용하고 `degraded: true`로 표시한다.
+- `operator_rate_windows`는 유휴 버킷이 쌓이므로 `operator_rate_sweep()`(기본 1일)을 시간별 작업에서 호출한다.
+
+마이그레이션: `platform/db/migrations/20261211_operator_rate_hit_v1.sql` (함수 2개 + 권한, 테이블은 #28 마이그레이션 것).
 
 ## 6. 환경변수
 
@@ -77,6 +85,7 @@ UI 버튼 노출은 편의일 뿐이며 최종 판정은 서버가 한다. 시�
 - `KORUAL_INTERNAL_API_TOKEN` (32바이트 이상)
 - `KORUAL_PLATFORM_BASE_URL` (BFF가 호출할 `/api/korual`의 절대 URL)
 - `KORUAL_OPERATOR_BFF_ENABLED` (`true`가 아니면 모든 `/operator/api`가 503)
+- `KORUAL_OPERATOR_RATE_LIMIT` (`postgres`면 공유 카운터, 그 외에는 프로세스 로컬)
 - `ALLOWED_ORIGINS` (관리 UI 오리진)
 
 ## 7. 배포 순서
@@ -98,4 +107,35 @@ UI 버튼 노출은 편의일 뿐이며 최종 판정은 서버가 한다. 시�
 - 관리 UI(`platform/src/main.jsx`)의 로그인·만료·권한 화면은 아직 없다. 이 소스는 현재
   `platform/build.mjs` 산출물에 포함되지 않는다(호스팅 방식 결정 필요). 그때까지 관리 컨트롤은 꺼 둔다.
 - 운영 DB `profiles`/`admin_actions` 실제 컬럼 인트로스펙션 결과를 PR에 첨부해야 한다.
-- 레이트리밋의 Postgres 승격(위 5절).
+- 레이트리밋의 Postgres 승격(위 5절)은 코드·마이그레이션 준비 완료, 운영 적용만 남았다.
+
+## 9. 서버리스 배치와 멱등성 (후속 패치)
+
+### 9.1 `/operator/api`를 Vercel에서
+
+BFF 라우터는 호스트에 독립적이지만 모듈이 `platform/` 밖에 있으면 Vercel 함수 번들에 들어가지 않는다.
+그래서 `lib/operator-*.mjs`를 `platform/lib/operator/`로 옮기고, `platform/api/operator/[...path].js`가
+같은 라우터를 감싼다(마운트: `/operator/api`와 `/api/operator`). `platform/vercel.json`의
+`/operator/api/(.*) → /api/operator/$1` 리라이트가 catch-all보다 **앞**에 있어야 한다. 뒤로 가면
+실패한 호출이 `index.html`과 HTTP 200으로 돌아온다(PR #37이 클라이언트에서 고친 그 문제).
+로그인·프로필·로그인 감사는 `platform/lib/operator/operator-service.mjs` 한 곳에서 나오므로
+Express 호스트와 서버리스가 서로 다른 판정을 할 수 없다.
+
+### 9.2 Idempotency-Key
+
+DB 안쪽(`create_beta_booking_v2`, `service_requests_session_idempotency_uidx`)은 이미 재시도를 흡수한다.
+HTTP 경계에는 없었으므로 `platform/lib/idempotency*.mjs`가 그 자리를 채운다.
+
+| 지점 | 이전 | 이후 |
+|---|---|---|
+| `server.js POST /service-requests` | 키 없음, 재시도 시 행 중복 | `Idempotency-Key`(없으면 통과) → 첫 응답 재생, `idempotency_key` 컬럼 기록 |
+| `POST /operator/api/automation/{createRecord,updateRecord,deleteRecord}` | 헤더 키 무시 | 헤더 키가 있으면 게이트웨이 1회 호출, 재시도는 저장된 응답 재생 |
+| `korual-public-api` `book`·`book_bundle`·`replace_booking` | body의 `idempotency_key`/`operation_key`만 | 헤더 우선 + `Idempotency-Control: replay` 응답 헤더 |
+
+- 키: `[A-Za-z0-9_-]{8,80}`. 같은 키에 다른 body → 422 `IDEMPOTENCY_KEY_REUSED`. 처리 중 → 409 + `Retry-After: 1`.
+- 저장: `request_idempotency`(scope, key) 한 행. `request_idempotency_claim()`이 `INSERT … ON CONFLICT DO NOTHING`이라
+  두 인스턴스가 동시에 소유권을 갖는 경쟁이 없다. 응답은 **2xx만** 저장하고, 실패는 키를 즉시 반납한다.
+- 저장소 호출이 실패하면 503 `IDEMPOTENCY_UNAVAILABLE`로 닫는다(중복을 막으려는 요청을 중복 실행하지 않는다).
+  단, 마이그레이션이 아직 없어 RPC가 없는 경우는 예외로, 프로세스 내 저장소로 한 번 강등하고 계속 서비스한다.
+- 아직 키가 없는 지점: `cancel_booking`·`reschedule_booking`(Supabase 함수). 같은 저장소를 그쪽에서도 쓰면
+  닫히지만 Deno 런타임 스모크가 필요해 이번 초안에서는 제외했다.

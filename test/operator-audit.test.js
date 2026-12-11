@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildEntry, canonicalJson, completeAudit, payloadHash, requireAudit, writeAudit } from '../lib/operator-audit.mjs';
+import { buildEntry, canonicalJson, completeAudit, payloadHash, requireAudit, writeAudit } from '../platform/lib/operator/operator-audit.mjs';
 import { createFakeSupabase } from './helpers/fake-supabase.mjs';
 
 test('canonical JSON is stable across key order and hashes raw payloads away', () => {

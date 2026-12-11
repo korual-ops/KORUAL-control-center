@@ -1,0 +1,157 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { createFakeSupabase } from './helpers/fake-supabase.mjs';
+
+// The catch-all filename has brackets, so import it through a file URL.
+const moduleUrl = pathToFileURL(new URL('../platform/api/operator/[...path].js', import.meta.url).pathname).href;
+const { createOperatorApp, createHandler } = await import(moduleUrl);
+
+const ORIGIN = 'https://admin.example';
+
+function seedProfile() {
+  return { id: 'u-admin', email: 'admin@korual.test', display_name: '대표', role: 'ADMIN', active: true };
+}
+
+function fakeService(overrides = {}) {
+  const profile = seedProfile();
+  return Object.assign({
+    configured: true,
+    missing: [],
+    db: createFakeSupabase(),
+    authenticate: async ({ username, password }) => (
+      username === profile.email && password === 'admin-pass'
+        ? { ok: true, profile }
+        : { ok: false, status: 401, code: 'INVALID_CREDENTIALS' }
+    ),
+    getProfileById: async (id) => (id === profile.id ? profile : null),
+    getProfileByIdentifier: async () => profile,
+    auditLogin: async () => {}
+  }, overrides);
+}
+
+async function listen(handler) {
+  const server = http.createServer(handler);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return {
+    base: `http://127.0.0.1:${server.address().port}`,
+    close: () => new Promise((resolve) => server.close(resolve))
+  };
+}
+
+function request(base, path, options = {}) {
+  const headers = Object.assign({ 'x-korual-operator': '1', origin: ORIGIN }, options.headers || {});
+  if (options.body !== undefined && !headers['content-type']) headers['content-type'] = 'application/json';
+  return fetch(base + path, {
+    method: options.method || 'GET',
+    headers,
+    body: options.body === undefined ? undefined : JSON.stringify(options.body)
+  });
+}
+
+test('the serverless handler answers the documented /operator/api prefix', async () => {
+  const env = { NODE_ENV: 'test', KORUAL_OPERATOR_BFF_ENABLED: 'true', ALLOWED_ORIGINS: ORIGIN };
+  const { app } = createOperatorApp({ service: fakeService(), env });
+  const app2 = await listen(app);
+  try {
+    const response = await request(app2.base, '/operator/api/capabilities');
+    assert.equal(response.status, 401, 'no session cookie yet');
+    assert.equal((await response.json()).error, 'UNAUTHENTICATED');
+    const alias = await request(app2.base, '/api/operator/capabilities');
+    assert.equal(alias.status, 401, 'the rewritten path reaches the same router');
+  } finally {
+    await app2.close();
+  }
+});
+
+test('login, session read and logout work through the serverless adapter', async () => {
+  const env = { NODE_ENV: 'test', KORUAL_OPERATOR_BFF_ENABLED: 'true', ALLOWED_ORIGINS: ORIGIN };
+  const service = fakeService();
+  const { app } = createOperatorApp({ service, env });
+  const server = await listen(app);
+  try {
+    const login = await request(server.base, '/operator/api/session', {
+      method: 'POST',
+      body: { username: 'admin@korual.test', password: 'admin-pass' }
+    });
+    assert.equal(login.status, 200);
+    const body = await login.json();
+    assert.equal(body.ok, true);
+    assert.equal(body.user.role, 'ADMIN');
+    const cookies = login.headers.getSetCookie();
+    assert.ok(cookies.some((cookie) => cookie.startsWith('korual_op_dev=')), 'session cookie is set');
+    assert.ok(cookies.some((cookie) => cookie.startsWith('korual_csrf_dev=')), 'csrf cookie is set');
+    assert.equal(service.db.rows('operator_sessions').length, 1, 'session row is written through the shared store');
+    const cookieHeader = cookies.map((cookie) => cookie.split(';')[0]).join('; ');
+
+    const session = await request(server.base, '/operator/api/session', { headers: { cookie: cookieHeader } });
+    assert.equal(session.status, 200);
+    assert.equal((await session.json()).user.id, 'u-admin');
+
+    const logout = await request(server.base, '/operator/api/session', {
+      method: 'DELETE',
+      headers: { cookie: cookieHeader, 'x-korual-csrf': body.csrf_token }
+    });
+    assert.equal(logout.status, 200);
+    const after = await request(server.base, '/operator/api/session', { headers: { cookie: cookieHeader } });
+    assert.equal(after.status, 401, 'the revoked session is refused');
+  } finally {
+    await server.close();
+  }
+});
+
+test('the feature flag switches the serverless endpoint off', async () => {
+  const env = { NODE_ENV: 'test', KORUAL_OPERATOR_BFF_ENABLED: 'false', ALLOWED_ORIGINS: ORIGIN };
+  const { app } = createOperatorApp({ service: fakeService(), env });
+  const server = await listen(app);
+  try {
+    const response = await request(server.base, '/operator/api/capabilities');
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, 'BFF_DISABLED');
+  } finally {
+    await server.close();
+  }
+});
+
+test('a deployment without Supabase refuses before routing', async () => {
+  const handler = createHandler({
+    service: fakeService({ configured: false, missing: ['SUPABASE'], db: null })
+  });
+  const server = await listen(handler);
+  try {
+    const response = await request(server.base, '/operator/api/capabilities');
+    assert.equal(response.status, 503);
+    const body = await response.json();
+    assert.equal(body.error, 'SERVICE_NOT_CONFIGURED');
+    assert.deepEqual(body.missing, ['SUPABASE']);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+  } finally {
+    await server.close();
+  }
+});
+
+test('an unknown path under the prefix answers JSON 404, never HTML', async () => {
+  const env = { NODE_ENV: 'test', KORUAL_OPERATOR_BFF_ENABLED: 'true', ALLOWED_ORIGINS: ORIGIN };
+  const { app } = createOperatorApp({ service: fakeService(), env });
+  const server = await listen(app);
+  try {
+    // Without a session the router refuses at the session step, exactly as it
+    // does on Express; either way the answer is JSON, never index.html.
+    const anonymous = await request(server.base, '/operator/api/nope');
+    assert.equal(anonymous.status, 401);
+    assert.match(anonymous.headers.get('content-type') || '', /application\/json/);
+
+    const login = await request(server.base, '/operator/api/session', {
+      method: 'POST',
+      body: { username: 'admin@korual.test', password: 'admin-pass' }
+    });
+    const cookie = login.headers.getSetCookie().map((item) => item.split(';')[0]).join('; ');
+    const notFound = await request(server.base, '/operator/api/nope', { headers: { cookie } });
+    assert.equal(notFound.status, 404);
+    assert.match(notFound.headers.get('content-type') || '', /application\/json/);
+    assert.equal((await notFound.json()).error, 'NOT_FOUND');
+  } finally {
+    await server.close();
+  }
+});

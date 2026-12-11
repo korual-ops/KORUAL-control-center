@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { createOperatorRouter } from '../lib/operator-router.mjs';
+import { createOperatorRouter } from '../platform/lib/operator/operator-router.mjs';
 import { createFakeSupabase } from './helpers/fake-supabase.mjs';
 
 const ORIGIN = 'https://admin.example';

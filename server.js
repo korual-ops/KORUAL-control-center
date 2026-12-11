@@ -5,8 +5,12 @@ import cors from 'cors';
 import cookieParser from 'cookie-parser';
 import jwt from 'jsonwebtoken';
 import { validateLivingRequest } from './living-rules.js';
-import { createClient } from '@supabase/supabase-js';
-import { createOperatorRouter } from './lib/operator-router.mjs';
+import { createOperatorRouter } from './platform/lib/operator/operator-router.mjs';
+import { createOperatorService } from './platform/lib/operator/operator-service.mjs';
+import { publicCatalog } from './platform/lib/catalog.mjs';
+import { createB2BQuoteHandler } from './platform/api/b2b-quote.js';
+import { createMemoryIdempotencyStore, createSupabaseIdempotencyStore } from './platform/lib/idempotency-store.mjs';
+import { idempotency } from './platform/lib/idempotency-middleware.mjs';
 
 const app = express();
 app.use(express.json({ limit: '1mb' }));
@@ -19,8 +23,6 @@ const SUPABASE_URL = process.env.SUPABASE_URL;
 const SUPABASE_SECRET_KEY = process.env.SUPABASE_SECRET_KEY;
 const JWT_SECRET = process.env.JWT_SECRET;
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '2h';
-const MAX_FAIL = Number.parseInt(process.env.MAX_FAIL || '5', 10);
-const LOCK_MINUTES = Number.parseInt(process.env.LOCK_MINUTES || '15', 10);
 const REQUIRE_IP_ALLOWLIST = process.env.REQUIRE_IP_ALLOWLIST === 'true';
 const IP_ALLOWLIST = (process.env.IP_ALLOWLIST || '').split(',').map(s => s.trim()).filter(Boolean);
 const ALLOWED_ORIGINS = (process.env.ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean);
@@ -30,11 +32,23 @@ const missingRuntimeConfig = [
   ...(!JWT_SECRET || JWT_SECRET === 'CHANGE_ME' ? ['JWT_SECRET'] : [])
 ];
 
-const supabaseAdmin = missingRuntimeConfig.includes('SUPABASE')
-  ? null
-  : createClient(SUPABASE_URL, SUPABASE_SECRET_KEY, {
-      auth: { autoRefreshToken: false, persistSession: false }
-    });
+// Identity, login audit and the credential check live in one module shared with
+// the serverless operator endpoint (platform/api/operator/[...path].js).
+const operatorService = createOperatorService({ env: process.env });
+const supabaseAdmin = missingRuntimeConfig.includes('SUPABASE') ? null : operatorService.db;
+const { getProfileByIdentifier, getProfileById, auditLogin } = operatorService;
+const authenticateOperator = operatorService.authenticate;
+
+// A retried quote request must not leave a second row. The key travels in
+// Idempotency-Key; callers that send none keep working exactly as before.
+const idempotencyStore = operatorService.db
+  ? createSupabaseIdempotencyStore({ db: operatorService.db })
+  : createMemoryIdempotencyStore();
+const quoteRequestIdempotency = idempotency({
+  scope: 'service-request',
+  store: idempotencyStore,
+  required: process.env.KORUAL_REQUIRE_IDEMPOTENCY === 'true'
+});
 
 function requireRuntimeConfig(_req, res, next) {
   if (missingRuntimeConfig.length === 0) return next();
@@ -75,35 +89,6 @@ function setAuthCookie(res, token) {
 
 function clearAuthCookie(res) {
   res.clearCookie('korual_token', { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/' });
-}
-
-async function getProfileByIdentifier(identifier) {
-  const value = String(identifier || '').trim();
-  if (!value) return null;
-  const query = value.includes('@')
-    ? supabaseAdmin.from('profiles').select('*').eq('email', value).maybeSingle()
-    : supabaseAdmin.from('profiles').select('*').eq('display_name', value).maybeSingle();
-  const { data, error } = await query;
-  if (error) throw error;
-  return data;
-}
-
-async function getProfileById(id) {
-  const { data, error } = await supabaseAdmin.from('profiles').select('*').eq('id', id).maybeSingle();
-  if (error) throw error;
-  return data;
-}
-
-async function auditLogin({ email, userId, success, ip, userAgent, reason }) {
-  const { error } = await supabaseAdmin.from('login_audit_logs').insert({
-    email: email || null,
-    user_id: userId || null,
-    success: !!success,
-    ip: ip || null,
-    user_agent: userAgent || null,
-    reason: reason || null
-  });
-  if (error) console.error('login_audit_logs insert failed:', error.message);
 }
 
 function requireAuth(req, res, next) {
@@ -280,6 +265,18 @@ app.get('/platform/summary', (_req, res) => {
   res.json({ ok: true, platform: 'KORUAL Super Platform', version: '1.2.0', database: 'Supabase', modules: ['commerce', 'travel', 'ai-agent', 'business', 'finance', 'developer-api', 'life-services'], operating_model: 'cashflow -> leverage -> system -> automation -> asset -> network effect' });
 });
 
+// 상품 13(KORUAL BATH TOWEL) 가격의 단일 소스. platform/api/catalog.js(Vercel)와
+// 같은 모듈을 쓰므로 두 호스트가 다른 가격을 말할 수 없다. 원가·마진은 넣지 않는다.
+app.get('/api/catalog', (_req, res) => {
+  res.set('Cache-Control', 'public, max-age=60, s-maxage=300');
+  return res.json(publicCatalog());
+});
+
+// B2B 타월 견적 요청. 기본값은 꺼짐(KORUAL_B2B_QUOTE_ENABLED=true 로 켠다).
+// Vercel 함수(platform/api/b2b-quote.js)와 같은 핸들러를 쓴다.
+const b2bQuoteEndpoint = createB2BQuoteHandler({ env: process.env });
+app.all('/api/b2b-quote', (req, res) => b2bQuoteEndpoint.handle(req, res));
+
 app.use(['/service-requests', '/marketplace', '/auth', '/admin', '/operator'], requireRuntimeConfig);
 
 // Operator BFF (#28). Mounted before the legacy /auth and /admin routes so that
@@ -346,7 +343,7 @@ app.get('/marketplace/summary', async (req, res) => {
   }
 });
 
-app.post('/service-requests', async (req, res) => {
+app.post('/service-requests', quoteRequestIdempotency, async (req, res) => {
   try {
     // Opt-in contract for the new customer portal; legacy clients remain unchanged.
     if (req.body?.source === 'living-portal') {
@@ -367,47 +364,35 @@ app.post('/service-requests', async (req, res) => {
       phone: value.phone,
       source: 'platform',
       session_id: value.sessionId,
+      idempotency_key: req.idempotencyKey || null,
       utm_source: value.utmSource,
       utm_medium: value.utmMedium,
       utm_campaign: value.utmCampaign,
       referrer_host: value.referrerHost,
       landing_path: value.landingPath
     }).select('id,request_code,status,created_at').single();
-    if (error) throw error;
+    if (error) {
+      // service_requests has a unique key on (session_id, idempotency_key). If
+      // two instances raced past the middleware store, answer with the row that
+      // won instead of a 500.
+      if (error.code === '23505' || /duplicate key/i.test(String(error.message || ''))) {
+        const { data: existing } = await supabaseAdmin.from('service_requests')
+          .select('id,request_code,status,created_at')
+          .eq('idempotency_key', req.idempotencyKey)
+          .maybeSingle();
+        if (existing) {
+          res.set('Idempotency-Control', 'replay');
+          return res.status(200).json({ ok: true, request: existing });
+        }
+      }
+      throw error;
+    }
     return res.status(201).json({ ok: true, request: data });
   } catch (error) {
     console.error('service request error:', error.message);
     return res.status(500).json({ ok: false, error: 'SERVICE_REQUEST_FAILED' });
   }
 });
-
-async function authenticateOperator({ username, password, ip, userAgent }) {
-  const profile = await getProfileByIdentifier(username);
-  if (!profile) {
-    await auditLogin({ email: username, userId: null, success: false, ip, userAgent, reason: 'NO_USER' });
-    return { ok: false, status: 401, code: 'INVALID_CREDENTIALS' };
-  }
-  if (!profile.active) {
-    await auditLogin({ email: profile.email, userId: profile.id, success: false, ip, userAgent, reason: 'INACTIVE' });
-    return { ok: false, status: 403, code: 'INACTIVE_USER' };
-  }
-  if (profile.locked_until && new Date(profile.locked_until).getTime() > Date.now()) {
-    await auditLogin({ email: profile.email, userId: profile.id, success: false, ip, userAgent, reason: 'LOCKED' });
-    return { ok: false, status: 423, code: 'LOCKED', extra: { locked_until: profile.locked_until } };
-  }
-  const { data: authData, error: authError } = await supabaseAdmin.auth.signInWithPassword({ email: profile.email, password });
-  if (authError || !authData.user) {
-    const newFail = (profile.fail_count || 0) + 1;
-    const lockedUntil = newFail >= MAX_FAIL ? new Date(Date.now() + LOCK_MINUTES * 60 * 1000).toISOString() : null;
-    await supabaseAdmin.from('profiles').update({ fail_count: newFail, ...(lockedUntil ? { locked_until: lockedUntil } : {}) }).eq('id', profile.id);
-    await auditLogin({ email: profile.email, userId: profile.id, success: false, ip, userAgent, reason: 'WRONG_PW' });
-    return { ok: false, status: 401, code: 'INVALID_CREDENTIALS', extra: { fail_count: newFail, locked_until: lockedUntil } };
-  }
-  const { data: updated, error: updateError } = await supabaseAdmin.from('profiles').update({ last_login_at: new Date().toISOString(), last_ip: ip, fail_count: 0, locked_until: null }).eq('id', profile.id).select('*').single();
-  if (updateError) throw updateError;
-  await auditLogin({ email: updated.email, userId: updated.id, success: true, ip, userAgent, reason: 'OK' });
-  return { ok: true, profile: updated };
-}
 
 app.post('/auth/login', async (req, res) => {
   try {

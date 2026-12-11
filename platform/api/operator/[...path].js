@@ -1,0 +1,81 @@
+/* /operator/api/* on Vercel — the serverless counterpart of the Express mount
+ * in server.js:287.
+ *
+ * The BFF pipeline (flag → origin → header → session → CSRF → rate limit →
+ * policy → audit → gateway) is platform/lib/operator/operator-router.mjs, an
+ * Express router on purpose: "the same module runs inside Express or a thin
+ * serverless adapter". This file is that adapter and adds nothing of its own,
+ * so a rule cannot hold on one host and not the other.
+ *
+ * Routing: Vercel serves this file at /api/operator/*. The rewrite in
+ * platform/vercel.json maps the documented /operator/api/* to it, and both
+ * prefixes are mounted below so the handler works either way. The catch-all
+ * rewrite to index.html must stay after that one, or a failed operator call
+ * would answer HTTP 200 with an HTML page (the bug PR #37 fixed in the client).
+ *
+ * Environment: SUPABASE_URL, SUPABASE_SECRET_KEY, JWT_SECRET,
+ * KORUAL_OPERATOR_BFF_ENABLED, KORUAL_OPERATOR_RATE_LIMIT (postgres on Vercel),
+ * KORUAL_INTERNAL_API_TOKEN, KORUAL_PLATFORM_BASE_URL, ALLOWED_ORIGINS.
+ */
+
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import { createOperatorRouter } from '../../lib/operator/operator-router.mjs';
+import { createOperatorService } from '../../lib/operator/operator-service.mjs';
+
+/**
+ * Builds the Express app. Exported so a test can inject a fake service instead
+ * of a live Supabase project.
+ * @param {object} [overrides] { service?, env?, router? }
+ */
+export function createOperatorApp(overrides) {
+  const config = overrides || {};
+  const env = config.env || process.env;
+  const service = config.service || createOperatorService({ env: env });
+
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
+  app.use(['/operator/api', '/api/operator'], createOperatorRouter({
+    db: service.db,
+    env: env,
+    authenticate: service.authenticate,
+    getProfileById: service.getProfileById,
+    ...(config.router || {})
+  }));
+  app.use(function notFound(_req, res) {
+    res.setHeader('Cache-Control', 'no-store');
+    return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  });
+  return { app: app, service: service };
+}
+
+let cached = null;
+function current() {
+  if (!cached) cached = createOperatorApp();
+  return cached;
+}
+
+/**
+ * Handler factory (the default export is one instance of it). The app is built
+ * on the first request so a cold start does not read a half-initialised env.
+ */
+export function createHandler(overrides) {
+  let built = null;
+  return function handler(req, res) {
+    if (!built) built = createOperatorApp(overrides);
+    if (!built.service.configured) {
+      // Vercel hands the handler a plain ServerResponse, so no res.status().
+      const payload = JSON.stringify({ ok: false, error: 'SERVICE_NOT_CONFIGURED', missing: built.service.missing });
+      res.statusCode = 503;
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.end(payload);
+      return;
+    }
+    return built.app(req, res);
+  };
+}
+
+export default createHandler();
