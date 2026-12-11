@@ -82,9 +82,20 @@ B2B 단가표: 10장 85,000 / 30장 249,000 / 50장 405,000 / 100장 800,000 —
 B2B 건은 메모에 `VAT 별도·배송 포함`이 자동으로 붙는다. 운영자 BFF의 `orders` 엔터티 허용 목록과
 시트 헤더가 어긋나면 테스트가 먼저 실패한다(`platform/test/catalog.test.js`).
 
-## 6. 아직 안 한 것
+## 6. 화면 연결 (2026-12-12, 초안 06)
 
-- 결제: 이 플랫폼은 카드 정보를 받지 않는다. 결제는 PG 계약이 있는 채널(Cafe24·스마트스토어)이 한다.
-- `GET /api/catalog`를 실제 화면(랜딩·상품 페이지)에 그리는 일 — 다음 작업.
-- 운영자 BFF에서 `operatorCatalog()`를 노출하는 화면(현재는 정책·액션 추가가 필요).
+| 화면 | 파일 | 무엇을 하나 |
+|---|---|---|
+| 고객 상품 페이지 | `platform/product.html` + `platform/storefront.js` | `GET /api/catalog`로 상품 13 구성·가격과 B2B 단가표를 그린다. 견적 폼은 `POST /api/b2b-quote`로 보내고, 개인정보 동의 없이는 보낼 수 없다. |
+| 운영자 콘솔 | `platform/operator.html` + `platform/operator-ui.js` | 로그인 후 `GET /operator/api/catalog`(실원가·공헌이익), `/b2b-quotes`, `/records/orders`를 읽는다. 읽기 전용. |
+
+- 두 페이지 모두 `platform/build.mjs`가 `dist/`로 복사한다. Vercel은 `/product`·`/operator` rewrite로, Express는 `server.js`의 `PLATFORM_PAGES` 라우트로 같은 파일을 낸다.
+- 상품 페이지에는 가격 숫자가 하나도 없다 — 전부 카탈로그 응답에서 온다(테스트가 확인).
+- 카탈로그가 HTML(SPA fallback)로 오거나 비어 있으면 **가격을 표시하지 않고** "불러오지 못했습니다"를 보여준다. 0원으로 채우지 않는다.
+- 견적 엔드포인트가 꺼져 있으면(`503 FEATURE_DISABLED`) 화면은 "접수되지 않았습니다"라고 말한다.
+
+## 7. 아직 안 한 것
+
+- 결제: 이 플랫폼은 카드 정보를 받지 않는다. 결제는 PG 계약이 있는 채널(Cafe24·스마트스토어)이 한다. 상품 페이지는 채널 링크 자리만 비워 두고 가짜 결제 버튼을 두지 않았다.
 - `syncProducts`/`syncOrders`가 행 수만 돌려주는 스텁이라는 점은 그대로다(별도 과제).
+- 운영자 콘솔의 쓰기 화면: 확정 판매 기록은 `POST /operator/api/orders` API로만 있고 화면 버튼은 없다(대표가 API를 한 번 써 본 뒤 결정).

@@ -13,7 +13,7 @@ import {
   cookieName, csrfCookieName, cookieOptions, csrfCookieOptions, clearCookieOptions,
   createSession, loadSession, touchSession, revokeSession, csrfMatches
 } from './operator-session.mjs';
-import { authorize, capabilitiesFor, maskRecords, isOperatorRole } from './operator-policy.mjs';
+import { authorize, capabilitiesFor, maskRecords, isOperatorRole, maskPhone } from './operator-policy.mjs';
 import { writeAudit, requireAudit, completeAudit } from './operator-audit.mjs';
 import { createOperatorLimiters, OPERATOR_LIMITS } from './operator-rate-limit.mjs';
 import { createSupabaseIdempotencyStore, createMemoryIdempotencyStore } from '../idempotency-store.mjs';
@@ -21,6 +21,7 @@ import { idempotency } from '../idempotency-middleware.mjs';
 import { normalizeKey } from '../idempotency.mjs';
 import { sanitizeAutomationPayload, callAutomationGateway, whitelistResponse } from './operator-gateway.mjs';
 import { buildOrderPayload } from './order-intake.mjs';
+import { operatorCatalog } from '../catalog.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -408,7 +409,65 @@ export function createOperatorRouter(options) {
     return executeAutomation(req, res, 'listRecords', { entity: String(req.params.entity || '') }).catch(next);
   });
 
-  /* ---- Order intake (draft 06) ----------------------------------------- */
+  /* ---- The sales surface (draft 06) -------------------------------------
+   * Three reads and one write that the operator console (platform/operator.html)
+   * needs. All of them sit behind the same pipeline as everything else: BFF
+   * flag, origin, operator header, session, CSRF (writes), rate limit and audit.
+   */
+
+  // 실원가·공헌이익 are in this payload, so it is not a read for every operator
+  // role: GUEST may list products but must not see margin.
+  const COST_ROLES = ['ADMIN', 'MANAGER'];
+
+  router.get('/catalog', function catalog(req, res) {
+    if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+      return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+    }
+    return res.json(operatorCatalog());
+  });
+
+  const QUOTE_STATUSES = ['REQUESTED', 'CONTACTED', 'QUOTED', 'ORDERED', 'CLOSED', 'CANCELLED'];
+  const QUOTE_COLUMNS = [
+    'request_code', 'status', 'company', 'contact_name', 'phone', 'region', 'quantity', 'sku',
+    'unit_amount', 'total_amount', 'vat', 'shipping', 'lead_time_business_days', 'desired_date',
+    'memo', 'consent_version', 'consented_at', 'valid_until', 'purge_after', 'created_at'
+  ].join(',');
+
+  // 견적 요청 목록. The phone is the reason the row exists (someone has to call
+  // the hotel back), so MANAGER sees it masked and only ADMIN sees it whole.
+  router.get('/b2b-quotes', async function b2bQuotes(req, res, next) {
+    if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+      return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+    }
+    if (!db) return res.status(503).json({ ok: false, error: 'QUOTE_STORE_NOT_CONFIGURED' });
+
+    const requested = Number.parseInt(String(req.query.limit || '50'), 10);
+    const limit = Math.min(Math.max(Number.isFinite(requested) ? requested : 50, 1), 100);
+    const status = String(req.query.status || '').toUpperCase();
+    if (status && QUOTE_STATUSES.indexOf(status) === -1) {
+      return res.status(400).json({ ok: false, error: 'INVALID_STATUS', accepted: QUOTE_STATUSES });
+    }
+
+    let query = db.from('b2b_quote_requests').select(QUOTE_COLUMNS);
+    if (status) query = query.eq('status', status);
+    let result;
+    try {
+      result = await query.order('created_at', { ascending: false }).limit(limit);
+    } catch (error) {
+      log.error('KORUAL b2b quote list failed:', error && error.message ? error.message : 'unknown');
+      return res.status(503).json({ ok: false, error: 'B2B_QUOTES_UNAVAILABLE' });
+    }
+    if (result.error) {
+      log.error('KORUAL b2b quote list failed:', result.error.message || 'unknown');
+      return res.status(503).json({ ok: false, error: 'B2B_QUOTES_UNAVAILABLE' });
+    }
+
+    const quotes = (result.data || []).map(function (row) {
+      if (req.operator.role === 'ADMIN') return row;
+      return Object.assign({}, row, { phone: maskPhone(row.phone) });
+    });
+    return res.json({ ok: true, count: quotes.length, limit: limit, status: status || 'ALL', quotes: quotes });
+  });
 
   // 확정 판매 1건 → Orders 행 1개. The body is the sale, not a sheet record: the
   // router maps it with catalog.orderRecord() so the amount can only be the

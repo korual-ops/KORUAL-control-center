@@ -9,6 +9,13 @@ await mkdir(dist, { recursive: true });
 
 const files = [
   'index.html',
+  // The sales surface (draft 06): the product page, the operator console and
+  // the two scripts they call. Kept as plain files so a deployment serves them
+  // without a bundler.
+  'product.html',
+  'storefront.js',
+  'operator.html',
+  'operator-ui.js',
   'site.css',
   'discovery.css',
   'redesign.css',

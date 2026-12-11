@@ -12,6 +12,9 @@
         ── DELETE /operator/api/session       로그아웃(서버측 revoke)
         ── GET  /operator/api/capabilities    역할별 허용 액션/엔티티
         ── GET  /operator/api/records/:entity listRecords 단축 경로
+        ── GET  /operator/api/catalog         상품 13 + 실원가/공헌이익 (ADMIN·MANAGER)
+        ── GET  /operator/api/b2b-quotes      견적 요청 목록 (ADMIN·MANAGER, 전화 마스킹)
+        ── POST /operator/api/orders          확정 판매 → Orders createRecord (ADMIN)
         ── POST /operator/api/automation/:action
                      │
                      ▼
@@ -139,3 +142,32 @@ HTTP 경계에는 없었으므로 `platform/lib/idempotency*.mjs`가 그 자리�
   단, 마이그레이션이 아직 없어 RPC가 없는 경우는 예외로, 프로세스 내 저장소로 한 번 강등하고 계속 서비스한다.
 - 아직 키가 없는 지점: `cancel_booking`·`reschedule_booking`(Supabase 함수). 같은 저장소를 그쪽에서도 쓰면
   닫히지만 Deno 런타임 스모크가 필요해 이번 초안에서는 제외했다.
+
+## 10. 판매 연결 (2026-12-12, 초안 06)
+
+### 10.1 새 경로 세 개
+
+| 경로 | 권한 | 하는 일 |
+|---|---|---|
+| `GET /operator/api/catalog` | ADMIN·MANAGER | `operatorCatalog()`를 그대로 돌려준다. 원가·공헌이익·차단 플래그가 들어 있으므로 GUEST는 403 `ROLE_FORBIDDEN`이다. GAS를 부르지 않는다(가격은 코드가 가진 값). |
+| `GET /operator/api/b2b-quotes?status=&limit=` | ADMIN·MANAGER | `b2b_quote_requests` 최근 N건(기본 50, 최대 100). 상태 필터는 테이블의 check 제약과 같은 6개만. ADMIN은 연락처 전체, MANAGER는 `maskPhone()`으로 가린다. 테이블이 없으면 503 `B2B_QUOTES_UNAVAILABLE`(빈 목록으로 보이지 않는다). |
+| `POST /operator/api/orders` | ADMIN | 요청 본문은 **판매**이지 시트 레코드가 아니다. `platform/lib/operator/order-intake.mjs`가 `catalog.orderRecord()`로 Orders 11열 행을 만들고(금액은 카탈로그 금액이어야 함, B2B 단가·SKU·채널 일치 검사), 그 payload를 `createRecord` 파이프라인(감사·정책·멱등)에 넘긴다. |
+
+- `/orders`도 `Idempotency-Key`를 받는다(있으면 재생, `KORUAL_OPERATOR_REQUIRE_IDEMPOTENCY=true`면 필수). 같은 키로 두 번 보내면 GAS는 한 번만 호출된다.
+- 응답에는 라우터가 만든 `order_id`가 붙는다(채널 주문번호는 메모에 `채널주문 …`으로).
+- 브라우저가 `record`·`entity`·`예상순이익` 같은 필드를 끼워 넣어도 무시된다 — 라우터가 판매 필드만 읽어 새로 만든다.
+- 가격·채널이 카탈로그와 어긋나면 400(`AMOUNT_MISMATCH`·`QUANTITY_NOT_PRICED`·`CHANNEL_SKU_MISMATCH`·`INVALID_CHANNEL`)이고 GAS는 호출되지 않는다.
+
+### 10.2 운영자 콘솔
+
+`platform/operator.html` + `platform/operator-ui.js` — 로그인 화면 하나와 세 패널(카탈로그·견적·주문). 읽기 전용이다.
+BFF 플래그가 꺼져 있으면 모든 호출이 503 `BFF_DISABLED`이고 화면이 그 사실을 문장으로 보여준다.
+`KORUAL_INTERNAL_API_TOKEN`·GAS URL·Supabase 키는 이 파일들에 없다(`test/operator-bundle.test.js`가 검사).
+
+### 10.3 시트 쓰기에서 고친 것
+
+`platform/apps-script/CRUD.gs`의 `createRecord_`는 허용 목록에 없는 열을 `''`로 채워, 새 상품 행의
+`예상순이익` 수식(`=F2-E2-(F2*G2)`)과 `수정일`을 지웠다. 이제 첫 데이터 행의 수식(`getFormulas`)을 새 행 번호로
+옮겨 쓰고(`shiftFormula_`), `수정일`은 생성 시각을 넣는다. `updateRecord_`도 같은 이유로 수식을 값으로
+덮어썼기 때문에 수식을 유지하도록 고쳤다. 회귀 테스트는 `platform/test/apps-script-crud.test.js`가
+실제 `.gs` 원본을 VM에서 실행해 확인한다(고치기 전 코드에서는 3건이 실패한다).

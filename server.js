@@ -277,6 +277,20 @@ app.get('/api/catalog', (_req, res) => {
 const b2bQuoteEndpoint = createB2BQuoteHandler({ env: process.env });
 app.all('/api/b2b-quote', (req, res) => b2bQuoteEndpoint.handle(req, res));
 
+// 초안 06의 두 화면. 정적 파일이 platform/에 있고 이 호스트는 그 디렉터리를
+// 서비스하지 않으므로, 페이지만 직접 내보낸다. /operator/api는 아래 BFF가 맡는다.
+// requireRuntimeConfig보다 먼저 등록해, 설정이 빠져 있어도 빈 503 대신 화면이
+// 설정 오류를 설명할 수 있게 한다.
+const PLATFORM_PAGES = {
+  '/operator': 'operator.html',
+  '/product': 'product.html',
+  '/operator-ui.js': 'operator-ui.js',
+  '/storefront.js': 'storefront.js'
+};
+for (const [route, file] of Object.entries(PLATFORM_PAGES)) {
+  app.get(route, (_req, res) => res.sendFile(new URL('./platform/' + file, import.meta.url).pathname));
+}
+
 app.use(['/service-requests', '/marketplace', '/auth', '/admin', '/operator'], requireRuntimeConfig);
 
 // Operator BFF (#28). Mounted before the legacy /auth and /admin routes so that
