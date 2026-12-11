@@ -79,9 +79,54 @@
     #quoteStatus { font-size: 13px; border-left: 2px solid var(--gold); padding: 8px 0 8px 12px; margin: 0; }
     #quoteStatus[data-state="error"] { border-color: #c9666a; color: #eab6b8; }
     #quoteStatus[data-state="accepted"] { border-color: #7bc08a; color: #cfe8d4; }
+    /* 구매 채널 — a page that names a price has to say where it is paid. */
+    .channel { border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px; background: rgba(255,255,255,.02); display: grid; gap: 10px; }
+    .channel > div:first-child { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .channel strong { font-size: 15px; color: var(--gold-soft); }
+    .channel-meta { color: var(--muted); font-size: 11.5px; letter-spacing: .04em; }
+    a.buy {
+      justify-self: start; display: inline-block; text-decoration: none; font-weight: 700; font-size: 14px;
+      background: linear-gradient(180deg, #e8cf8b, #c9a233); color: #1a1408; border-radius: 999px; padding: 10px 20px;
+    }
+    a.buy.small { font-size: 12px; padding: 6px 12px; font-weight: 600; }
+    .muted { color: var(--muted); font-size: 12.5px; }
+    /* 견적서 — what prints is the server's stored quote, issued by 코루알. */
+    #quoteDocumentPanel { margin-top: 22px; }
+    #quoteDocument {
+      background: #fbfaf6; color: #16151a; border-radius: 10px; padding: 28px 30px; display: grid; gap: 18px;
+    }
+    .doc-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; border-bottom: 2px solid #16151a; padding-bottom: 10px; }
+    .doc-head h2 { margin: 0; font-size: 24px; letter-spacing: .12em; color: #16151a; }
+    .doc-sub { margin: 0; font-size: 11px; letter-spacing: .2em; color: #6b675e; text-transform: uppercase; }
+    .doc-issuer { display: grid; gap: 2px; font-size: 12px; color: #4a473f; }
+    .doc-issuer strong { font-size: 14px; color: #16151a; }
+    dl.doc-meta { display: grid; grid-template-columns: 90px 1fr 90px 1fr; gap: 6px 10px; margin: 0; font-size: 12.5px; }
+    dl.doc-meta dt { color: #6b675e; }
+    dl.doc-meta dd { margin: 0; color: #16151a; }
+    dl.doc-recipient { border-top: 1px solid #ded9cd; padding-top: 12px; }
+    table.doc-items { font-size: 12.5px; }
+    table.doc-items th { color: #6b675e; border-bottom: 1px solid #16151a; font-size: 11px; letter-spacing: .08em; }
+    table.doc-items td { border-bottom: 1px solid #ded9cd; color: #16151a; }
+    dl.doc-totals { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; margin: 0; font-size: 12.5px; justify-self: end; min-width: 260px; }
+    dl.doc-totals dt { color: #6b675e; }
+    dl.doc-totals dd { margin: 0; text-align: right; color: #16151a; }
+    dl.doc-totals dd.strong { font-weight: 700; font-size: 14px; }
+    ul.doc-terms { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; list-style: none; font-size: 11.5px; color: #4a473f; }
+    .doc-note { margin: 0; font-size: 11px; color: #6b675e; border-top: 1px dashed #ded9cd; padding-top: 10px; }
+    #quotePrint { justify-self: start; background: rgba(255,255,255,.08); color: var(--paper); border: 1px solid var(--line); border-radius: 999px; padding: 10px 20px; font: inherit; font-size: 13px; cursor: pointer; }
     footer { border-top: 1px solid var(--line); margin-top: 44px; padding-top: 22px; color: var(--muted); font-size: 12px; display: grid; gap: 6px; }
     footer a { color: var(--gold-soft); }
-    @media (max-width: 560px) { th:nth-child(4), td:nth-child(4) { display: none; } }
+    @media (max-width: 700px) { th:nth-child(3), td:nth-child(3), th:nth-child(5), td:nth-child(5) { display: none; } }
+    /* Printing a quotation prints only the quotation, on paper white. */
+    @media print {
+      body { background: #fff; color: #000; }
+      body * { visibility: hidden; }
+      #quoteDocumentPanel, #quoteDocumentPanel * { visibility: visible; }
+      #quoteDocumentPanel { position: absolute; inset: 0 auto auto 0; width: 100%; margin: 0; }
+      #quoteDocument { padding: 0; border-radius: 0; background: #fff; }
+      #quotePrint { display: none; }
+      .wrap { padding: 0; max-width: none; }
+    }
   </style>
 </head>
 <body>
@@ -112,15 +157,23 @@
       <p class="hint">가격은 서버의 카탈로그(GET /api/catalog)에서 그대로 옮겨 표시합니다. 페이지에 적힌 숫자가 따로 있지 않습니다.</p>
       <table>
         <caption>1장 구성은 판매 중이고, 2장·4장 세트는 판매 준비 중입니다.</caption>
-        <thead><tr><th scope="col">구성</th><th scope="col">가격</th><th scope="col">장당</th><th scope="col">상태</th></tr></thead>
+        <thead><tr><th scope="col">구성</th><th scope="col">가격</th><th scope="col">장당</th><th scope="col">상태</th><th scope="col">단품가 대비</th><th scope="col">구매</th></tr></thead>
         <tbody id="variantRows">
-          <tr><td colspan="4">가격표를 불러오는 중입니다.</td></tr>
+          <tr><td colspan="6">가격표를 불러오는 중입니다.</td></tr>
         </tbody>
       </table>
       <p class="note">
-        결제는 이 화면에서 하지 않습니다. 실제 결제는 PG 계약이 있는 판매 채널에서 진행되고,
-        이 페이지는 가격과 구성을 확인하는 곳입니다. 채널 링크는 준비되는 대로 연결합니다.
+        결제는 이 화면에서 하지 않습니다. 아래 구매 채널에서 진행되고,
+        이 페이지는 가격과 구성을 확인하는 곳입니다.
       </p>
+    </section>
+
+    <section class="block" aria-labelledby="buyTitle">
+      <h2 id="buyTitle">구매 채널</h2>
+      <p class="hint">확인된 공식 채널만 연결합니다. 확인되지 않은 채널은 링크를 만들지 않습니다.</p>
+      <div id="buyChannel">
+        <p class="note">구매 채널을 불러오는 중입니다.</p>
+      </div>
     </section>
 
     <section class="block" aria-labelledby="b2bTitle">
@@ -128,11 +181,12 @@
       <p class="hint">VAT 별도, 배송비 포함, 결제 후 3영업일 출고 기준입니다. 아래 수량만 단가가 정해져 있습니다.</p>
       <table>
         <caption>수량이 단가표에 없으면 견적을 만들지 않습니다. 가까운 수량으로 임의 반올림하지 않습니다.</caption>
-        <thead><tr><th scope="col">수량</th><th scope="col">금액</th><th scope="col">장당</th></tr></thead>
+        <thead><tr><th scope="col">수량</th><th scope="col">금액</th><th scope="col">장당</th><th scope="col">단품가 대비</th><th scope="col">구성</th></tr></thead>
         <tbody id="tierRows">
-          <tr><td colspan="3">단가표를 불러오는 중입니다.</td></tr>
+          <tr><td colspan="5">단가표를 불러오는 중입니다.</td></tr>
         </tbody>
       </table>
+      <p class="note">단품가 대비는 자수·케이스가 포함된 1장 가격과 비교한 값입니다. B2B 단가는 흰색·무자수 구성이라 같은 상품이 아닙니다.</p>
       <ul class="terms" id="b2bTerms"></ul>
     </section>
 
@@ -189,6 +243,14 @@
 
         <button type="submit" id="quoteSubmit" disabled>견적 요청 보내기</button>
         <p id="quoteStatus" role="status" aria-live="polite" hidden></p>
+
+        <div id="quoteDocumentPanel" hidden>
+          <div id="quoteDocument" aria-label="코루알 견적서 미리보기"></div>
+          <div style="display:flex;gap:12px;align-items:center;margin-top:14px;flex-wrap:wrap">
+            <button type="button" id="quotePrint">인쇄 · PDF로 저장</button>
+            <span class="muted">브라우저 인쇄 대화상자에서 "PDF로 저장"을 고르면 파일로 보관할 수 있습니다.</span>
+          </div>
+        </div>
       </form>
     </section>
 

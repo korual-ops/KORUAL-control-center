@@ -48,6 +48,20 @@
   const PHONE = /^[0-9+()\-\s]{7,20}$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
+  /* Who the 견적서 is issued by. Identity, not price: a quote a hotel forwards
+   * to its finance team has to name the seller, and a 사업자번호 that lives only
+   * in someone's memory is a quote that cannot be filed. Same values the official
+   * store prints (checked 2026-12-12). */
+  const ISSUER = Object.freeze({
+    name: '코루알 (KORUAL)',
+    representative: '김양수',
+    business_number: '769-46-00621',
+    mail_order_number: '제2020-전남순천-3267호',
+    address: '전남 순천시 해룡면 좌야로 101',
+    contact: '0507-1342-7713',
+    email: 'korual@naver.com'
+  });
+
   function won(value) {
     if (typeof value !== 'number' || !Number.isSafeInteger(value)) return '확인 중';
     return value.toLocaleString('ko-KR') + '원';
@@ -56,6 +70,76 @@
   function unitPriceText(amount, quantity) {
     if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || !(quantity > 0)) return '확인 중';
     return Math.round(amount / quantity).toLocaleString('ko-KR') + '원 / 장';
+  }
+
+  /**
+   * "What does a towel cost me if I buy more" — written from the catalogue's own
+   * savings figures (server-computed), never re-derived from numbers here.
+   */
+  function savingsText(savings) {
+    if (!savings || typeof savings !== 'object') return '단품가 기준';
+    if (typeof savings.savings_per_unit !== 'number' || !(savings.savings_per_unit > 0)) return '단품가 기준';
+    const pct = typeof savings.savings_pct === 'number' ? ' · ' + savings.savings_pct.toFixed(1) + '%' : '';
+    return '장당 ' + won(savings.savings_per_unit) + ' 낮음' + pct;
+  }
+
+  /** The channel a variant may be bought in, or null when none is verified. */
+  function buyChannel(catalog, channelId) {
+    if (!catalog || !Array.isArray(catalog.buy_channels) || !channelId) return null;
+    return catalog.buy_channels.find(function (channel) { return channel && channel.id === channelId; }) || null;
+  }
+
+  /**
+   * The button a retail buyer clicks. A link is only offered for a shop that was
+   * verified for this product; `state` says whether the price can be paid right
+   * now ('buy_now') or the shop's options still have to be settled
+   * ('option_pending'). No link is invented for a shop we did not check.
+   *
+   * @returns {{state:string, label:string, url:string|null, channel:string|null, hint:string}}
+   */
+  function buyLink(catalog, variant) {
+    const buy = variant && variant.buy ? variant.buy : {};
+    const state = buy.state === 'buy_now' || buy.state === 'option_pending' ? buy.state : 'not_for_sale';
+    const channel = state === 'not_for_sale' ? null : buyChannel(catalog, buy.channel_id);
+    if (!channel || !/^https:\/\//.test(channel.url || '')) {
+      return { state: 'not_for_sale', label: '판매 채널 확인 중', url: null, channel: null, hint: '구매 링크를 확인한 뒤 안내드립니다.' };
+    }
+    if (state === 'buy_now') {
+      return {
+        state: state,
+        label: '공식 스토어에서 구매',
+        url: channel.url,
+        channel: channel.name,
+        hint: channel.name + '에서 바로 결제할 수 있습니다.'
+      };
+    }
+    return {
+      state: state,
+      label: '스토어에서 구성 확인',
+      url: channel.url,
+      channel: channel.name,
+      hint: '이 구성은 판매 준비 중입니다. ' + channel.name + '의 옵션 상태를 확인해 주세요.'
+    };
+  }
+
+  /** ISO instant → the KST calendar date the customer sees (2026-12-12). */
+  function kstDateText(iso) {
+    if (!iso) return '확인 중';
+    const parsed = new Date(iso);
+    if (Number.isNaN(parsed.getTime())) return '확인 중';
+    const kst = new Date(parsed.getTime() + 9 * 60 * 60 * 1000);
+    const month = String(kst.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(kst.getUTCDate()).padStart(2, '0');
+    return kst.getUTCFullYear() + '-' + month + '-' + day;
+  }
+
+  function daysBetween(fromIso, toDate) {
+    const from = kstDateText(fromIso);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(String(toDate || ''))) return null;
+    const start = Date.parse(from + 'T00:00:00Z');
+    const end = Date.parse(String(toDate) + 'T00:00:00Z');
+    if (Number.isNaN(start) || Number.isNaN(end)) return null;
+    return Math.round((end - start) / 86400000);
   }
 
   /** What the availability enum means in words a customer can act on. */
@@ -82,6 +166,7 @@
     const state = catalogState(catalog);
     if (!state.ok) return [];
     return catalog.variants.map(function (variant) {
+      const link = buyLink(catalog, variant);
       return {
         sku: variant.sku,
         name: variant.name,
@@ -91,9 +176,14 @@
         unitText: unitPriceText(variant.price, variant.quantity),
         availability: variant.availability,
         availabilityText: availabilityText(variant.availability),
+        savingsText: savingsText(variant.savings),
         // The catalogue decides where a B2C price is bought; the page must not
         // invent a checkout the platform does not have.
-        buyText: variant.buy_path === 'channel' ? '구매 채널에서 결제' : '아직 판매 전'
+        buyText: variant.buy_path === 'channel' ? '구매 채널에서 결제' : '아직 판매 전',
+        buyLabel: link.label,
+        buyUrl: link.url,
+        buyState: link.state,
+        buyHint: link.hint
       };
     });
   }
@@ -106,9 +196,104 @@
         quantity: tier.quantity,
         amount: tier.amount,
         amountText: won(tier.amount),
-        unitText: unitPriceText(tier.amount, tier.quantity)
+        unitText: unitPriceText(tier.amount, tier.quantity),
+        unitPrice: typeof tier.unit_price === 'number' ? tier.unit_price : null,
+        spec: tier.spec || '흰색·무자수',
+        savingsText: savingsText(tier.savings)
       };
     });
+  }
+
+  /** The store card in the 구매 채널 block, from the verified channel list. */
+  function channelBlocks(catalog) {
+    if (!catalogState(catalog).ok) return [];
+    const channels = Array.isArray(catalog.buy_channels) ? catalog.buy_channels : [];
+    return channels.filter(function (channel) {
+      return channel && /^https:\/\//.test(String(channel.url || ''));
+    }).map(function (channel) {
+      const onSale = priceRows(catalog).filter(function (row) { return row.buyState === 'buy_now'; });
+      return {
+        id: channel.id,
+        name: channel.name,
+        url: channel.url,
+        verifiedAt: channel.verified_at || '확인 중',
+        label: onSale.length ? '공식 스토어에서 구매' : '공식 스토어 보기',
+        note: onSale.length
+          ? onSale.map(function (row) { return row.name; }).join(', ') + ' — 결제와 배송은 스토어에서 진행됩니다.'
+          : '지금 바로 결제할 수 있는 구성이 없습니다. 스토어의 옵션 상태를 확인해 주세요.'
+      };
+    });
+  }
+
+  /**
+   * The official quotation a hotel can print or save as PDF.
+   *
+   * Every amount, the unit price and the validity date come from the server's
+   * quote answer; the issuer's identity comes from ISSUER. Nothing here is
+   * typed by the customer and nothing is recomputed, so the paper in the
+   * hotel's file is the price the operator can see in the quote list.
+   *
+   * @returns {object|null} null when there is no stored quote to print.
+   */
+  function quoteDocument(quote, form, catalog) {
+    if (!quote || typeof quote !== 'object' || !quote.code) return null;
+    const input = form || {};
+    const quantity = typeof quote.quantity === 'number' ? quote.quantity : null;
+    const amount = typeof quote.amount === 'number' ? quote.amount : null;
+    const amountText = won(amount);
+
+    let name = null;
+    if (catalogState(catalog).ok) {
+      const variant = catalog.variants.find(function (item) { return item.sku === quote.sku; });
+      const tiers = catalog.b2b.tiers;
+      const tier = tiers.find(function (item) {
+        return item.sku ? item.sku === quote.sku : item.quantity === quantity;
+      });
+      if (variant) name = variant.name;
+      else if (tier) name = tier.name || 'KORUAL BATH TOWEL B2B ' + tier.quantity + '장(' + (tier.spec || '흰색·무자수') + ')';
+    }
+    if (!name && quote.product && quote.product.name) name = quote.product.name;
+
+    const validDays = daysBetween(quote.created_at, quote.valid_until);
+    const issuedAt = kstDateText(quote.created_at);
+    const validUntil = String(quote.valid_until || '확인 중');
+
+    const terms = [];
+    terms.push(quote.shipping === 'included' ? '배송비 포함' : '배송비 별도');
+    terms.push(quote.vat === 'excluded' ? '부가세(VAT) 별도' : 'VAT 포함');
+    if (quote.lead_time_business_days) terms.push('결제 후 ' + quote.lead_time_business_days + '영업일 출고');
+    terms.push(validDays === null ? '견적 유효기간 확인 중' : '견적 유효 ' + validDays + '일 (' + validUntil + '까지)');
+
+    return {
+      title: '견적서',
+      subtitle: 'QUOTATION · VAT 별도',
+      issuer: Object.assign({}, ISSUER),
+      meta: [
+        { label: '견적번호', value: quote.code },
+        { label: '발행일', value: issuedAt },
+        { label: '유효기간', value: validUntil + (validDays === null ? '' : ' (' + validDays + '일)') }
+      ],
+      recipient: [
+        { label: '수신', value: clean(input.company, 60) || '—' },
+        { label: '담당자', value: clean(input.contact_name, 30) || '—' },
+        { label: '납품 지역', value: clean(input.region, 100) || '—' }
+      ],
+      item: {
+        sku: quote.sku || null,
+        name: name || '확인 중',
+        quantity: quantity,
+        quantityText: quantity === null ? '확인 중' : quantity + '장',
+        unitPriceText: won(typeof quote.unit_price === 'number' ? quote.unit_price : null),
+        amountText: amountText
+      },
+      totals: [
+        { label: '공급가액', value: amountText, strong: true },
+        { label: '부가세', value: '별도 (VAT 별도)', strong: false },
+        { label: '합계', value: amountText + ' (VAT 별도)', strong: true }
+      ],
+      terms: terms,
+      note: '본 견적서는 확정 주문이 아니며, 결제와 납품 일정은 담당자 확인 후 진행됩니다. 금액은 접수 시점의 단가표 기준입니다.'
+    };
   }
 
   function tierQuantities(catalog) {
@@ -248,6 +433,10 @@
     const formStatus = document.getElementById('quoteStatus');
     const quantitySelect = document.getElementById('quoteQuantity');
     const consentText = document.getElementById('consentSentence');
+    const buyBox = document.getElementById('buyChannel');
+    const docPanel = document.getElementById('quoteDocumentPanel');
+    const docBody = document.getElementById('quoteDocument');
+    const printButton = document.getElementById('quotePrint');
 
     const block = consentBlock();
     if (consentText) consentText.textContent = block.sentence;
@@ -264,6 +453,9 @@
     }
 
     let catalog = null;
+    // One submission at a time: two quote rows for one click would need a phone
+    // call to sort out, and the quote endpoint has no idempotency key of its own.
+    let submitting = false;
 
     function formOpen() {
       return Boolean(form && consent && consent.checked && catalogState(catalog).ok);
@@ -282,15 +474,119 @@
       status.hidden = false;
     }
 
+    /** The 구매 채널 block: a real button to a verified shop, or nothing. */
+    function renderChannels(payload) {
+      if (!buyBox) return;
+      buyBox.innerHTML = '';
+      const blocks = channelBlocks(payload);
+      if (!blocks.length) {
+        buyBox.appendChild(cell('p', '구매 가능한 공식 채널을 확인하지 못했습니다. 가격과 구성만 안내드립니다.', 'note'));
+        return;
+      }
+      blocks.forEach(function (channel) {
+        const card = document.createElement('div');
+        card.className = 'channel';
+        const head = document.createElement('div');
+        head.appendChild(cell('strong', channel.name));
+        head.appendChild(cell('span', '링크 확인 ' + channel.verifiedAt, 'channel-meta'));
+        card.appendChild(head);
+        card.appendChild(cell('p', channel.note, 'note'));
+        const link = document.createElement('a');
+        link.className = 'buy';
+        link.href = channel.url;
+        link.rel = 'noopener';
+        link.target = '_blank';
+        link.textContent = channel.label;
+        card.appendChild(link);
+        buyBox.appendChild(card);
+      });
+    }
+
+    /** The printable quotation, built once from the server's answer. */
+    function renderDocument(doc) {
+      if (!docPanel || !docBody) return;
+      docBody.innerHTML = '';
+      if (!doc) {
+        docPanel.hidden = true;
+        return;
+      }
+
+      const head = document.createElement('div');
+      head.className = 'doc-head';
+      head.appendChild(cell('h2', doc.title));
+      head.appendChild(cell('p', doc.subtitle, 'doc-sub'));
+      docBody.appendChild(head);
+
+      const issuer = document.createElement('div');
+      issuer.className = 'doc-issuer';
+      issuer.appendChild(cell('strong', doc.issuer.name));
+      issuer.appendChild(cell('span', '대표 ' + doc.issuer.representative + ' · 사업자등록번호 ' + doc.issuer.business_number));
+      issuer.appendChild(cell('span', '통신판매업 신고 ' + doc.issuer.mail_order_number));
+      issuer.appendChild(cell('span', doc.issuer.address));
+      issuer.appendChild(cell('span', doc.issuer.contact + ' · ' + doc.issuer.email));
+      docBody.appendChild(issuer);
+
+      function definitionList(items, className) {
+        const list = document.createElement('dl');
+        list.className = className || 'doc-meta';
+        items.forEach(function (item) {
+          list.appendChild(cell('dt', item.label));
+          list.appendChild(cell('dd', item.value));
+        });
+        return list;
+      }
+
+      docBody.appendChild(definitionList(doc.meta));
+      docBody.appendChild(definitionList(doc.recipient, 'doc-meta doc-recipient'));
+
+      const table = document.createElement('table');
+      table.className = 'doc-items';
+      const thead = document.createElement('thead');
+      const headRow = document.createElement('tr');
+      ['품목', '수량', '단가', '공급가액'].forEach(function (label) { headRow.appendChild(cell('th', label)); });
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+      const tbody = document.createElement('tbody');
+      const row = document.createElement('tr');
+      row.appendChild(cell('td', doc.item.name));
+      row.appendChild(cell('td', doc.item.quantityText));
+      row.appendChild(cell('td', doc.item.unitPriceText));
+      row.appendChild(cell('td', doc.item.amountText));
+      tbody.appendChild(row);
+      table.appendChild(tbody);
+      docBody.appendChild(table);
+
+      const totals = document.createElement('dl');
+      totals.className = 'doc-totals';
+      doc.totals.forEach(function (item) {
+        const term = cell('dt', item.label);
+        const value = cell('dd', item.value);
+        if (item.strong) value.className = 'strong';
+        totals.appendChild(term);
+        totals.appendChild(value);
+      });
+      docBody.appendChild(totals);
+
+      const termList = document.createElement('ul');
+      termList.className = 'doc-terms';
+      doc.terms.forEach(function (line) { termList.appendChild(cell('li', line)); });
+      docBody.appendChild(termList);
+      docBody.appendChild(cell('p', doc.note, 'doc-note'));
+
+      docPanel.hidden = false;
+    }
+
     function render(payload) {
       catalog = payload;
       const state = catalogState(payload);
       if (!state.ok) {
         showMessage('error', state.message);
+        if (buyBox) buyBox.innerHTML = '<p class="note">가격표를 불러오지 못해 구매 채널도 표시하지 않습니다.</p>';
         setFormEnabled();
         return;
       }
       showMessage('ready', '가격 기준일 ' + (state.version || '확인 중') + ' · 재고와 배송은 채널에서 최종 확인됩니다.');
+      renderChannels(payload);
 
       if (variantBody) {
         variantBody.innerHTML = '';
@@ -304,9 +600,22 @@
         }
         rows.forEach(function (item) {
           const line = document.createElement('tr');
-          [item.name, item.priceText, item.unitText, item.availabilityText].forEach(function (value) {
+          [item.name, item.priceText, item.unitText, item.availabilityText, item.savingsText].forEach(function (value) {
             line.appendChild(cell('td', value));
           });
+          const buyCell = document.createElement('td');
+          if (item.buyUrl) {
+            const link = document.createElement('a');
+            link.className = 'buy small';
+            link.href = item.buyUrl;
+            link.rel = 'noopener';
+            link.target = '_blank';
+            link.textContent = item.buyLabel;
+            buyCell.appendChild(link);
+          } else {
+            buyCell.appendChild(cell('span', item.buyLabel, 'muted'));
+          }
+          line.appendChild(buyCell);
           variantBody.appendChild(line);
         });
       }
@@ -315,7 +624,7 @@
         tierBody.innerHTML = '';
         tierRows(payload).forEach(function (tier) {
           const line = document.createElement('tr');
-          [tier.quantity + '장', tier.amountText, tier.unitText].forEach(function (value) {
+          [tier.quantity + '장', tier.amountText, tier.unitText, tier.savingsText, tier.spec].forEach(function (value) {
             line.appendChild(cell('td', value));
           });
           tierBody.appendChild(line);
@@ -376,10 +685,12 @@
     }
 
     if (consent) consent.addEventListener('change', setFormEnabled);
+    if (printButton) printButton.addEventListener('click', function () { globalThis.print(); });
 
     if (form) {
       form.addEventListener('submit', function (event) {
         event.preventDefault();
+        if (submitting) return;
         const prepared = quotePayload(readForm(), catalog);
         if (!prepared.ok) {
           if (formStatus) {
@@ -390,6 +701,7 @@
           return;
         }
         if (submit) { submit.disabled = true; submit.textContent = '보내는 중…'; }
+        submitting = true;
         fetch(QUOTE_ENDPOINT, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -408,14 +720,19 @@
                 formStatus.hidden = false;
               }
               if (outcome.ok) {
+                // The quotation is built from the stored quote, before the form
+                // is cleared: what is printed is what the server accepted.
+                renderDocument(quoteDocument(parsed.quote, readForm(), catalog));
                 form.reset();
                 if (consent) consent.checked = false;
                 setFormEnabled();
               }
               if (submit) { submit.disabled = !outcome.ok; submit.textContent = outcome.ok ? '접수 완료' : '견적 요청 보내기'; }
+              submitting = false;
             });
           })
           .catch(function () {
+            submitting = false;
             if (formStatus) {
               formStatus.textContent = '네트워크 오류로 접수되지 않았습니다. 다시 시도해 주세요.';
               formStatus.setAttribute('data-state', 'error');
@@ -433,6 +750,13 @@
     CATALOG_ENDPOINT: CATALOG_ENDPOINT,
     QUOTE_ENDPOINT: QUOTE_ENDPOINT,
     CONSENT: CONSENT,
+    ISSUER: ISSUER,
+    savingsText: savingsText,
+    buyChannel: buyChannel,
+    buyLink: buyLink,
+    channelBlocks: channelBlocks,
+    kstDateText: kstDateText,
+    quoteDocument: quoteDocument,
     NOTICE: NOTICE,
     CONSENT_SENTENCE: CONSENT_SENTENCE,
     won: won,
