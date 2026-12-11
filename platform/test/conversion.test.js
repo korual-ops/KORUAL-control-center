@@ -104,6 +104,25 @@ test('the shop card says which shop, and when it was checked', () => {
   assert.match(blocks[0].note, /결제와 배송은 스토어에서/);
 });
 
+test('the quantity a hotel picks restates its saving under the form', () => {
+  const thirty = plain(store.quantitySummary(CATALOG, '30'));
+  assert.equal(thirty.quantity, 30);
+  assert.equal(thirty.amountText, '249,000원');
+  assert.equal(thirty.unitText, '8,300원 / 장');
+  assert.equal(thirty.savingsText, '장당 33,700원 낮음 · 80.2%');
+  assert.match(thirty.line, /30장/);
+  assert.match(thirty.line, /249,000원/);
+  assert.match(thirty.line, /8,300원 \/ 장/);
+  assert.match(thirty.line, /80.2%/);
+  assert.match(thirty.line, /흰색·무자수/);
+
+  assert.equal(plain(store.quantitySummary(CATALOG, '25')), null, 'a quantity off the price list has nothing to restate');
+  assert.equal(store.quantitySummary(null, '30'), null);
+  // The line exists in the form, so the comparison is where the number is chosen.
+  assert.match(html, /id="quantitySummary"/);
+  assert.match(source, /quantitySelect.addEventListener\('change', updateQuantityLine\)/);
+});
+
 const QUOTE = {
   code: 'BQ-20261212-ABC123',
   status: 'REQUESTED',

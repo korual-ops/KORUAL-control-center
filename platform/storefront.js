@@ -300,6 +300,31 @@
     return tierRows(catalog).map(function (row) { return row.quantity; });
   }
 
+  /**
+   * The line under the quantity the hotel just picked. It is the same saving
+   * the table shows, restated for the number they chose — so the decision is
+   * made where the form is filled in, not two sections above it.
+   * @returns {{quantity:number, amountText:string, unitText:string, line:string}|null}
+   */
+  function quantitySummary(catalog, quantity) {
+    if (!catalogState(catalog).ok) return null;
+    const wanted = Number(quantity);
+    const tier = catalog.b2b.tiers.find(function (item) { return Number(item.quantity) === wanted; }) || null;
+    if (!tier) return null;
+    const row = tierRows(catalog).find(function (item) { return item.quantity === wanted; });
+    if (!row) return null;
+    const parts = [wanted + '장', row.amountText, row.unitText];
+    if (tier.savings) parts.push(row.savingsText);
+    parts.push(row.spec + ' 구성');
+    return {
+      quantity: wanted,
+      amountText: row.amountText,
+      unitText: row.unitText,
+      savingsText: row.savingsText,
+      line: parts.join(' · ')
+    };
+  }
+
   function termsLines(catalog) {
     if (!catalogState(catalog).ok) return [];
     const terms = catalog.b2b.terms || {};
@@ -432,6 +457,7 @@
     const consent = document.getElementById('quoteConsent');
     const formStatus = document.getElementById('quoteStatus');
     const quantitySelect = document.getElementById('quoteQuantity');
+    const quantityLine = document.getElementById('quantitySummary');
     const consentText = document.getElementById('consentSentence');
     const buyBox = document.getElementById('buyChannel');
     const docPanel = document.getElementById('quoteDocumentPanel');
@@ -646,8 +672,18 @@
           option.textContent = quantity + '장 견적';
           quantitySelect.appendChild(option);
         });
+        updateQuantityLine();
       }
       setFormEnabled();
+    }
+
+    /** 실시간 비교: 지금 고른 수량의 장당 단가와 단품가 대비 절감. */
+    function updateQuantityLine() {
+      if (!quantityLine) return;
+      const summary = quantitySummary(catalog, quantitySelect ? quantitySelect.value : null);
+      quantityLine.textContent = summary
+        ? summary.line
+        : '수량을 고르면 장당 단가와 단품가 대비 절감을 보여드립니다.';
     }
 
     function readForm() {
@@ -685,6 +721,7 @@
     }
 
     if (consent) consent.addEventListener('change', setFormEnabled);
+    if (quantitySelect) quantitySelect.addEventListener('change', updateQuantityLine);
     if (printButton) printButton.addEventListener('click', function () { globalThis.print(); });
 
     if (form) {
@@ -766,6 +803,7 @@
     priceRows: priceRows,
     tierRows: tierRows,
     tierQuantities: tierQuantities,
+    quantitySummary: quantitySummary,
     termsLines: termsLines,
     quotePayload: quotePayload,
     quoteOutcome: quoteOutcome,
