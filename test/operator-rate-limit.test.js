@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createLimiter, OPERATOR_LIMITS } from '../lib/operator-rate-limit.mjs';
+import { createLimiter, OPERATOR_LIMITS } from '../platform/lib/operator/operator-rate-limit.mjs';
 
 test('a limiter allows the configured number of hits per window', () => {
   const limiter = createLimiter({ windowMs: 1000, max: 3 });

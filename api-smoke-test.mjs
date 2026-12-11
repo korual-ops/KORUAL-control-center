@@ -41,6 +41,40 @@ test('platform summary endpoint', async () => {
   assert.ok(result.body.modules.includes('life-services'));
 });
 
+test('product catalogue is served with the real product 13 prices', async () => {
+  const result = await request('/api/catalog');
+  assert.equal(result.status, 200);
+  assert.equal(result.body.ok, true);
+  assert.equal(result.body.product.id, 13);
+  assert.equal(result.body.product.name, 'KORUAL BATH TOWEL');
+
+  // The sales surface must expose the real product, not a placeholder. If a
+  // deployment predates the catalogue, this fails instead of returning 404 HTML.
+  const variants = result.body.variants || [];
+  assert.deepEqual(variants.map((variant) => variant.sku), ['P000000N', 'P000000N-2', 'P000000N-4']);
+  assert.equal(variants[0].price, 42000);
+  assert.equal(variants[1].price, 75600);
+  assert.equal(variants[2].price, 142800);
+  assert.deepEqual(result.body.b2b.tiers.map((tier) => tier.amount), [85000, 249000, 405000, 800000]);
+
+  // Public means public: no cost, no margin.
+  const payload = JSON.stringify(result.body);
+  assert.equal(payload.includes('unit_cost'), false);
+  assert.equal(payload.includes('contribution'), false);
+});
+
+test('B2B quote endpoint is mounted and stays closed while its flag is off', async () => {
+  const result = await request('/api/b2b-quote', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ quantity: 30 })
+  });
+  // Mounted on this host and refusing by policy — not a 404 HTML page.
+  assert.equal(result.status, 503);
+  assert.equal(result.body.ok, false);
+  assert.equal(result.body.error, 'FEATURE_DISABLED');
+});
+
 test('service request validation rejects missing fields before database access', async () => {
   const result = await request('/service-requests', {
     method: 'POST',

@@ -73,7 +73,7 @@ test('the internal token is read only by the server-side gateway modules', async
       if (source.includes(needle)) readers.push(file);
     }
   }
-  assert.deepEqual([...new Set(readers)].sort(), ['./lib/operator-gateway.mjs', './platform/api/health.js', './platform/api/korual.js']);
+  assert.deepEqual([...new Set(readers)].sort(), ['./platform/api/health.js', './platform/api/korual.js', './platform/lib/operator/operator-gateway.mjs']);
 });
 
 test('no browser storage keeps an operator token', async () => {

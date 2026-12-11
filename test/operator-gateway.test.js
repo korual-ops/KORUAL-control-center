@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { callAutomationGateway, gatewayConfig, sanitizeAutomationPayload, whitelistResponse } from '../lib/operator-gateway.mjs';
+import { callAutomationGateway, gatewayConfig, sanitizeAutomationPayload, whitelistResponse } from '../platform/lib/operator/operator-gateway.mjs';
 
 const ENV = {
   KORUAL_INTERNAL_API_TOKEN: 'x'.repeat(40),

@@ -45,22 +45,34 @@ function cors(origin: string) {
   return {
     "Access-Control-Allow-Origin": origin,
     "Vary": "Origin",
-    "Access-Control-Allow-Headers": "content-type, x-korual-session",
+    "Access-Control-Allow-Headers": "content-type, x-korual-session, idempotency-key",
     "Access-Control-Allow-Methods": "POST, OPTIONS",
     "Access-Control-Max-Age": "600"
   };
 }
 
-function json(origin: string, body: unknown, status = 200) {
+function json(origin: string, body: unknown, status = 200, extra?: Record<string, string>) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       ...cors(origin),
       "Content-Type": "application/json; charset=utf-8",
       "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff"
+      "X-Content-Type-Options": "nosniff",
+      ...(extra || {})
     }
   });
+}
+
+// A retried booking must answer with the first result, not a 409. The key may
+// arrive as Idempotency-Key (preferred, what the BFF and server.js use) or the
+// legacy body field; the shape check stays the same either way.
+function requestIdempotencyKey(req: Request, body: any, legacyField: string) {
+  return cleanText(req.headers.get("idempotency-key") || body?.[legacyField], 80);
+}
+
+function idempotencyHeaders(data: any) {
+  return data && data.idempotent === true ? { "Idempotency-Control": "replay" } : undefined;
 }
 
 function cleanText(value: unknown, max = 120) {
@@ -1612,7 +1624,7 @@ Deno.serve(async (req: Request) => {
     if (action === "book_bundle") {
       const request=body?.request ?? {};
       const customer=body?.customer ?? {};
-      const operationKey=cleanText(body?.operation_key,80);
+      const operationKey=requestIdempotencyKey(req, body, "operation_key");
       const rawItems=Array.isArray(body?.items)?body.items:[];
       const intent=detectServiceIntent(request);
       const services=intent.services;
@@ -1694,7 +1706,7 @@ Deno.serve(async (req: Request) => {
         engine_version:ENGINE_VERSION,
         transaction_version:TRANSACTION_VERSION,
         bundle:data
-      });
+      }, 200, idempotencyHeaders(data));
     }
 
     if (action === "bundle_status") {
@@ -1939,7 +1951,7 @@ Deno.serve(async (req: Request) => {
       const region = cleanText(customer.region, 80);
       const desiredDate = cleanText(customer.desired_date, 10);
       const slotHoldId = cleanText(body?.slot_hold_id, 80);
-      const idempotencyKey = cleanText(body?.idempotency_key, 80);
+      const idempotencyKey = requestIdempotencyKey(req, body, "idempotency_key");
 
       if (name.length < 2) return json(origin, { ok: false, error: "NAME_REQUIRED" }, 400);
       if (phone.length < 10 || phone.length > 11) return json(origin, { ok: false, error: "PHONE_INVALID" }, 400);
@@ -2114,13 +2126,13 @@ Deno.serve(async (req: Request) => {
         ok: true,
         engine_version: ENGINE_VERSION,
         booking: { ...data, provider_key: providerKey }
-      });
+      }, 200, idempotencyHeaders(data));
     }
 
     if (action === "replace_booking") {
       const oldBookingId = cleanText(body?.old_booking_id, 80);
       const slotHoldId = cleanText(body?.slot_hold_id, 80);
-      const operationKey = cleanText(body?.operation_key, 80);
+      const operationKey = requestIdempotencyKey(req, body, "operation_key");
       const token = cleanText(body?.quote_token, 6000);
       const requestedRunId = cleanText(body?.recommendation_run_id, 80);
 
@@ -2266,7 +2278,7 @@ Deno.serve(async (req: Request) => {
         transaction_version: TRANSACTION_VERSION,
         recovery_swap: true,
         booking: { ...data, provider_key: providerKey }
-      });
+      }, 200, idempotencyHeaders(data));
     }
 
     if (action === "booking_availability") {

@@ -61,10 +61,24 @@ export function getOperatorCapabilities() {
   return request(`${OPERATOR_PREFIX}/capabilities`, { headers: operatorHeaders() });
 }
 
-export function runKorualAction(action, payload = {}) {
+// A write retried after a timeout must not reach Apps Script twice. Each call
+// carries its own key, so the BFF can replay the first answer instead of
+// creating a second sheet row (see platform/lib/idempotency.mjs).
+const IDEMPOTENT_ACTIONS = new Set(['createRecord', 'updateRecord', 'deleteRecord']);
+
+function newIdempotencyKey() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID().replace(/-/g, '');
+  return 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 12);
+}
+
+export function runKorualAction(action, payload = {}, options = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  // Callers that retry on purpose (a user pressing 저장 twice, a network retry)
+  // pass the same key back in; a fresh action gets a fresh key.
+  if (IDEMPOTENT_ACTIONS.has(action)) headers['Idempotency-Key'] = options.idempotencyKey || newIdempotencyKey();
   return request(`${OPERATOR_PREFIX}/automation/${encodeURIComponent(action)}`, {
     method: 'POST',
-    headers: operatorHeaders({ 'Content-Type': 'application/json' }),
+    headers: operatorHeaders(headers),
     body: JSON.stringify({ payload })
   });
 }

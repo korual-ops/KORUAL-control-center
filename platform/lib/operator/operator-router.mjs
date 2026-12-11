@@ -15,10 +15,17 @@ import {
 } from './operator-session.mjs';
 import { authorize, capabilitiesFor, maskRecords, isOperatorRole } from './operator-policy.mjs';
 import { writeAudit, requireAudit, completeAudit } from './operator-audit.mjs';
-import { createLimiter, OPERATOR_LIMITS } from './operator-rate-limit.mjs';
+import { createOperatorLimiters, OPERATOR_LIMITS } from './operator-rate-limit.mjs';
+import { createSupabaseIdempotencyStore, createMemoryIdempotencyStore } from '../idempotency-store.mjs';
+import { idempotency } from '../idempotency-middleware.mjs';
+import { normalizeKey } from '../idempotency.mjs';
 import { sanitizeAutomationPayload, callAutomationGateway, whitelistResponse } from './operator-gateway.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
+
+// Writes that reach Apps Script twice would duplicate a sheet row. Reads and the
+// sync actions are naturally repeatable, so the header is optional there.
+const MUTATING_ACTIONS = Object.freeze(['createRecord', 'updateRecord', 'deleteRecord']);
 
 function listFromEnv(value) {
   return String(value || '').split(',').map(function (item) { return item.trim(); }).filter(Boolean);
@@ -48,6 +55,8 @@ function publicUser(profile) {
  * @param {Function} [options.now]                Clock, ms.
  * @param {Function} [options.gateway]            Upstream caller (default callAutomationGateway).
  * @param {object} [options.limits]               Limiter overrides (tests).
+ * @param {string} [options.rateLimitMode]        'postgres' for the shared counter, otherwise process-local.
+ * @param {object} [options.limiters]             Pre-built limiter set (tests).
  * @param {Function} [options.log]                Logger (default console).
  */
 export function createOperatorRouter(options) {
@@ -61,16 +70,42 @@ export function createOperatorRouter(options) {
   const getProfileById = config.getProfileById;
   const limits = Object.assign({}, OPERATOR_LIMITS, config.limits || {});
 
-  const ipLimiter = createLimiter(limits.ip);
-  const operatorLimiter = createLimiter(limits.operator);
-  const sessionLimiter = createLimiter(limits.session);
-  const accountLimiter = createLimiter(limits.account);
-  const syncLimiter = createLimiter(limits.sync);
+  // A serverless deployment has many instances, so the default (process-local)
+  // bucket cannot hold a quota. KORUAL_OPERATOR_RATE_LIMIT=postgres moves the
+  // counters into public.operator_rate_windows; the router awaits either kind.
+  const limiterSet = config.limiters || createOperatorLimiters({
+    db: db,
+    mode: config.rateLimitMode || env.KORUAL_OPERATOR_RATE_LIMIT,
+    limits: limits,
+    log: log
+  });
+  const ipLimiter = limiterSet.ip;
+  const operatorLimiter = limiterSet.operator;
+  const sessionLimiter = limiterSet.session;
+  const accountLimiter = limiterSet.account;
+  const syncLimiter = limiterSet.sync;
+
+  const idempotencyStore = config.idempotencyStore || (db
+    ? createSupabaseIdempotencyStore({ db: db, log: log })
+    : createMemoryIdempotencyStore());
+  const requireIdempotency = String(env.KORUAL_OPERATOR_REQUIRE_IDEMPOTENCY || '') === 'true';
+  const mutationGuard = idempotency({
+    scope: function (req) {
+      return 'operator:' + (req.operator ? req.operator.session.id : 'anonymous') + ':' + String(req.params.action || '');
+    },
+    store: idempotencyStore
+  });
 
   const router = express.Router();
 
   function enabled() {
     return String(env.KORUAL_OPERATOR_BFF_ENABLED || '') === 'true';
+  }
+
+  // Hits may come from a process-local Map (sync) or a shared Postgres counter
+  // (promise). Always awaiting keeps one call site for both.
+  async function takeHit(limiter, key, cost) {
+    return limiter.hit(key, cost);
   }
 
   function sendLimited(res, hit) {
@@ -124,7 +159,7 @@ export function createOperatorRouter(options) {
       return res.status(403).json({ ok: false, error: guard.code });
     }
     if (action.indexOf('sync') === 0) {
-      const hit = syncLimiter.hit(req.operator.session.id);
+      const hit = await takeHit(syncLimiter, req.operator.session.id);
       if (!hit.allowed) {
         await auditDenied(req, action, null, null, 'denied', 429, sanitized.payload);
         return sendLimited(res, hit);
@@ -208,8 +243,13 @@ export function createOperatorRouter(options) {
     return next();
   });
 
-  router.use(function ipLimit(req, res, next) {
-    const hit = ipLimiter.hit('ip:' + clientIp(req));
+  router.use(async function ipLimit(req, res, next) {
+    let hit;
+    try {
+      hit = await takeHit(ipLimiter, 'ip:' + clientIp(req));
+    } catch (error) {
+      return next(error);
+    }
     if (!hit.allowed) return sendLimited(res, hit);
     return next();
   });
@@ -219,7 +259,7 @@ export function createOperatorRouter(options) {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const username = String(body.username || '').trim().slice(0, 200);
     const password = typeof body.password === 'string' ? body.password : '';
-    const ipHit = sessionLimiter.hit('session:' + ip);
+    const ipHit = await takeHit(sessionLimiter, 'session:' + ip);
     if (!ipHit.allowed) return sendLimited(res, ipHit);
     if (!username || !password) return res.status(400).json({ ok: false, error: 'MISSING_CREDENTIALS' });
 
@@ -231,7 +271,7 @@ export function createOperatorRouter(options) {
       return res.status(500).json({ ok: false, error: 'LOGIN_FAILED' });
     }
     if (!result || !result.ok) {
-      const accountHit = accountLimiter.hit('account:' + username.toLowerCase());
+      const accountHit = await takeHit(accountLimiter, 'account:' + username.toLowerCase());
       if (!accountHit.allowed) return sendLimited(res, accountHit);
       const failure = result || { status: 401, code: 'LOGIN_FAILED' };
       return res.status(failure.status || 401).json(Object.assign({ ok: false, error: failure.code || 'LOGIN_FAILED' }, failure.extra || {}));
@@ -310,8 +350,13 @@ export function createOperatorRouter(options) {
     return next();
   });
 
-  router.use(function sessionLimit(req, res, next) {
-    const hit = operatorLimiter.hit('session-row:' + req.operator.session.id);
+  router.use(async function sessionLimit(req, res, next) {
+    let hit;
+    try {
+      hit = await takeHit(operatorLimiter, 'session-row:' + req.operator.session.id);
+    } catch (error) {
+      return next(error);
+    }
     if (!hit.allowed) return sendLimited(res, hit);
     return next();
   });
@@ -355,7 +400,14 @@ export function createOperatorRouter(options) {
     return executeAutomation(req, res, 'listRecords', { entity: String(req.params.entity || '') }).catch(next);
   });
 
-  router.post('/automation/:action', function automation(req, res, next) {
+  router.post('/automation/:action', function mutationIdempotency(req, res, next) {
+    // The payload is rebuilt from an allowlist, so the key can only travel in
+    // the header. Honoured when present; required when the flag says so.
+    if (MUTATING_ACTIONS.indexOf(String(req.params.action || '')) === -1) return next();
+    const key = normalizeKey(req.get('idempotency-key'));
+    if (!key.ok && !requireIdempotency) return next();
+    return mutationGuard(req, res, next);
+  }, function automation(req, res, next) {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     return executeAutomation(req, res, String(req.params.action || ''), body.payload).catch(next);
   });

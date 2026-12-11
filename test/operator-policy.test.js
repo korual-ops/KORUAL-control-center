@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AUTOMATION_ACTIONS, ENTITIES, authorize, authorizeAdminArea, capabilitiesFor, isOperatorRole, maskRecords, maskPhone
-} from '../lib/operator-policy.mjs';
+} from '../platform/lib/operator/operator-policy.mjs';
 
 test('ADMIN may run every automation action on every entity', () => {
   for (const op of AUTOMATION_ACTIONS) {

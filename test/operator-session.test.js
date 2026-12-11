@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   cookieName, csrfCookieName, cookieOptions, csrfCookieOptions, createSession, loadSession,
   revokeSession, revokeAllForUser, touchSession, csrfMatches, hashToken, sameToken, IDLE_MS, ABSOLUTE_MS
-} from '../lib/operator-session.mjs';
+} from '../platform/lib/operator/operator-session.mjs';
 import { createFakeSupabase } from './helpers/fake-supabase.mjs';
 
 const NOW = 1_791_534_000_000;
