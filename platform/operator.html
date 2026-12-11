@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#0b0b0d" />
+  <!-- The console is not a public page: it is a login screen and nothing behind
+       it answers until /operator/api issues a session. -->
+  <meta name="robots" content="noindex,nofollow" />
+  <title>KORUAL 운영자 콘솔</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <style>
+    :root {
+      --ink: #0b0b0d; --ink-soft: #14141a; --line: rgba(212,175,55,.28);
+      --gold: #d4af37; --gold-soft: #e8cf8b; --paper: #f4f1ea; --muted: #a9a49a;
+      --warn: #e0a06a; --bad: #e0949a; --good: #86c79a;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--ink); color: var(--paper); font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 26px 20px 80px; }
+    header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; border-bottom: 1px solid var(--line); padding-bottom: 16px; }
+    .brand { font-weight: 700; letter-spacing: .32em; text-transform: uppercase; color: var(--gold-soft); font-size: 13px; }
+    header small { color: var(--muted); font-size: 11px; letter-spacing: .18em; text-transform: uppercase; }
+    h1 { font-size: 22px; font-weight: 600; margin: 26px 0 4px; }
+    p.lede { color: var(--muted); font-size: 13px; margin: 0 0 22px; max-width: 60em; }
+    #summaryLine { color: var(--gold-soft); font-size: 13px; margin: 0 0 22px; }
+    section { border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin-bottom: 20px; background: rgba(255,255,255,.018); }
+    section h2 { font-size: 15px; letter-spacing: .04em; margin: 0 0 4px; }
+    section .hint { color: var(--muted); font-size: 12px; margin: 0 0 14px; }
+    label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); }
+    input { background: var(--ink-soft); border: 1px solid rgba(255,255,255,.14); color: var(--paper); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 14px; width: 100%; }
+    input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
+    button { background: linear-gradient(180deg, #e8cf8b, #c9a233); color: #1a1408; border: 0; border-radius: 999px; padding: 11px 22px; font: inherit; font-weight: 700; cursor: pointer; }
+    button.ghost { background: rgba(255,255,255,.06); color: var(--paper); font-weight: 500; }
+    form.login { display: grid; gap: 12px; max-width: 360px; }
+    .status { font-size: 12.5px; border-left: 2px solid var(--gold); padding: 6px 0 6px 10px; margin: 10px 0 0; color: var(--muted); }
+    .status[data-state="error"] { border-color: var(--bad); color: #ecc0c3; }
+    .status[data-state="ready"] { border-color: rgba(212,175,55,.5); color: var(--muted); }
+    .status[data-state="info"] { border-color: rgba(255,255,255,.25); }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid rgba(255,255,255,.07); white-space: nowrap; }
+    thead th { color: var(--muted); font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; font-weight: 500; }
+    td:nth-child(n+3) { font-variant-numeric: tabular-nums; }
+    .scroll { overflow-x: auto; }
+    .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+    .panel-head .actions { display: flex; gap: 8px; }
+    #catalogFlags { color: var(--warn); font-size: 12px; margin: 10px 0 0; }
+    .badge { display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+    .badge[data-level="ok"] { background: rgba(134,199,154,.16); color: var(--good); }
+    .badge[data-level="low"] { background: rgba(224,160,106,.18); color: var(--warn); }
+    .badge[data-level="out"] { background: rgba(224,148,154,.18); color: var(--bad); }
+    .badge[data-level="unknown"] { background: rgba(255,255,255,.08); color: var(--muted); }
+    p.inventory[data-level="low"] { color: var(--warn); }
+    p.inventory[data-level="out"] { color: var(--bad); }
+    form.sale { display: grid; gap: 14px; margin-top: 6px; }
+    form.sale .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+    form.sale select, form.sale textarea {
+      background: var(--ink-soft); border: 1px solid rgba(255,255,255,.14); color: var(--paper);
+      border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 14px; width: 100%;
+    }
+    form.sale textarea { min-height: 62px; resize: vertical; }
+    input[readonly] { color: var(--gold-soft); }
+    input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; }
+    #saleKeyLine { color: var(--muted); font-size: 11px; word-break: break-all; }
+    footer { color: var(--muted); font-size: 11.5px; border-top: 1px solid var(--line); margin-top: 34px; padding-top: 16px; display: grid; gap: 5px; }
+    code { background: rgba(255,255,255,.07); border-radius: 5px; padding: 1px 5px; font-size: 11.5px; }
+  </style>
+</head>
+<body>
+  <div class="wrap" data-korual-operator>
+    <header class="top">
+      <span class="brand">KORUAL</span>
+      <small>운영자 콘솔 · 초안</small>
+    </header>
+
+    <h1>운영자 콘솔</h1>
+    <p class="lede">
+      카탈로그(상품 13)·B2B 견적 요청·주문 상태를 확인하고, 결제가 끝난 판매를 시트에 기록하는 화면입니다.
+      모든 요청은 <code>/operator/api</code>로 나가고, 서버가 세션·권한·감사 로그를 확인합니다.
+    </p>
+
+    <section id="loginPanel">
+      <h2>로그인</h2>
+      <p class="hint">
+        운영자 BFF가 켜져 있어야 합니다(<code>KORUAL_OPERATOR_BFF_ENABLED=true</code>).
+        꺼져 있으면 로그인도 503 <code>BFF_DISABLED</code>로 답합니다.
+      </p>
+      <form class="login" id="loginForm" autocomplete="on">
+        <label>아이디(이메일 또는 표시 이름)
+          <input name="username" autocomplete="username" required />
+        </label>
+        <label>비밀번호
+          <input name="password" type="password" autocomplete="current-password" required />
+        </label>
+        <button type="submit">로그인</button>
+        <p id="loginStatus" class="status" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <div id="consolePanel" hidden>
+      <p id="summaryLine"></p>
+
+      <section>
+        <div class="panel-head">
+          <div><h2>카탈로그 · 상품 13</h2><p class="hint">시트와 같은 가격·원가·공헌이익입니다. 원가는 확인되지 않으면 <strong>확인 중</strong>으로 표시하고 0으로 채우지 않습니다.</p></div>
+          <div class="actions"><button type="button" class="ghost" id="refreshAll">새로고침</button></div>
+        </div>
+        <p id="sessionLine" class="status" data-state="info"></p>
+        <p id="catalogStatus" class="status"></p>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>SKU</th><th>구성</th><th>판매가</th><th>원가</th><th>공헌이익</th><th>마진</th><th>시트 상태</th><th>플래그</th></tr></thead>
+            <tbody id="catalogRows"></tbody>
+          </table>
+        </div>
+        <div class="scroll" style="margin-top:18px">
+          <table>
+            <thead><tr><th>B2B 수량</th><th>금액</th><th>원가</th><th>공헌이익</th><th>마진</th></tr></thead>
+            <tbody id="tierRows"></tbody>
+          </table>
+        </div>
+        <p id="catalogFlags"></p>
+      </section>
+
+      <section>
+        <h2>B2B 견적 요청</h2>
+        <p class="hint">최근 50건. ADMIN은 연락처 전체, MANAGER는 가운데 자리가 가려집니다.</p>
+        <p id="quoteStatus" class="status"></p>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>요청번호</th><th>접수일</th><th>회사</th><th>담당자</th><th>연락처</th><th>수량</th><th>금액</th><th>상태</th><th>유효</th></tr></thead>
+            <tbody id="quoteRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <h2>주문 상태</h2>
+        <p class="hint">운영 시트 Orders 탭을 그대로 읽습니다. 연락처는 역할에 따라 서버가 가립니다.</p>
+        <div class="panel-head" style="margin-bottom:8px">
+          <p class="hint" style="margin:0">파일럿 누적 판매·잔여</p>
+          <span class="badge" id="inventoryBadge" data-level="unknown" hidden>재고 확인 중</span>
+        </div>
+        <p id="inventoryLine" class="status inventory" data-level="unknown"></p>
+        <p id="orderStatus" class="status"></p>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>주문ID</th><th>주문일</th><th>채널</th><th>SKU</th><th>수량</th><th>결제금액</th><th>배송상태</th><th>송장</th><th>연락처</th></tr></thead>
+            <tbody id="orderRows"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section>
+        <div class="panel-head">
+          <div>
+            <h2>확정 판매 기록</h2>
+            <p class="hint">채널에서 결제가 끝난 판매를 운영 시트 Orders 탭에 한 행으로 남깁니다. 금액은 카탈로그가 정하고, 화면에서 고칠 수 없습니다.</p>
+          </div>
+        </div>
+        <p id="saleGate" class="status" data-state="info"></p>
+
+        <form class="sale" id="saleForm" autocomplete="off">
+          <div class="grid">
+            <label>SKU · 구성
+              <select name="sku" id="saleSku"></select>
+            </label>
+            <label>채널
+              <select name="channel" id="saleChannel"></select>
+            </label>
+            <label>수량 (카탈로그)
+              <input name="quantity_display" id="saleQuantity" readonly tabindex="-1" />
+            </label>
+            <label>결제금액 (카탈로그)
+              <input name="amount_display" id="saleAmount" readonly tabindex="-1" />
+            </label>
+            <label>배송상태
+              <select name="shipping_state" id="saleState"></select>
+            </label>
+            <label>주문일
+              <input name="ordered_at" id="saleDate" type="date" />
+            </label>
+            <label>고객연락처 · 선택
+              <input name="contact" id="saleContact" inputmode="tel" placeholder="010-0000-0000" maxlength="40" />
+            </label>
+            <label>송장번호 · 선택
+              <input name="tracking" id="saleTracking" maxlength="40" placeholder="출고 후 입력" />
+            </label>
+            <label>채널 주문번호 · 선택
+              <input name="external_id" id="saleExternal" maxlength="60" placeholder="스마트스토어 주문번호 등" />
+            </label>
+          </div>
+          <label>메모 · 선택
+            <textarea name="memo" id="saleMemo" maxlength="200" placeholder="예: 객실 3층 납품, 오후 배송 요청"></textarea>
+          </label>
+          <p id="saleKeyLine"></p>
+          <button type="submit" id="saleSubmit" disabled>ADMIN 전용</button>
+          <p id="saleStatus" class="status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+    </div>
+
+    <footer>
+      <span>확정 판매 기록은 <code>POST /operator/api/orders</code>로 나가고 ADMIN만 통과합니다. 금액은 카탈로그가 정하고, 어긋나면 기록하지 않습니다. 화면은 시도마다 새 <code>Idempotency-Key</code>를 붙여 두 번 눌러도 시트에 한 행만 남깁니다.</span>
+      <span>견적서·주문 쓰기는 대표가 직접 실행합니다. 이 콘솔은 로컬에서만 검증했고, 배포는 대표 승인 사항입니다.</span>
+    </footer>
+  </div>
+
+  <script src="/operator-ui.js" defer></script>
+</body>
+</html>

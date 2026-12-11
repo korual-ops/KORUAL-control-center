@@ -36,6 +36,14 @@
       "destination": "/api/operator/$1"
     },
     {
+      "source": "/operator",
+      "destination": "/operator.html"
+    },
+    {
+      "source": "/product",
+      "destination": "/product.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

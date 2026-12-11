@@ -1,0 +1,268 @@
+/* Regression test for the sheet write path (platform/apps-script/CRUD.gs).
+ *
+ * The Apps Script files are the only code that touches `KORUAL_Operations`, and
+ * they run in Google's runtime, not in Node — so nothing here could catch a
+ * sheet-shape mistake. This test loads the real .gs sources into a VM with a
+ * small in-memory Sheets stand-in and calls `doPost` exactly as the operator BFF
+ * does. That way the fix is tested where the bug is, not in a copy of it.
+ *
+ * The bug: the operator allowlist sends SKU/상품명/카테고리/공급처/원가/판매가/
+ * 수수료율/상태 only. A new Products row was appended with `record[header] ?? ''`,
+ * which wrote an empty string over `예상순이익` — the one column the tab
+ * computes with `=F2-E2-(F2*G2)` — and over `수정일`. The row then showed no
+ * profit while every other row did.
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import vm from 'node:vm';
+
+const SECRET = 'test-secret';
+
+/* Products!A1:M1 as read from the operating sheet on 2026-12-11. E 원가,
+ * F 판매가, G 수수료율, I 예상순이익 (formula). */
+const PRODUCT_HEADERS = [
+  'SKU', '상품명', '카테고리', '공급처', '원가', '판매가', '수수료율', '상태',
+  '예상순이익', '생성일', '수정자', '수정일', '삭제여부'
+];
+const ORDERS_HEADERS = [
+  '주문ID', '주문일', '채널', 'SKU', '상품명', '수량', '결제금액', '배송상태', '송장번호', '고객연락처', '메모'
+];
+
+const PRODUCT_FORMULA = '=F2-E2-(F2*G2)';
+
+function isDate(value) {
+  return Object.prototype.toString.call(value) === '[object Date]';
+}
+
+/* Google Sheets writes a string that starts with '=' as a formula, so the
+ * stand-in must do the same or it would hide the very bug under test. */
+function toCell(value) {
+  if (typeof value === 'string' && value.charAt(0) === '=') return { v: 0, f: value };
+  return { v: value, f: '' };
+}
+
+function createSheet(name, headers, rows) {
+  const grid = [headers.map(function (header) { return { v: header, f: '' }; })];
+  (rows || []).forEach(function (row) {
+    grid.push(headers.map(function (header, index) {
+      const cell = row[index];
+      if (typeof cell === 'string' && cell.charAt(0) === '=') return { v: 0, f: cell };
+      return { v: cell === undefined || cell === null ? '' : cell, f: '' };
+    }));
+  });
+
+  function slice(startRow, startCol, numRows, numCols) {
+    const out = [];
+    for (let r = 0; r < numRows; r += 1) {
+      const line = [];
+      for (let c = 0; c < numCols; c += 1) {
+        const row = grid[startRow - 1 + r] || [];
+        line.push(row[startCol - 1 + c] || { v: '', f: '' });
+      }
+      out.push(line);
+    }
+    return out;
+  }
+
+  const sheet = {
+    name: name,
+    grid,
+    getLastRow() {
+      let last = 0;
+      grid.forEach(function (row, index) {
+        const filled = row.some(function (cell) { return cell && (cell.v !== '' || cell.f); });
+        if (filled) last = index + 1;
+      });
+      return last;
+    },
+    getLastColumn() { return headers.length; },
+    getRange(startRow, startCol, numRows, numCols) {
+      const rows = numRows === undefined ? 1 : numRows;
+      const cols = numCols === undefined ? 1 : numCols;
+      return {
+        getDisplayValues() {
+          return slice(startRow, startCol, rows, cols).map(function (line) {
+            return line.map(function (cell) { return cell.v === null || cell.v === undefined ? '' : String(cell.v); });
+          });
+        },
+        getValues() {
+          return slice(startRow, startCol, rows, cols).map(function (line) {
+            return line.map(function (cell) { return cell.v; });
+          });
+        },
+        getFormulas() {
+          return slice(startRow, startCol, rows, cols).map(function (line) {
+            return line.map(function (cell) { return cell.f || ''; });
+          });
+        },
+        setValues(values) {
+          values.forEach(function (line, r) {
+            line.forEach(function (value, c) {
+              const row = grid[startRow - 1 + r];
+              if (!row) return;
+              row[startCol - 1 + c] = toCell(value);
+            });
+          });
+        },
+        setValue(value) {
+          const row = grid[startRow - 1];
+          if (row) row[startCol - 1] = toCell(value);
+        }
+      };
+    },
+    appendRow(values) {
+      grid.push(values.map(toCell));
+    }
+  };
+  return sheet;
+}
+
+async function createRuntime(options) {
+  const config = options || {};
+  const sheets = config.sheets || {};
+  const sheetList = Object.keys(sheets).map(function (name) { return sheets[name]; });
+
+  const context = vm.createContext({
+    console: { log() {}, error() {} },
+    PropertiesService: {
+      getScriptProperties() {
+        return {
+          getProperty(key) {
+            if (key === 'KORUAL_SPREADSHEET_ID') return 'sheet-id';
+            if (key === 'KORUAL_GAS_SECRET') return SECRET;
+            return null;
+          }
+        };
+      }
+    },
+    SpreadsheetApp: {
+      openById() {
+        return {
+          getSheetByName(name) {
+            return sheetList.find(function (sheet) { return sheet.name === name; }) || (sheets[name] || null);
+          }
+        };
+      }
+    },
+    ContentService: {
+      MimeType: { JSON: 'application/json' },
+      createTextOutput(text) {
+        return {
+          text: text,
+          setMimeType() { return this; },
+          getContent() { return this.text; }
+        };
+      }
+    },
+    Utilities: { getUuid() { return 'audit-uuid'; } }
+  });
+
+  for (const file of ['Code.gs', 'CRUD.gs']) {
+    const source = await readFile(new URL('../apps-script/' + file, import.meta.url), 'utf8');
+    vm.runInContext(source, context, { filename: file });
+  }
+
+  function call(action, payload) {
+    const response = context.doPost({
+      postData: { contents: JSON.stringify({ secret: SECRET, action: action, payload: payload }) }
+    });
+    return JSON.parse(response.getContent());
+  }
+
+  return { context, call, sheets };
+}
+
+function productSheet() {
+  return createSheet('Products', PRODUCT_HEADERS, [[
+    'P000000N', 'KORUAL BATH TOWEL 1장(케이스 포함)', '리빙/타월', '송월샵 + 상상패키지',
+    8800, 42000, 0.033, '판매중', PRODUCT_FORMULA, '2026-12-11', 'KORUAL Platform', '2026-12-11', 'N'
+  ]]);
+}
+
+test('a new product row keeps the 예상순이익 formula, shifted to its own row', async () => {
+  const products = productSheet();
+  const runtime = await createRuntime({ sheets: { Products: products } });
+
+  const created = runtime.call('createRecord', {
+    entity: 'products',
+    record: { SKU: 'P000000N-2', '상품명': 'KORUAL BATH TOWEL 2장 세트', '카테고리': '리빙/타월', '공급처': '송월샵', '원가': '13900', '판매가': '75600', '수수료율': '0.033', '상태': '판매준비' }
+  });
+  assert.equal(created.ok, true);
+  assert.equal(created.id, 'P000000N-2');
+
+  const appended = products.grid[products.grid.length - 1];
+  const values = appended.map(function (cell) { return cell.v; });
+  assert.equal(values[0], 'P000000N-2');
+  assert.equal(values[4], '13900');
+  assert.equal(appended[8].f, '=F3-E3-(F3*G3)', 'the profit formula must move to row 3, not be erased');
+  assert.equal(values[12], 'N', '삭제여부 is still stamped');
+  assert.equal(values[10], 'KORUAL Platform');
+  assert.ok(isDate(values[9]), '생성일 is a date');
+  assert.ok(isDate(values[11]), '수정일 is a date, not a blank');
+});
+
+test('an explicit value still wins over the copied formula', async () => {
+  const products = productSheet();
+  const runtime = await createRuntime({ sheets: { Products: products } });
+
+  const created = runtime.call('createRecord', {
+    entity: 'products',
+    record: { SKU: 'P000000N-4', '상품명': '4장 세트', '원가': '24100', '판매가': '142800', '수수료율': '0.033', '예상순이익': '99999' }
+  });
+  assert.equal(created.ok, true);
+  const appended = products.grid[products.grid.length - 1];
+  assert.equal(appended[8].v, '99999');
+  assert.equal(appended[8].f, '');
+});
+
+test('absolute references and quoted text are not moved by the shift', async () => {
+  const products = createSheet('Products', PRODUCT_HEADERS, [[
+    'P1', '상품', '분류', '공급처', 100, 200, 0.1, '판매중',
+    '=F2-E2-(F2*G2)+$H$2+SUM($A2:A2)+IF(F2>"A2","A2","")', '2026-12-11', 'x', '2026-12-11', 'N'
+  ]]);
+  const runtime = await createRuntime({ sheets: { Products: products } });
+  runtime.call('createRecord', { entity: 'products', record: { SKU: 'P2', '상품명': '상품2', '원가': '1', '판매가': '2', '수수료율': '0' } });
+  const value = products.grid[products.grid.length - 1][8].f;
+  assert.equal(value, '=F3-E3-(F3*G3)+$H$2+SUM($A3:A3)+IF(F3>"A2","A2","")');
+});
+
+test('a repeated SKU is refused and the sheet is not touched', async () => {
+  const products = productSheet();
+  const runtime = await createRuntime({ sheets: { Products: products } });
+  const before = products.grid.length;
+  const response = runtime.call('createRecord', { entity: 'products', record: { SKU: 'P000000N', '상품명': '중복' } });
+  assert.equal(response.ok, false);
+  assert.equal(response.error, 'duplicate_id');
+  assert.equal(products.grid.length, before);
+});
+
+test('updateRecord keeps the formula instead of freezing its last value', async () => {
+  const products = productSheet();
+  const runtime = await createRuntime({ sheets: { Products: products } });
+
+  const updated = runtime.call('updateRecord', { entity: 'products', id: 'P000000N', record: { '판매가': '44000' } });
+  assert.equal(updated.ok, true);
+  const row = products.grid[1];
+  assert.equal(row[5].v, '44000');
+  assert.equal(row[8].f, PRODUCT_FORMULA, 'a formula cell must stay a formula');
+  assert.ok(isDate(row[11].v), '수정일 is restamped');
+});
+
+test('an Orders row is written with every sheet column and nothing else', async () => {
+  const orders = createSheet('Orders', ORDERS_HEADERS, []);
+  const runtime = await createRuntime({ sheets: { Orders: orders } });
+  const created = runtime.call('createRecord', {
+    entity: 'orders',
+    record: {
+      '주문ID': 'ORD-20261212-ABC123', '주문일': '2026-12-12', '채널': '자사몰', 'SKU': 'P000000N',
+      '상품명': 'KORUAL BATH TOWEL 1장(케이스 포함)', '수량': '1', '결제금액': '42000',
+      '배송상태': '결제완료', '송장번호': '', '고객연락처': '', '메모': ''
+    }
+  });
+  assert.equal(created.ok, true);
+  assert.equal(orders.grid.length, 2);
+  const values = orders.grid[1].map(function (cell) { return cell.v; });
+  assert.deepEqual(values.slice(0, 8), ['ORD-20261212-ABC123', '2026-12-12', '자사몰', 'P000000N', 'KORUAL BATH TOWEL 1장(케이스 포함)', '1', '42000', '결제완료']);
+});

@@ -18,6 +18,8 @@
  * call these functions so a price can only be wrong in one place.
  */
 
+import { kstStamp } from './kst.mjs';
+
 export const CATALOG_VERSION = '2026-12-11';
 
 /** Where the numbers come from — printed next to the price, never implied. */
@@ -108,6 +110,27 @@ export const B2B_TIERS = Object.freeze([
   Object.freeze({ quantity: 100, amount: 800000, unit_cost: null, sku: 'P000000N-B2B100', name: 'KORUAL BATH TOWEL B2B 100장(흰색·무자수)' })
 ]);
 
+/* Where a B2C price may actually be bought (draft 08).
+ *
+ * Only a channel that was opened and checked is listed here: a link on the
+ * product page is a promise that a card can be paid there, and a link to a shop
+ * that has no 상품 13 (or does not exist) costs a customer at the last step.
+ * `verified_at` is the day `url` was fetched and the product, its price and its
+ * options were read back; a stale entry has to be re-checked, not trusted.
+ * Adding a channel is a one-line change here — never in `product.html`, which
+ * holds no number and no shop URL of its own.
+ */
+export const BUY_CHANNELS = Object.freeze([
+  Object.freeze({
+    id: 'cafe24',
+    name: '코루알 공식 스토어',
+    url: 'https://korual.cafe24.com/product/detail.html?product_no=13',
+    product_no: 13,
+    verified_at: '2026-12-12',
+    verified_how: 'GET 200 · 상품명 KORUAL BATH TOWEL · 판매가·배송비·단품/세트 옵션 확인'
+  })
+]);
+
 /** Channels the operating sheet records orders under (`Orders!C`). */
 export const ORDER_CHANNELS = Object.freeze(['자사몰', '스마트스토어', '그립', 'G마켓', '옥션', '판판대로', 'B2B']);
 
@@ -118,6 +141,18 @@ export const ORDER_STATES = Object.freeze(['견적', '결제완료', '출고준�
 export const ORDER_COLUMNS = Object.freeze([
   '주문ID', '주문일', '채널', 'SKU', '상품명', '수량', '결제금액', '배송상태', '송장번호', '고객연락처', '메모'
 ]);
+
+/* The domestic 50-set pilot (A안, measured 2026-12-10). It is the only stock
+ * figure anyone has actually counted, so the operator console measures sales
+ * against it instead of inventing a warehouse number. When more stock is
+ * ordered, this constant moves and the console follows — one place.
+ */
+export const PILOT_STOCK = Object.freeze({
+  sets: 50,
+  low_stock_threshold: 10,
+  basis: '국내 50세트 A안 실측(2026-12-10)',
+  as_of: '2026-12-12'
+});
 
 const BY_SKU = new Map(VARIANTS.map(function (variant) { return [variant.sku, variant]; }));
 const TIER_BY_QUANTITY = new Map(B2B_TIERS.map(function (tier) { return [tier.quantity, tier]; }));
@@ -200,6 +235,44 @@ export function quoteFor(quantity) {
   return { ok: false, code: 'QUANTITY_NOT_PRICED', accepted: acceptedQuantities() };
 }
 
+/**
+ * What one quantity saves against buying single towels — computed from the
+ * catalogue, never from a number in a page.
+ *
+ * The baseline is the 1장 price (자수·케이스 포함). A B2B tier is 흰색·무자수, a
+ * different 구성, so the caller must say so next to the number; the comparison
+ * is still the honest one a hotel makes ("what does a towel cost me at 10, at
+ * 100"), and 42,000 is what a single embroidered towel is listed at.
+ *
+ * @returns {{baseline_unit_price:number, unit_price:number, savings_per_unit:number,
+ *            savings_total:number, savings_pct:number} | null}
+ */
+export function savingsAgainstSingle(amount, quantity) {
+  const single = VARIANTS.find(function (variant) { return variant.quantity === 1; });
+  const baseline = single ? krw(single.price) : null;
+  if (baseline === null || baseline <= 0) return null;
+  if (!Number.isSafeInteger(amount) || amount <= 0) return null;
+  if (!Number.isSafeInteger(quantity) || quantity <= 1) return null;
+  const unit = Math.round(amount / quantity);
+  const listTotal = baseline * quantity;
+  const saved = listTotal - amount;
+  if (saved <= 0) return null;
+  return {
+    baseline_unit_price: baseline,
+    unit_price: unit,
+    savings_per_unit: baseline - unit,
+    savings_total: saved,
+    savings_pct: Number(((saved / listTotal) * 100).toFixed(1))
+  };
+}
+
+/** How a variant can be bought today: 지금 구매 / 옵션 확인 / 판매 전. */
+function buyState(variant) {
+  if (variant.availability === 'on_sale') return 'buy_now';
+  if (variant.availability === 'preparing') return 'option_pending';
+  return 'not_for_sale';
+}
+
 export function acceptedQuantities() {
   return VARIANTS.filter(function (variant) { return variant.availability !== 'quote_only'; })
     .map(function (variant) { return variant.quantity; })
@@ -222,6 +295,17 @@ export function publicCatalog() {
       spec: PRODUCT.spec,
       packaging: PRODUCT.packaging
     },
+    // The shops a B2C price can be paid in. Empty means "no verified channel":
+    // the page then shows no link rather than a guessed one.
+    buy_channels: BUY_CHANNELS.map(function (channel) {
+      return {
+        id: channel.id,
+        name: channel.name,
+        url: channel.url,
+        product_no: channel.product_no,
+        verified_at: channel.verified_at
+      };
+    }),
     variants: VARIANTS.filter(function (variant) { return variant.availability !== 'quote_only'; }).map(function (variant) {
       return {
         sku: variant.sku,
@@ -230,12 +314,26 @@ export function publicCatalog() {
         price: variant.price,
         unit_price: Math.round(variant.price / variant.quantity),
         availability: variant.availability,
-        buy_path: variant.availability === 'on_sale' ? 'channel' : 'not_yet_on_sale'
+        buy_path: variant.availability === 'on_sale' ? 'channel' : 'not_yet_on_sale',
+        buy: {
+          state: buyState(variant),
+          channel_id: buyState(variant) === 'not_for_sale' ? null : (BUY_CHANNELS[0] ? BUY_CHANNELS[0].id : null)
+        },
+        savings: savingsAgainstSingle(variant.price, variant.quantity)
       };
     }),
     b2b: {
       tiers: B2B_TIERS.map(function (tier) {
-        return { quantity: tier.quantity, amount: tier.amount, unit_price: Math.round(tier.amount / tier.quantity) };
+        return {
+          quantity: tier.quantity,
+          amount: tier.amount,
+          unit_price: Math.round(tier.amount / tier.quantity),
+          // 흰색·무자수 — 단품(자수·케이스)과 구성이 다르다는 사실을 숫자와 함께 말한다.
+          sku: tier.sku,
+          name: tier.name,
+          spec: '흰색·무자수',
+          savings: savingsAgainstSingle(tier.amount, tier.quantity)
+        };
       }),
       terms: {
         vat: B2B_TERMS.vat,
@@ -274,6 +372,15 @@ export function operatorCatalog() {
         flags: variant.flags.slice()
       };
     }),
+    // Only the operator needs these: the sales form's lists and the stock alarm.
+    order_channels: ORDER_CHANNELS.slice(),
+    order_states: ORDER_STATES.slice(),
+    pilot: {
+      sets: PILOT_STOCK.sets,
+      low_stock_threshold: PILOT_STOCK.low_stock_threshold,
+      basis: PILOT_STOCK.basis,
+      as_of: PILOT_STOCK.as_of
+    },
     b2b: Object.assign({}, base.b2b, {
       tiers: B2B_TIERS.map(function (tier) {
         const economics = tier.unit_cost === null
@@ -284,7 +391,9 @@ export function operatorCatalog() {
           amount: tier.amount,
           unit_cost: tier.unit_cost,
           contribution: economics.contribution,
-          margin_pct: economics.margin_pct
+          margin_pct: economics.margin_pct,
+          sku: tier.sku,
+          name: tier.name
         };
       })
     }),
@@ -305,17 +414,14 @@ function collectFlags() {
   return flags;
 }
 
-/** `ORD-20261211-8F3A21` / `B2B-20261211-8F3A21` — sortable and unique enough. */
+/** `ORD-20261212-8F3A21` / `B2B-20261212-8F3A21` — sortable and unique enough.
+ * The date part is the KST calendar date, so it matches the 주문일 column the
+ * same row is written with. */
 export function orderId(options) {
   const input = options || {};
   const now = input.now instanceof Date ? input.now : new Date(input.now || Date.now());
   const random = String(input.random || Math.random().toString(16).slice(2, 8)).toUpperCase().slice(0, 6);
-  const stamp = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, '0'),
-    String(now.getUTCDate()).padStart(2, '0')
-  ].join('');
-  return (input.kind === 'b2b' ? 'B2B-' : 'ORD-') + stamp + '-' + random;
+  return (input.kind === 'b2b' ? 'B2B-' : 'ORD-') + kstStamp(now) + '-' + random;
 }
 
 function cleanText(value, max) {
@@ -366,6 +472,12 @@ export function orderRecord(input) {
   const variant = variantBySku(sku) || B2B_TIERS.find(function (tier) { return tier.sku === sku; }) || null;
   if (!variant) return { ok: false, code: 'UNKNOWN_SKU' };
   if (variant.quantity !== quantity) return { ok: false, code: 'QUANTITY_MISMATCH' };
+
+  // A B2B 단가 is a wholesale price: it may only be recorded under the B2B
+  // channel, and the B2B channel may only carry a B2B SKU. Otherwise a hotel
+  // price would appear as a retail sale in the channel the sheet reports on.
+  if (priced.kind === 'b2b' && channel !== 'B2B') return { ok: false, code: 'CHANNEL_SKU_MISMATCH' };
+  if (channel === 'B2B' && priced.kind !== 'b2b') return { ok: false, code: 'CHANNEL_SKU_MISMATCH' };
 
   const amount = body.amount;
   const expected = priced.amount;

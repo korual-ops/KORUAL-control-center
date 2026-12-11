@@ -20,6 +20,7 @@
  */
 
 import { quoteFor, B2B_TERMS, B2B_TIERS, PRODUCT } from './catalog.mjs';
+import { kstStamp } from './kst.mjs';
 
 /** 저장·동의 정책 버전. 문구가 바뀌면 값을 올린다(기존 행은 옛 버전으로 남는다). */
 export const CONSENT_VERSION = '2026-12-11';
@@ -90,15 +91,11 @@ export function validateB2BQuote(body, options) {
   };
 }
 
-/** `BQ-20261212-7C1F9A` — the code a hotel quotes back on the phone. */
+/** `BQ-20261212-7C1F9A` — the code a hotel quotes back on the phone (KST date). */
 export function requestCode(now, random) {
   const date = now instanceof Date ? now : new Date(now);
   const suffix = String(random || Math.random().toString(16).slice(2, 8)).toUpperCase().slice(0, 6);
-  return 'BQ-' + [
-    date.getUTCFullYear(),
-    String(date.getUTCMonth() + 1).padStart(2, '0'),
-    String(date.getUTCDate()).padStart(2, '0')
-  ].join('') + '-' + suffix;
+  return 'BQ-' + kstStamp(date) + '-' + suffix;
 }
 
 function isoDate(date) {

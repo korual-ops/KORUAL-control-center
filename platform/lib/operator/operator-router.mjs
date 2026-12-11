@@ -13,13 +13,15 @@ import {
   cookieName, csrfCookieName, cookieOptions, csrfCookieOptions, clearCookieOptions,
   createSession, loadSession, touchSession, revokeSession, csrfMatches
 } from './operator-session.mjs';
-import { authorize, capabilitiesFor, maskRecords, isOperatorRole } from './operator-policy.mjs';
+import { authorize, capabilitiesFor, maskRecords, isOperatorRole, maskPhone } from './operator-policy.mjs';
 import { writeAudit, requireAudit, completeAudit } from './operator-audit.mjs';
 import { createOperatorLimiters, OPERATOR_LIMITS } from './operator-rate-limit.mjs';
 import { createSupabaseIdempotencyStore, createMemoryIdempotencyStore } from '../idempotency-store.mjs';
 import { idempotency } from '../idempotency-middleware.mjs';
 import { normalizeKey } from '../idempotency.mjs';
 import { sanitizeAutomationPayload, callAutomationGateway, whitelistResponse } from './operator-gateway.mjs';
+import { buildOrderPayload } from './order-intake.mjs';
+import { operatorCatalog } from '../catalog.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -91,7 +93,8 @@ export function createOperatorRouter(options) {
   const requireIdempotency = String(env.KORUAL_OPERATOR_REQUIRE_IDEMPOTENCY || '') === 'true';
   const mutationGuard = idempotency({
     scope: function (req) {
-      return 'operator:' + (req.operator ? req.operator.session.id : 'anonymous') + ':' + String(req.params.action || '');
+      const target = String(req.params.action || req.path || '');
+      return 'operator:' + (req.operator ? req.operator.session.id : 'anonymous') + ':' + target;
     },
     store: idempotencyStore
   });
@@ -147,7 +150,7 @@ export function createOperatorRouter(options) {
     });
   }
 
-  async function executeAutomation(req, res, action, payloadInput) {
+  async function executeAutomation(req, res, action, payloadInput, envelope) {
     const sanitized = sanitizeAutomationPayload(action, payloadInput);
     if (!sanitized.ok) {
       await auditDenied(req, action, null, null, 'invalid', 400, payloadInput);
@@ -201,6 +204,12 @@ export function createOperatorRouter(options) {
         return res.status(502).json({ ok: false, error: 'GATEWAY_UNAUTHORIZED' });
       }
       const body = whitelistResponse(upstream.body);
+      // `envelope` is built by this router (never by the browser): the order id
+      // it wrote, for the caller to quote back. Every other field still comes
+      // from the upstream allowlist only.
+      if (envelope && body && typeof body === 'object' && !Array.isArray(body)) {
+        Object.assign(body, envelope);
+      }
       if (sanitized.entity && guard.mask.length) {
         if (Array.isArray(body.records)) body.records = maskRecords(sanitized.entity, body.records, guard.mask);
         if (Array.isArray(body.data)) body.data = maskRecords(sanitized.entity, body.data, guard.mask);
@@ -398,6 +407,87 @@ export function createOperatorRouter(options) {
 
   router.get('/records/:entity', function records(req, res, next) {
     return executeAutomation(req, res, 'listRecords', { entity: String(req.params.entity || '') }).catch(next);
+  });
+
+  /* ---- The sales surface (draft 06) -------------------------------------
+   * Three reads and one write that the operator console (platform/operator.html)
+   * needs. All of them sit behind the same pipeline as everything else: BFF
+   * flag, origin, operator header, session, CSRF (writes), rate limit and audit.
+   */
+
+  // 실원가·공헌이익 are in this payload, so it is not a read for every operator
+  // role: GUEST may list products but must not see margin.
+  const COST_ROLES = ['ADMIN', 'MANAGER'];
+
+  router.get('/catalog', function catalog(req, res) {
+    if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+      return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+    }
+    return res.json(operatorCatalog());
+  });
+
+  const QUOTE_STATUSES = ['REQUESTED', 'CONTACTED', 'QUOTED', 'ORDERED', 'CLOSED', 'CANCELLED'];
+  const QUOTE_COLUMNS = [
+    'request_code', 'status', 'company', 'contact_name', 'phone', 'region', 'quantity', 'sku',
+    'unit_amount', 'total_amount', 'vat', 'shipping', 'lead_time_business_days', 'desired_date',
+    'memo', 'consent_version', 'consented_at', 'valid_until', 'purge_after', 'created_at'
+  ].join(',');
+
+  // 견적 요청 목록. The phone is the reason the row exists (someone has to call
+  // the hotel back), so MANAGER sees it masked and only ADMIN sees it whole.
+  router.get('/b2b-quotes', async function b2bQuotes(req, res, next) {
+    if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+      return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+    }
+    if (!db) return res.status(503).json({ ok: false, error: 'QUOTE_STORE_NOT_CONFIGURED' });
+
+    const requested = Number.parseInt(String(req.query.limit || '50'), 10);
+    const limit = Math.min(Math.max(Number.isFinite(requested) ? requested : 50, 1), 100);
+    const status = String(req.query.status || '').toUpperCase();
+    if (status && QUOTE_STATUSES.indexOf(status) === -1) {
+      return res.status(400).json({ ok: false, error: 'INVALID_STATUS', accepted: QUOTE_STATUSES });
+    }
+
+    let query = db.from('b2b_quote_requests').select(QUOTE_COLUMNS);
+    if (status) query = query.eq('status', status);
+    let result;
+    try {
+      result = await query.order('created_at', { ascending: false }).limit(limit);
+    } catch (error) {
+      log.error('KORUAL b2b quote list failed:', error && error.message ? error.message : 'unknown');
+      return res.status(503).json({ ok: false, error: 'B2B_QUOTES_UNAVAILABLE' });
+    }
+    if (result.error) {
+      log.error('KORUAL b2b quote list failed:', result.error.message || 'unknown');
+      return res.status(503).json({ ok: false, error: 'B2B_QUOTES_UNAVAILABLE' });
+    }
+
+    const quotes = (result.data || []).map(function (row) {
+      if (req.operator.role === 'ADMIN') return row;
+      return Object.assign({}, row, { phone: maskPhone(row.phone) });
+    });
+    return res.json({ ok: true, count: quotes.length, limit: limit, status: status || 'ALL', quotes: quotes });
+  });
+
+  // 확정 판매 1건 → Orders 행 1개. The body is the sale, not a sheet record: the
+  // router maps it with catalog.orderRecord() so the amount can only be the
+  // catalogue amount, then sends it through the normal createRecord pipeline
+  // (policy: ADMIN only for orders; MANAGER is refused there, not here).
+  router.post('/orders', function orderIdempotency(req, res, next) {
+    const key = normalizeKey(req.get('idempotency-key'));
+    if (!key.ok && !requireIdempotency) return next();
+    return mutationGuard(req, res, next);
+  }, function createOrder(req, res, next) {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const sale = body.order && typeof body.order === 'object' && !Array.isArray(body.order) ? body.order : body;
+    const built = buildOrderPayload(sale, { now: new Date(clock()) });
+    if (!built.ok) {
+      const failure = { ok: false, error: built.code };
+      if (built.expected !== undefined) failure.expected = built.expected;
+      if (built.columns !== undefined) failure.columns = built.columns;
+      return res.status(400).json(failure);
+    }
+    return executeAutomation(req, res, 'createRecord', built.payload, { order_id: built.order_id }).catch(next);
   });
 
   router.post('/automation/:action', function mutationIdempotency(req, res, next) {
