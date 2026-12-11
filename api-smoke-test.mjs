@@ -3,6 +3,13 @@ import test from 'node:test';
 
 process.env.VERCEL = '1';
 process.env.JWT_SECRET = 'test-only-secret';
+// The runtime-config gate answers 503 before routing when Supabase is unset, so
+// these two tests only passed because CI's job environment happened to supply
+// SUPABASE_URL / SUPABASE_SECRET_KEY. Pin dummies here so a clean checkout gets
+// the same 119/119 as CI, and so a developer's real .env is never exercised
+// (dotenv does not override values that are already set).
+process.env.SUPABASE_URL ||= 'https://example.supabase.co';
+process.env.SUPABASE_SECRET_KEY ||= 'test-only-secret-key';
 
 const { default: app } = await import('./server.js');
 

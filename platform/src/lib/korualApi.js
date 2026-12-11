@@ -5,7 +5,11 @@
  */
 
 const API_BASE = import.meta.env.VITE_KORUAL_API_BASE_URL || '';
-const OPERATOR_PREFIX = '/api/operator';
+// Must match the mount point in server.js (`app.use('/operator/api', ...)`) and
+// the paths asserted by test/operator-api.test.js. The earlier value
+// '/api/operator' 404s (and, behind the platform catch-all rewrite, silently
+// returns index.html with HTTP 200), which is why the operator UI never linked up.
+const OPERATOR_PREFIX = '/operator/api';
 
 function readCookie(name) {
   if (typeof document === 'undefined' || !document.cookie) return '';
