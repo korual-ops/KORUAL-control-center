@@ -18,6 +18,8 @@
  * call these functions so a price can only be wrong in one place.
  */
 
+import { kstStamp } from './kst.mjs';
+
 export const CATALOG_VERSION = '2026-12-11';
 
 /** Where the numbers come from — printed next to the price, never implied. */
@@ -305,17 +307,14 @@ function collectFlags() {
   return flags;
 }
 
-/** `ORD-20261211-8F3A21` / `B2B-20261211-8F3A21` — sortable and unique enough. */
+/** `ORD-20261212-8F3A21` / `B2B-20261212-8F3A21` — sortable and unique enough.
+ * The date part is the KST calendar date, so it matches the 주문일 column the
+ * same row is written with. */
 export function orderId(options) {
   const input = options || {};
   const now = input.now instanceof Date ? input.now : new Date(input.now || Date.now());
   const random = String(input.random || Math.random().toString(16).slice(2, 8)).toUpperCase().slice(0, 6);
-  const stamp = [
-    now.getUTCFullYear(),
-    String(now.getUTCMonth() + 1).padStart(2, '0'),
-    String(now.getUTCDate()).padStart(2, '0')
-  ].join('');
-  return (input.kind === 'b2b' ? 'B2B-' : 'ORD-') + stamp + '-' + random;
+  return (input.kind === 'b2b' ? 'B2B-' : 'ORD-') + kstStamp(now) + '-' + random;
 }
 
 function cleanText(value, max) {
@@ -366,6 +365,12 @@ export function orderRecord(input) {
   const variant = variantBySku(sku) || B2B_TIERS.find(function (tier) { return tier.sku === sku; }) || null;
   if (!variant) return { ok: false, code: 'UNKNOWN_SKU' };
   if (variant.quantity !== quantity) return { ok: false, code: 'QUANTITY_MISMATCH' };
+
+  // A B2B 단가 is a wholesale price: it may only be recorded under the B2B
+  // channel, and the B2B channel may only carry a B2B SKU. Otherwise a hotel
+  // price would appear as a retail sale in the channel the sheet reports on.
+  if (priced.kind === 'b2b' && channel !== 'B2B') return { ok: false, code: 'CHANNEL_SKU_MISMATCH' };
+  if (channel === 'B2B' && priced.kind !== 'b2b') return { ok: false, code: 'CHANNEL_SKU_MISMATCH' };
 
   const amount = body.amount;
   const expected = priced.amount;

@@ -20,6 +20,7 @@ import { createSupabaseIdempotencyStore, createMemoryIdempotencyStore } from '..
 import { idempotency } from '../idempotency-middleware.mjs';
 import { normalizeKey } from '../idempotency.mjs';
 import { sanitizeAutomationPayload, callAutomationGateway, whitelistResponse } from './operator-gateway.mjs';
+import { buildOrderPayload } from './order-intake.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -91,7 +92,8 @@ export function createOperatorRouter(options) {
   const requireIdempotency = String(env.KORUAL_OPERATOR_REQUIRE_IDEMPOTENCY || '') === 'true';
   const mutationGuard = idempotency({
     scope: function (req) {
-      return 'operator:' + (req.operator ? req.operator.session.id : 'anonymous') + ':' + String(req.params.action || '');
+      const target = String(req.params.action || req.path || '');
+      return 'operator:' + (req.operator ? req.operator.session.id : 'anonymous') + ':' + target;
     },
     store: idempotencyStore
   });
@@ -147,7 +149,7 @@ export function createOperatorRouter(options) {
     });
   }
 
-  async function executeAutomation(req, res, action, payloadInput) {
+  async function executeAutomation(req, res, action, payloadInput, envelope) {
     const sanitized = sanitizeAutomationPayload(action, payloadInput);
     if (!sanitized.ok) {
       await auditDenied(req, action, null, null, 'invalid', 400, payloadInput);
@@ -201,6 +203,12 @@ export function createOperatorRouter(options) {
         return res.status(502).json({ ok: false, error: 'GATEWAY_UNAUTHORIZED' });
       }
       const body = whitelistResponse(upstream.body);
+      // `envelope` is built by this router (never by the browser): the order id
+      // it wrote, for the caller to quote back. Every other field still comes
+      // from the upstream allowlist only.
+      if (envelope && body && typeof body === 'object' && !Array.isArray(body)) {
+        Object.assign(body, envelope);
+      }
       if (sanitized.entity && guard.mask.length) {
         if (Array.isArray(body.records)) body.records = maskRecords(sanitized.entity, body.records, guard.mask);
         if (Array.isArray(body.data)) body.data = maskRecords(sanitized.entity, body.data, guard.mask);
@@ -398,6 +406,29 @@ export function createOperatorRouter(options) {
 
   router.get('/records/:entity', function records(req, res, next) {
     return executeAutomation(req, res, 'listRecords', { entity: String(req.params.entity || '') }).catch(next);
+  });
+
+  /* ---- Order intake (draft 06) ----------------------------------------- */
+
+  // 확정 판매 1건 → Orders 행 1개. The body is the sale, not a sheet record: the
+  // router maps it with catalog.orderRecord() so the amount can only be the
+  // catalogue amount, then sends it through the normal createRecord pipeline
+  // (policy: ADMIN only for orders; MANAGER is refused there, not here).
+  router.post('/orders', function orderIdempotency(req, res, next) {
+    const key = normalizeKey(req.get('idempotency-key'));
+    if (!key.ok && !requireIdempotency) return next();
+    return mutationGuard(req, res, next);
+  }, function createOrder(req, res, next) {
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    const sale = body.order && typeof body.order === 'object' && !Array.isArray(body.order) ? body.order : body;
+    const built = buildOrderPayload(sale, { now: new Date(clock()) });
+    if (!built.ok) {
+      const failure = { ok: false, error: built.code };
+      if (built.expected !== undefined) failure.expected = built.expected;
+      if (built.columns !== undefined) failure.columns = built.columns;
+      return res.status(400).json(failure);
+    }
+    return executeAutomation(req, res, 'createRecord', built.payload, { order_id: built.order_id }).catch(next);
   });
 
   router.post('/automation/:action', function mutationIdempotency(req, res, next) {
