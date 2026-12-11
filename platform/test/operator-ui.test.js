@@ -135,9 +135,16 @@ test('the console reaches only /operator/api, and holds no secret', () => {
   }
   assert.equal(/script\.google\.com|supabase\.co|KORUAL_INTERNAL_API_TOKEN\s*=|GAS_SECRET\s*=/.test(source), false);
   assert.equal(source.includes('fetch('), true);
-  // The page itself must not offer a write button in this draft.
-  assert.equal(/<button[^>]*>\s*(판매 기록|주문 등록|저장)/.test(html), false);
-  assert.match(html, /POST \/operator\/api\/orders/, 'the write path is documented, not wired to a button');
+  /* Draft 08 gives the console its write — the same `POST /operator/api/orders`
+   * the API tests already cover — but only behind an ADMIN gate: the form exists,
+   * it starts disabled in the markup, and the page says who may use it. The old
+   * assertion ("no write button in this draft") described draft 07; what has to
+   * hold now is that no anonymous or MANAGER call can reach it. */
+  assert.match(html, /id="saleForm"/);
+  assert.match(html, /id="saleSubmit" disabled/);
+  assert.match(html, /ADMIN 전용/);
+  assert.match(html, /POST \/operator\/api\/orders/);
+  assert.equal(/onclick=/.test(html), false, 'no inline handler may bypass the gated submit');
   assert.match(html, /src="\/operator-ui\.js"/);
   assert.match(html, /id="loginForm"/);
   assert.match(html, /noindex/);

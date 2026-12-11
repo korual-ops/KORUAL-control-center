@@ -28,7 +28,8 @@
     capabilities: API_BASE + '/capabilities',
     catalog: API_BASE + '/catalog',
     quotes: API_BASE + '/b2b-quotes',
-    orders: API_BASE + '/records/orders'
+    orders: API_BASE + '/records/orders',
+    sales: API_BASE + '/orders'
   });
 
   function money(value) {
@@ -172,6 +173,259 @@
     return '요청을 처리하지 못했습니다. (' + (code || 'HTTP ' + status) + ')';
   }
 
+  /* ---- 확정 판매 기록 (draft 08) ------------------------------------------
+   * The write the console was missing. Everything here is shaped by the rules of
+   * `POST /operator/api/orders`: the amount can only be the catalogue amount, a
+   * B2B SKU may only travel under the B2B channel, and the sheet columns are
+   * the sheet's own. The page cannot submit a sale the server would refuse for
+   * a reason the operator could have been told before clicking.
+   */
+
+  /** Rows the sale form can pick from: retail variants and B2B tiers, one entry
+   * per SKU (the 10장 tier is a variant row too — it is listed once, as a tier). */
+  function orderOptions(catalog) {
+    if (!catalog || catalog.ok !== true) return [];
+    const options = [];
+    const variants = Array.isArray(catalog.variants) ? catalog.variants : [];
+    variants.forEach(function (variant) {
+      if (variant.availability === 'quote_only') return;
+      if (typeof variant.price !== 'number' || !Number.isSafeInteger(variant.price)) return;
+      options.push({
+        sku: variant.sku,
+        label: variant.name,
+        quantity: variant.quantity,
+        amount: variant.price,
+        amountText: money(variant.price),
+        kind: 'b2c',
+        channel: '자사몰'
+      });
+    });
+    const tiers = catalog.b2b && Array.isArray(catalog.b2b.tiers) ? catalog.b2b.tiers : [];
+    tiers.forEach(function (tier) {
+      if (typeof tier.amount !== 'number' || !Number.isSafeInteger(tier.amount)) return;
+      options.push({
+        sku: tier.sku,
+        label: 'KORUAL BATH TOWEL B2B ' + tier.quantity + '장',
+        quantity: tier.quantity,
+        amount: tier.amount,
+        amountText: money(tier.amount),
+        kind: 'b2b',
+        channel: 'B2B'
+      });
+    });
+    return options;
+  }
+
+  function optionBySku(catalog, sku) {
+    const wanted = String(sku || '').trim();
+    if (!wanted) return null;
+    return orderOptions(catalog).find(function (option) { return option.sku === wanted; }) || null;
+  }
+
+  /** A channel's own KST date — the 주문일 column is a KST calendar date. */
+  function todayKst(now) {
+    const base = now instanceof Date ? now.getTime() : Number(now || Date.now());
+    const kst = new Date(base + 9 * 60 * 60 * 1000);
+    return kst.getUTCFullYear() + '-' + String(kst.getUTCMonth() + 1).padStart(2, '0') + '-' + String(kst.getUTCDate()).padStart(2, '0');
+  }
+
+  const ORDER_ERRORS = Object.freeze({
+    UNKNOWN_SKU: '카탈로그에 있는 SKU를 고르세요.',
+    INVALID_CHANNEL: '채널은 시트가 아는 채널 중에서 고르세요.',
+    INVALID_SHIPPING_STATE: '배송상태는 시트의 상태 중에서 고르세요.',
+    INVALID_ORDER_DATE: '주문일을 YYYY-MM-DD로 입력하세요.',
+    INVALID_CONTACT: '연락처를 숫자와 -로 입력하세요(비워도 됩니다).',
+    INVALID_TRACKING: '송장번호는 영문·숫자·-로 입력하세요(비워도 됩니다).',
+    CHANNEL_SKU_MISMATCH: 'B2B 단가 SKU는 B2B 채널에만, 소매 SKU는 B2B가 아닌 채널에만 기록할 수 있습니다.',
+    AMOUNT_MISMATCH: '금액이 카탈로그 금액과 다릅니다. 카탈로그에서 SKU를 다시 고르세요.',
+    QUANTITY_NOT_PRICED: '카탈로그에 없는 수량입니다.',
+    QUANTITY_MISMATCH: '수량이 SKU와 맞지 않습니다.',
+    INVALID_AMOUNT: '금액을 카탈로그에서 가져오지 못했습니다.',
+    INVALID_ORDER_ID: '주문ID 형식이 올바르지 않습니다.',
+    COLUMN_NOT_IN_SHEET: '시트에 없는 열이 포함되어 거절되었습니다.',
+    ENTITY_FORBIDDEN: 'ADMIN만 판매를 시트에 기록할 수 있습니다. (MANAGER는 주문 쓰기 권한이 없습니다)',
+    ACTION_FORBIDDEN: '이 역할에는 판매 기록 권한이 없습니다.',
+    ROLE_FORBIDDEN: '이 역할에는 판매 기록 권한이 없습니다.',
+    IDEMPOTENCY_KEY_REUSED: '같은 멱등키로 다른 내용을 보냈습니다. 키를 새로 발급받으세요(새로고침).',
+    IDEMPOTENCY_IN_PROGRESS: '같은 요청이 처리 중입니다. 잠시 뒤 결과를 확인하세요 — 다시 누르지 마세요.',
+    IDEMPOTENCY_INVALID: '멱등키 형식이 올바르지 않습니다.',
+    IDEMPOTENCY_UNAVAILABLE: '멱등 저장소를 사용할 수 없어 기록하지 않았습니다.',
+    AUDIT_UNAVAILABLE: '감사 로그를 쓸 수 없어 기록하지 않았습니다.',
+    RATE_LIMITED: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.'
+  });
+
+  /**
+   * Validate the sale form against the catalogue before it is sent, so the
+   * operator is not told after a round trip what the page could see.
+   * @returns {{ok:true, body:object, option:object} | {ok:false, code:string, message:string}}
+   */
+  function salePayload(form, catalog, options) {
+    const input = form || {};
+    const config = options || {};
+    const channels = catalog && Array.isArray(catalog.order_channels) ? catalog.order_channels : [];
+    const states = catalog && Array.isArray(catalog.order_states) ? catalog.order_states : [];
+    if (!channels.length || !states.length) {
+      return { ok: false, code: 'CATALOG_UNAVAILABLE', message: '카탈로그를 먼저 불러와야 판매를 기록할 수 있습니다.' };
+    }
+
+    const option = optionBySku(catalog, input.sku);
+    if (!option) return { ok: false, code: 'UNKNOWN_SKU', message: ORDER_ERRORS.UNKNOWN_SKU };
+
+    const channel = String(input.channel || option.channel || '').trim();
+    if (channels.indexOf(channel) === -1) return { ok: false, code: 'INVALID_CHANNEL', message: ORDER_ERRORS.INVALID_CHANNEL };
+    if (option.kind === 'b2b' && channel !== 'B2B') return { ok: false, code: 'CHANNEL_SKU_MISMATCH', message: ORDER_ERRORS.CHANNEL_SKU_MISMATCH };
+    if (channel === 'B2B' && option.kind !== 'b2b') return { ok: false, code: 'CHANNEL_SKU_MISMATCH', message: ORDER_ERRORS.CHANNEL_SKU_MISMATCH };
+
+    const state = String(input.shipping_state || '결제완료').trim();
+    if (states.indexOf(state) === -1) return { ok: false, code: 'INVALID_SHIPPING_STATE', message: ORDER_ERRORS.INVALID_SHIPPING_STATE };
+
+    const orderedAt = String(input.ordered_at || '').trim() || todayKst(config.now);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(orderedAt)) return { ok: false, code: 'INVALID_ORDER_DATE', message: ORDER_ERRORS.INVALID_ORDER_DATE };
+
+    const contact = String(input.contact || '').trim();
+    if (contact && !/^[0-9+\-()\s]{7,40}$/.test(contact)) return { ok: false, code: 'INVALID_CONTACT', message: ORDER_ERRORS.INVALID_CONTACT };
+    const tracking = String(input.tracking || '').trim();
+    if (tracking && !/^[0-9A-Za-z-]{4,40}$/.test(tracking)) return { ok: false, code: 'INVALID_TRACKING', message: ORDER_ERRORS.INVALID_TRACKING };
+
+    // The amount is the catalogue's, never the field's: a readonly input is a
+    // convenience, not a boundary, and the server checks the same number again.
+    const typed = input.amount === undefined || input.amount === null || input.amount === '' ? null : Number(input.amount);
+    if (typed !== null && typed !== option.amount) {
+      return { ok: false, code: 'AMOUNT_MISMATCH', message: ORDER_ERRORS.AMOUNT_MISMATCH };
+    }
+
+    return {
+      ok: true,
+      option: option,
+      body: {
+        ordered_at: orderedAt,
+        channel: channel,
+        sku: option.sku,
+        quantity: option.quantity,
+        amount: option.amount,
+        shipping_state: state,
+        contact: contact || undefined,
+        tracking_number: tracking || undefined,
+        external_id: String(input.external_id || '').trim().slice(0, 60) || undefined,
+        memo: String(input.memo || '').trim().slice(0, 200) || undefined
+      }
+    };
+  }
+
+  /**
+   * One key per attempt, carried by the browser so a double click or a flaky
+   * network becomes one sheet row. Generated client-side (a UUID) and rotated
+   * only after the server has answered — a retry must reuse the same key, which
+   * is the whole point of it.
+   */
+  function newIdempotencyKey(randomUUID) {
+    const raw = typeof randomUUID === 'function' ? String(randomUUID() || '') : '';
+    const cleaned = raw.toLowerCase().replace(/[^a-z0-9_-]/g, '');
+    if (cleaned.length >= 8) return ('sale-' + cleaned).slice(0, 80);
+    const fallback = 'sale-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    return fallback.replace(/[^a-z0-9_-]/g, '').slice(0, 80);
+  }
+
+  /** Only ADMIN holds orders:write (operator-policy.mjs), so only ADMIN sees an
+   * enabled form. The server refuses everyone else anyway. */
+  function canRecordSale(capabilities) {
+    if (!capabilities || capabilities.ok === false) return false;
+    if (String(capabilities.role || '').toUpperCase() !== 'ADMIN') return false;
+    const entities = capabilities.entities;
+    if (!entities || typeof entities !== 'object') return false;
+    const orders = entities.orders;
+    return Array.isArray(orders) && orders.indexOf('write') !== -1;
+  }
+
+  /** What came back from POST /orders, in words an operator can act on. */
+  function orderOutcome(status, body, options) {
+    const config = options || {};
+    const replay = config.replay === true;
+    if (status === 200 && body && body.ok === true) {
+      if (!body.order_id) {
+        return {
+          ok: false,
+          code: 'NO_ORDER_ID',
+          message: '서버가 기록했다고 답했지만 주문ID가 없습니다. 시트의 Orders 탭을 직접 확인하세요 — 기록되었는지 확실하지 않습니다.'
+        };
+      }
+      return {
+        ok: true,
+        orderId: body.order_id,
+        message: '판매 1건을 시트에 기록했습니다. 주문ID ' + body.order_id +
+          (replay ? ' · 재시도 응답을 재생했습니다(시트에는 1건만 기록됨).' : '.')
+      };
+    }
+    const code = body && typeof body === 'object' ? String(body.error || '') : '';
+    if (code && ORDER_ERRORS[code]) return { ok: false, code: code, message: ORDER_ERRORS[code] };
+    if (!body) return { ok: false, code: 'BAD_RESPONSE', message: '서버가 JSON이 아닌 응답을 돌려줬습니다. 기록되었는지 확실하지 않으니 시트를 확인하세요.' };
+    if (status === 401) return { ok: false, code: code || 'UNAUTHENTICATED', message: '로그인이 필요합니다. 다시 로그인하세요.' };
+    if (status === 403) return { ok: false, code: code || 'FORBIDDEN', message: '권한이 없습니다. (' + (code || 'FORBIDDEN') + ')' };
+    if (status === 409) return { ok: false, code: code || 'IN_PROGRESS', message: '같은 요청이 처리 중입니다. 다시 누르지 말고 잠시 뒤 목록을 확인하세요.' };
+    if (status === 422) return { ok: false, code: code || 'KEY_REUSED', message: '같은 멱등키로 다른 내용을 보냈습니다. 새로고침으로 키를 새로 발급받으세요.' };
+    if (status === 502 || status === 503) return { ok: false, code: code || 'UNAVAILABLE', message: '기록 경로가 응답하지 않았습니다. 기록되지 않았을 수 있으니 시트를 확인하세요. (' + (code || 'HTTP ' + status) + ')' };
+    return { ok: false, code: code || 'HTTP_' + status, message: '기록하지 못했습니다. (' + (code || 'HTTP ' + status) + ')' };
+  }
+
+  /**
+   * 파일럿 재고 경보 — 50세트 파일럿 기준 누적 판매·잔여.
+   * 취소 행은 팔린 것으로 세지 않고, 수량을 읽을 수 없는 행은 따로 보고한다
+   * (모르는 숫자를 0으로 더하지 않는다).
+   */
+  function inventoryStatus(ordersPayload, pilot) {
+    const config = pilot || {};
+    const capacity = Number.isSafeInteger(config.sets) && config.sets > 0 ? config.sets : null;
+    const threshold = Number.isSafeInteger(config.low_stock_threshold) ? config.low_stock_threshold : null;
+    const records = ordersPayload && ordersPayload.ok === true && Array.isArray(ordersPayload.records) ? ordersPayload.records : [];
+
+    let sold = 0;
+    let revenue = 0;
+    let cancelled = 0;
+    let unreadable = 0;
+    records.forEach(function (record) {
+      const quantity = Number(record && record['수량']);
+      const amount = Number(record && record['결제금액']);
+      const state = String((record && record['배송상태']) || '');
+      if (!Number.isSafeInteger(quantity) || quantity <= 0) { unreadable += 1; return; }
+      if (state === '취소') { cancelled += quantity; return; }
+      sold += quantity;
+      if (Number.isSafeInteger(amount) && amount >= 0) revenue += amount;
+    });
+
+    const remaining = capacity === null ? null : capacity - sold;
+    let level = 'unknown';
+    if (capacity === null) level = 'unknown';
+    else if (remaining <= 0) level = 'out';
+    else if (threshold !== null && remaining <= threshold) level = 'low';
+    else level = 'ok';
+
+    const badge = { ok: '재고 정상', low: '재고 경보', out: '파일럿 소진', unknown: '재고 확인 중' }[level];
+    const parts = [];
+    if (capacity === null) {
+      parts.push('파일럿 재고 기준을 불러오지 못했습니다.');
+    } else {
+      parts.push('파일럿 ' + capacity + '세트 중 판매 ' + sold + '세트 · 잔여 ' + remaining + '세트');
+      if (level === 'out') parts.push('파일럿 수량을 모두 소진했습니다. 재발주 여부를 결정해야 합니다.');
+      if (level === 'low') parts.push('잔여가 ' + threshold + '세트 이하입니다. 재발주를 검토하세요.');
+    }
+    if (cancelled) parts.push('취소 ' + cancelled + '세트는 판매에서 제외');
+    if (unreadable) parts.push('수량을 읽지 못한 행 ' + unreadable + '건 — 시트 확인 필요');
+    parts.push('매출 합계 ' + money(revenue) + ' (취소 제외)');
+
+    return {
+      capacity: capacity,
+      threshold: threshold,
+      sold: sold,
+      remaining: remaining,
+      cancelled: cancelled,
+      unreadable: unreadable,
+      revenue: revenue,
+      level: level,
+      badge: badge,
+      text: parts.join(' · ')
+    };
+  }
+
   /** The three panels' summary lines, computed once so the DOM stays dumb. */
   function summary(catalog, quotes, orders) {
     const variants = catalogRows(catalog);
@@ -213,12 +467,32 @@
     const orderStatus = document.getElementById('orderStatus');
     const orderBody = document.getElementById('orderRows');
     const summaryLine = document.getElementById('summaryLine');
+    const inventoryBadge = document.getElementById('inventoryBadge');
+    const inventoryLine = document.getElementById('inventoryLine');
+    const saleForm = document.getElementById('saleForm');
+    const saleSku = document.getElementById('saleSku');
+    const saleChannel = document.getElementById('saleChannel');
+    const saleState = document.getElementById('saleState');
+    const saleAmount = document.getElementById('saleAmount');
+    const saleQuantity = document.getElementById('saleQuantity');
+    const saleSubmit = document.getElementById('saleSubmit');
+    const saleStatus = document.getElementById('saleStatus');
+    const saleKeyLine = document.getElementById('saleKeyLine');
+    const saleGate = document.getElementById('saleGate');
 
     let csrf = '';
+    let catalogPayload = null;
+    let ordersPayload = null;
+    let capabilities = null;
+    let submittingSale = false;
+    // One key per sale attempt. Kept until the server answers, so a double click
+    // and a retry of the same attempt are the same write.
+    let saleKey = newIdempotencyKey(globalThis.crypto && globalThis.crypto.randomUUID ? function () { return globalThis.crypto.randomUUID(); } : null);
 
     function request(path, options) {
       const config = options || {};
-      const headers = { Accept: 'application/json' };
+      const headers = Object.assign({}, config.headers || {});
+      headers.Accept = 'application/json';
       headers[OPERATOR_HEADER] = '1';
       if (config.body !== undefined) headers['Content-Type'] = 'application/json';
       if (config.csrf && csrf) headers['x-korual-csrf'] = csrf;
@@ -231,7 +505,11 @@
         return response.text().then(function (raw) {
           let body;
           try { body = JSON.parse(raw); } catch (error) { body = null; }
-          return { status: response.status, body: body };
+          return {
+            status: response.status,
+            body: body,
+            replay: response.headers && response.headers.get ? response.headers.get('idempotency-control') === 'replay' : false
+          };
         });
       });
     }
@@ -262,8 +540,143 @@
     function signedIn(user) {
       if (loginPanel) loginPanel.hidden = true;
       if (consolePanel) consolePanel.hidden = false;
-      if (sessionLine) sessionLine.textContent = '로그인 ' + (user && user.username ? user.username : '') + ' · ' + capabilityText(normalizeCapabilities(user));
+      capabilities = normalizeCapabilities(user);
+      if (sessionLine) sessionLine.textContent = '로그인 ' + (user && user.username ? user.username : '') + ' · ' + capabilityText(capabilities);
+      applySaleGate();
       loadAll();
+    }
+
+    /* ---- 확정 판매 기록 --------------------------------------------------- */
+
+    function selectedOption() {
+      return optionBySku(catalogPayload, saleSku ? saleSku.value : '');
+    }
+
+    /** Amount and quantity are read off the catalogue, never typed. */
+    function showSelected() {
+      const option = selectedOption();
+      if (saleAmount) saleAmount.value = option ? option.amountText : '';
+      if (saleQuantity) saleQuantity.value = option ? option.quantity + '장' : '';
+      if (saleChannel && option && option.channel) saleChannel.value = option.channel;
+    }
+
+    function fillSelect(select, values, labelFor) {
+      if (!select) return;
+      select.innerHTML = '';
+      values.forEach(function (value) {
+        const option = document.createElement('option');
+        option.value = String(value);
+        option.textContent = labelFor ? labelFor(value) : String(value);
+        select.appendChild(option);
+      });
+    }
+
+    /** The form is ADMIN-only, and stays visibly disabled for anyone else. */
+    function applySaleGate() {
+      const allowed = canRecordSale(capabilities);
+      if (saleGate) {
+        saleGate.textContent = allowed
+          ? 'ADMIN 권한입니다. 기록한 판매는 운영 시트 Orders 탭에 한 행으로 들어갑니다. 금액은 카탈로그가 정합니다.'
+          : '이 화면에서 판매를 기록할 수 있는 권한이 없습니다(ADMIN 전용). 목록은 계속 볼 수 있습니다.';
+        saleGate.setAttribute('data-state', allowed ? 'ready' : 'error');
+      }
+      if (saleForm) {
+        Array.prototype.forEach.call(saleForm.elements, function (element) {
+          if (element === saleSubmit) return;
+          element.disabled = !allowed;
+        });
+      }
+      if (saleSubmit) {
+        saleSubmit.disabled = !allowed;
+        saleSubmit.textContent = allowed ? '시트에 기록' : 'ADMIN 전용';
+      }
+      if (saleKeyLine) saleKeyLine.textContent = allowed ? '멱등키 ' + saleKey + ' — 재시도해도 시트에는 1건만 기록됩니다.' : '';
+    }
+
+    function renderSaleForm(payload) {
+      catalogPayload = payload;
+      const options = orderOptions(payload);
+      if (saleSku) {
+        saleSku.innerHTML = '';
+        options.forEach(function (option) {
+          const node = document.createElement('option');
+          node.value = option.sku;
+          node.textContent = option.label + ' · ' + option.amountText;
+          saleSku.appendChild(node);
+        });
+      }
+      const channels = payload && Array.isArray(payload.order_channels) ? payload.order_channels : [];
+      fillSelect(saleChannel, channels);
+      const states = payload && Array.isArray(payload.order_states) ? payload.order_states : [];
+      fillSelect(saleState, states);
+      if (saleSku && options.length && !saleSku.value) saleSku.value = options[0].sku;
+      if (saleForm && saleForm.elements.ordered_at && !saleForm.elements.ordered_at.value) {
+        saleForm.elements.ordered_at.value = todayKst();
+      }
+      showSelected();
+      applySaleGate();
+      renderInventory();
+    }
+
+    /** 누적 판매·잔여 재고 — shown only once both the catalogue (the pilot
+     * capacity) and the order list have arrived, so a half-loaded screen never
+     * reports "0 sold". */
+    function renderInventory() {
+      if (!inventoryBadge || !inventoryLine) return;
+      if (!catalogPayload || !ordersPayload) {
+        inventoryBadge.textContent = '재고 확인 중';
+        inventoryBadge.setAttribute('data-level', 'unknown');
+        inventoryBadge.hidden = false;
+        inventoryLine.textContent = '카탈로그와 주문 목록을 불러오면 파일럿 잔여 재고를 계산합니다.';
+        inventoryLine.setAttribute('data-level', 'unknown');
+        return;
+      }
+      const status = inventoryStatus(ordersPayload, catalogPayload.pilot);
+      inventoryBadge.textContent = status.badge;
+      inventoryBadge.setAttribute('data-level', status.level);
+      inventoryBadge.hidden = false;
+      inventoryLine.textContent = status.text;
+      inventoryLine.setAttribute('data-level', status.level);
+    }
+
+    function submitSale() {
+      if (!saleForm) return;
+      if (!canRecordSale(capabilities)) return setStatus(saleStatus, 'error', ORDER_ERRORS.ENTITY_FORBIDDEN);
+      if (submittingSale) return;
+      const values = {};
+      Array.prototype.forEach.call(saleForm.elements, function (element) {
+        if (!element.name) return;
+        values[element.name] = element.value;
+      });
+      const prepared = salePayload(values, catalogPayload);
+      if (!prepared.ok) {
+        setStatus(saleStatus, 'error', prepared.message);
+        return;
+      }
+      if (saleSubmit) { saleSubmit.disabled = true; saleSubmit.textContent = '기록 중…'; }
+      submittingSale = true;
+      const key = saleKey;
+      request(ENDPOINTS.sales, { method: 'POST', csrf: true, body: prepared.body, headers: { 'idempotency-key': key } })
+        .then(function (result) {
+          const outcome = orderOutcome(result.status, result.body, { replay: result.replay });
+          setStatus(saleStatus, outcome.ok ? 'ready' : 'error', outcome.message);
+          if (outcome.ok) {
+            // A new sale needs a new key; the old one belongs to the row just written.
+            saleKey = newIdempotencyKey(globalThis.crypto && globalThis.crypto.randomUUID ? function () { return globalThis.crypto.randomUUID(); } : null);
+            saleForm.reset();
+            renderSaleForm(catalogPayload);
+            if (saleSku && prepared.option) saleSku.value = prepared.option.sku;
+            showSelected();
+            loadAll();
+          }
+          submittingSale = false;
+          applySaleGate();
+        })
+        .catch(function () {
+          submittingSale = false;
+          setStatus(saleStatus, 'error', '네트워크 오류입니다. 기록되었는지 확실하지 않으니 같은 멱등키로 다시 시도하거나 시트를 확인하세요.');
+          applySaleGate();
+        });
     }
 
     function loadAll() {
@@ -285,6 +698,7 @@
           flagLine.textContent = flags.length ? '차단 플래그 ' + flags.join(' · ') : '차단 플래그 없음';
         }
         results.catalog = result.body;
+        renderSaleForm(result.body);
         refreshSummary();
       });
 
@@ -311,6 +725,8 @@
         setStatus(orderStatus, 'ready', '최근 ' + rows.length + '건 · 출고 전/배송중 ' + summary(null, null, result.body).inTransit + '건');
         fillTable(orderBody, rows, ['orderId', 'orderedAt', 'channel', 'sku', 'quantity', 'amountText', 'state', 'tracking', 'contact']);
         results.orders = result.body;
+        ordersPayload = result.body;
+        renderInventory();
         refreshSummary();
       });
 
@@ -354,6 +770,16 @@
     const refreshButton = document.getElementById('refreshAll');
     if (refreshButton) refreshButton.addEventListener('click', function () { loadAll(); });
 
+    if (saleForm) {
+      saleForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        submitSale();
+      });
+      saleForm.addEventListener('change', function (event) {
+        if (event.target && (event.target.name === 'sku' || event.target.name === 'channel')) showSelected();
+      });
+    }
+
     return restoreSession();
   }
 
@@ -370,6 +796,15 @@
     normalizeCapabilities: normalizeCapabilities,
     errorText: errorText,
     summary: summary,
+    orderOptions: orderOptions,
+    optionBySku: optionBySku,
+    todayKst: todayKst,
+    salePayload: salePayload,
+    newIdempotencyKey: newIdempotencyKey,
+    canRecordSale: canRecordSale,
+    orderOutcome: orderOutcome,
+    inventoryStatus: inventoryStatus,
+    ORDER_ERRORS: ORDER_ERRORS,
     mount: mount
   });
 

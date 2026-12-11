@@ -160,7 +160,7 @@ HTTP 경계에는 없었으므로 `platform/lib/idempotency*.mjs`가 그 자리�
 
 ### 10.2 운영자 콘솔
 
-`platform/operator.html` + `platform/operator-ui.js` — 로그인 화면 하나와 세 패널(카탈로그·견적·주문). 읽기 전용이다.
+`platform/operator.html` + `platform/operator-ui.js` — 로그인 화면 하나와 네 패널(카탈로그·견적·주문·확정 판매 기록).
 BFF 플래그가 꺼져 있으면 모든 호출이 503 `BFF_DISABLED`이고 화면이 그 사실을 문장으로 보여준다.
 `KORUAL_INTERNAL_API_TOKEN`·GAS URL·Supabase 키는 이 파일들에 없다(`test/operator-bundle.test.js`가 검사).
 
@@ -171,3 +171,18 @@ BFF 플래그가 꺼져 있으면 모든 호출이 503 `BFF_DISABLED`이고 화�
 옮겨 쓰고(`shiftFormula_`), `수정일`은 생성 시각을 넣는다. `updateRecord_`도 같은 이유로 수식을 값으로
 덮어썼기 때문에 수식을 유지하도록 고쳤다. 회귀 테스트는 `platform/test/apps-script-crud.test.js`가
 실제 `.gs` 원본을 VM에서 실행해 확인한다(고치기 전 코드에서는 3건이 실패한다).
+
+### 10.4 확정 판매 기록 폼과 파일럿 재고 (2026-12-12, 초안 08)
+
+| 항목 | 내용 |
+|---|---|
+| 폼 → API | `POST /operator/api/orders`. SKU·금액·수량은 `GET /operator/api/catalog`에서 오고 readonly. 본문의 금액도 카탈로그 값으로 다시 채워 화면 조작이 가격 경계가 되지 않는다 |
+| 채널·배송상태 | `operatorCatalog().order_channels`·`order_states`(=`ORDER_CHANNELS`·`ORDER_STATES`)에서 온다. 시트에 없는 값은 선택지에 없다 |
+| 멱등키 | `crypto.randomUUID()` 기반 `sale-<uuid>`(8~80자, `[A-Za-z0-9_-]`). 한 번의 시도 동안 유지되고 성공 뒤 교체된다. 더블클릭·재시도가 한 행이 된다 |
+| 권한 | ADMIN만 폼 활성(`canRecordSale`: role=ADMIN + entities.orders에 write). MANAGER·GUEST는 폼이 비활성이고 이유가 표시되며, 서버도 `ENTITY_FORBIDDEN`으로 거절한다 |
+| 응답 해석 | 200 + `order_id`만 성공으로 표시. 200인데 `order_id`가 없거나 JSON이 아니면 "시트를 직접 확인하세요"라고 말한다 |
+| 재고 경보 | `operatorCatalog().pilot`(50세트·경고 10세트, 실측 2026-12-10 근거) 기반 `inventoryStatus()`. 취소 행은 판매에서 빠지고, 수량을 읽지 못한 행은 따로 센다 |
+
+### 10.5 고객 화면의 전환율 요소 (초안 08)
+
+`savingsAgainstSingle()`·`BUY_CHANNELS`·`quoteDocument()`는 `docs/product-catalog-and-b2b-quote.md` §8에 있다.

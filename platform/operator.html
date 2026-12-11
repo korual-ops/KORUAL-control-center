@@ -45,6 +45,23 @@
     .panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
     .panel-head .actions { display: flex; gap: 8px; }
     #catalogFlags { color: var(--warn); font-size: 12px; margin: 10px 0 0; }
+    .badge { display: inline-block; border-radius: 999px; padding: 3px 10px; font-size: 11px; font-weight: 700; letter-spacing: .04em; }
+    .badge[data-level="ok"] { background: rgba(134,199,154,.16); color: var(--good); }
+    .badge[data-level="low"] { background: rgba(224,160,106,.18); color: var(--warn); }
+    .badge[data-level="out"] { background: rgba(224,148,154,.18); color: var(--bad); }
+    .badge[data-level="unknown"] { background: rgba(255,255,255,.08); color: var(--muted); }
+    p.inventory[data-level="low"] { color: var(--warn); }
+    p.inventory[data-level="out"] { color: var(--bad); }
+    form.sale { display: grid; gap: 14px; margin-top: 6px; }
+    form.sale .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+    form.sale select, form.sale textarea {
+      background: var(--ink-soft); border: 1px solid rgba(255,255,255,.14); color: var(--paper);
+      border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 14px; width: 100%;
+    }
+    form.sale textarea { min-height: 62px; resize: vertical; }
+    input[readonly] { color: var(--gold-soft); }
+    input:disabled, select:disabled, textarea:disabled { opacity: .55; cursor: not-allowed; }
+    #saleKeyLine { color: var(--muted); font-size: 11px; word-break: break-all; }
     footer { color: var(--muted); font-size: 11.5px; border-top: 1px solid var(--line); margin-top: 34px; padding-top: 16px; display: grid; gap: 5px; }
     code { background: rgba(255,255,255,.07); border-radius: 5px; padding: 1px 5px; font-size: 11.5px; }
   </style>
@@ -58,7 +75,7 @@
 
     <h1>운영자 콘솔</h1>
     <p class="lede">
-      카탈로그(상품 13)·B2B 견적 요청·주문 상태를 확인하는 화면입니다.
+      카탈로그(상품 13)·B2B 견적 요청·주문 상태를 확인하고, 결제가 끝난 판매를 시트에 기록하는 화면입니다.
       모든 요청은 <code>/operator/api</code>로 나가고, 서버가 세션·권한·감사 로그를 확인합니다.
     </p>
 
@@ -120,6 +137,11 @@
       <section>
         <h2>주문 상태</h2>
         <p class="hint">운영 시트 Orders 탭을 그대로 읽습니다. 연락처는 역할에 따라 서버가 가립니다.</p>
+        <div class="panel-head" style="margin-bottom:8px">
+          <p class="hint" style="margin:0">파일럿 누적 판매·잔여</p>
+          <span class="badge" id="inventoryBadge" data-level="unknown" hidden>재고 확인 중</span>
+        </div>
+        <p id="inventoryLine" class="status inventory" data-level="unknown"></p>
         <p id="orderStatus" class="status"></p>
         <div class="scroll">
           <table>
@@ -128,11 +150,59 @@
           </table>
         </div>
       </section>
+
+      <section>
+        <div class="panel-head">
+          <div>
+            <h2>확정 판매 기록</h2>
+            <p class="hint">채널에서 결제가 끝난 판매를 운영 시트 Orders 탭에 한 행으로 남깁니다. 금액은 카탈로그가 정하고, 화면에서 고칠 수 없습니다.</p>
+          </div>
+        </div>
+        <p id="saleGate" class="status" data-state="info"></p>
+
+        <form class="sale" id="saleForm" autocomplete="off">
+          <div class="grid">
+            <label>SKU · 구성
+              <select name="sku" id="saleSku"></select>
+            </label>
+            <label>채널
+              <select name="channel" id="saleChannel"></select>
+            </label>
+            <label>수량 (카탈로그)
+              <input name="quantity_display" id="saleQuantity" readonly tabindex="-1" />
+            </label>
+            <label>결제금액 (카탈로그)
+              <input name="amount_display" id="saleAmount" readonly tabindex="-1" />
+            </label>
+            <label>배송상태
+              <select name="shipping_state" id="saleState"></select>
+            </label>
+            <label>주문일
+              <input name="ordered_at" id="saleDate" type="date" />
+            </label>
+            <label>고객연락처 · 선택
+              <input name="contact" id="saleContact" inputmode="tel" placeholder="010-0000-0000" maxlength="40" />
+            </label>
+            <label>송장번호 · 선택
+              <input name="tracking" id="saleTracking" maxlength="40" placeholder="출고 후 입력" />
+            </label>
+            <label>채널 주문번호 · 선택
+              <input name="external_id" id="saleExternal" maxlength="60" placeholder="스마트스토어 주문번호 등" />
+            </label>
+          </div>
+          <label>메모 · 선택
+            <textarea name="memo" id="saleMemo" maxlength="200" placeholder="예: 객실 3층 납품, 오후 배송 요청"></textarea>
+          </label>
+          <p id="saleKeyLine"></p>
+          <button type="submit" id="saleSubmit" disabled>ADMIN 전용</button>
+          <p id="saleStatus" class="status" role="status" aria-live="polite"></p>
+        </form>
+      </section>
     </div>
 
     <footer>
-      <span>이 화면은 읽기 전용입니다. 확정 판매를 시트에 기록하는 경로는 <code>POST /operator/api/orders</code>이며, ADMIN만 통과합니다(가격은 카탈로그가 정하고, 실패하면 기록하지 않습니다).</span>
-      <span>원격 배포·시트 쓰기는 대표가 직접 실행합니다. 이 초안은 로컬에서만 검증했습니다.</span>
+      <span>확정 판매 기록은 <code>POST /operator/api/orders</code>로 나가고 ADMIN만 통과합니다. 금액은 카탈로그가 정하고, 어긋나면 기록하지 않습니다. 화면은 시도마다 새 <code>Idempotency-Key</code>를 붙여 두 번 눌러도 시트에 한 행만 남깁니다.</span>
+      <span>견적서·주문 쓰기는 대표가 직접 실행합니다. 이 콘솔은 로컬에서만 검증했고, 배포는 대표 승인 사항입니다.</span>
     </footer>
   </div>
 
