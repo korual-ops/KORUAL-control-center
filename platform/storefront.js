@@ -30,7 +30,7 @@
    * they drift, because a consent line that cites a different version than the
    * row records is not consent to the text the person read. */
   const CONSENT = Object.freeze({
-    version: '2026-12-11',
+    version: '2026-12-13',
     purpose: 'B2B 타월 견적 안내 및 주문 상담',
     retention_days: 180
   });
@@ -40,7 +40,8 @@
     { label: '수집 목적', text: CONSENT.purpose + ' (견적 산정과 납품 일정 확인)' },
     { label: '보유 기간', text: '접수일로부터 ' + CONSENT.retention_days + '일. 기간이 지나면 파기하며, 종료·취소된 요청은 파기 대상입니다.' },
     { label: '거부 권한', text: '동의를 거부할 수 있습니다. 다만 견적 산정에 필요한 정보이므로 거부하면 견적을 드릴 수 없습니다.' },
-    { label: '처리 위탁', text: '저장은 견적 접수 시스템(Supabase)에 하며, 담당자 외에는 열람하지 않습니다.' }
+    { label: '처리 위탁', text: '저장은 견적 접수 시스템(Supabase, 클라우드 데이터베이스)에 하며, 담당자 외에는 열람하지 않습니다.' },
+    { label: '문의처', text: '코루알 개인정보 보호책임자 김양수 · korual@naver.com · 0507-1342-7713' }
   ]);
 
   const CONSENT_SENTENCE = '위 개인정보 수집·이용 안내를 확인했으며, 견적 안내를 위한 수집·이용에 동의합니다. (보유 ' + CONSENT.retention_days + '일)';
