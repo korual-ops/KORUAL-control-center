@@ -23,7 +23,7 @@ import { quoteFor, B2B_TERMS, B2B_TIERS, PRODUCT } from './catalog.mjs';
 import { kstStamp } from './kst.mjs';
 
 /** 저장·동의 정책 버전. 문구가 바뀌면 값을 올린다(기존 행은 옛 버전으로 남는다). */
-export const CONSENT_VERSION = '2026-12-11';
+export const CONSENT_VERSION = '2026-12-13';
 export const CONSENT_PURPOSE = 'B2B 타월 견적 안내 및 주문 상담';
 export const RETENTION_DAYS = 180;
 
