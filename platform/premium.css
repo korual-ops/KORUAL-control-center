@@ -1704,3 +1704,82 @@ html[data-theme="dark"] .booking-confirmation-notice[data-state="declined"]{back
   .app-header,.tabbar,.ai-concierge,.sticky-action,.success-funnel-chip{display:none!important}
   .app-frame{background:#fff;border:0}
 }
+
+/* Service directory */
+.screen[data-screen="services"] .screen-heading.compact {
+  display:flex;flex-direction:column;align-items:flex-start;justify-content:center;
+  position:relative;isolation:isolate;overflow:hidden;padding:22px 28px;
+  background:linear-gradient(112deg,#191917,#252520 68%,#373124);border-radius:12px;
+  min-height:112px;margin:0;gap:9px
+}
+.screen[data-screen="services"] .screen-heading.compact .eyebrow {
+  display:block;color:#e3c48f;font:500 10px/1.2 Georgia,serif;letter-spacing:.22em;margin:0
+}
+.screen[data-screen="services"] .screen-heading h2 {color:#fffaf0;line-height:1.2;letter-spacing:-.04em;max-width:72%;text-wrap:balance}
+.directory-art{position:absolute;right:0;bottom:0;height:110%;max-width:51%;color:#e2bf7d;z-index:-1}
+.screen[data-screen="services"] .discovery-controls label{position:relative;gap:5px}
+.screen[data-screen="services"] .discovery-controls :is(select,input){border-radius:8px;font-weight:450}
+.screen[data-screen="services"] .service-facets{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.screen[data-screen="services"] .service-facets button {
+  min-height:44px;padding:6px 3px;letter-spacing:0;font-size:14px;gap:5px;overflow-wrap:anywhere;
+  border-radius:8px;transition:none
+}
+.screen[data-screen="services"] .service-facets button[aria-pressed=true]{color:#fff8e7;background:#292821;border-color:#a88b55}
+.screen[data-screen="services"] .service-facets button[aria-pressed=true]::after{color:#f5cf86;opacity:1}
+.screen[data-screen="services"] .service-category-controls :is(select,#resetServiceFilters){border-radius:7px;min-height:44px}
+.screen[data-screen="services"] .service-category-controls .hide-preparing{min-width:0}
+.screen[data-screen="services"] .service-category-controls .hide-preparing span {color:var(--text);letter-spacing:0;font-size:13px}
+.screen[data-screen="services"] .service-result-count{margin:8px 0 12px;font-size:14px;color:var(--text);letter-spacing:0;font-weight:550}
+.screen[data-screen="services"] .service-result-count::before{content:'';display:inline-block;width:3px;height:12px;background:var(--accent);margin-right:8px;vertical-align:-1px}
+#serviceResults{gap:12px}
+#serviceResults .service-row{grid-template-columns:46px minmax(0,1fr) auto!important;min-height:104px;padding:17px;gap:14px;border-radius:12px;text-align:left;box-shadow:0 3px 10px #43381205}
+#serviceResults .service-row .service-icon{width:46px;height:46px;display:grid;place-items:center;box-shadow:none;border:0;border-radius:14px;background:color-mix(in srgb,var(--accent) 10%,transparent);color:var(--accent)}
+#serviceResults .service-row[data-category=travel] .service-icon{background:#e2edee;color:#295960}
+#serviceResults .service-row[data-category=wellness] .service-icon{background:#e7eee0;color:#46643d}
+#serviceResults .service-row[data-category=business] .service-icon{background:#e9e8f0;color:#534a75}
+#serviceResults .service-row[data-category=shop] .service-icon{background:#2a2924;color:#ebcb91}
+#serviceResults .service-row[data-unavailable] .service-icon{background:color-mix(in srgb,var(--text) 7%,transparent);color:var(--muted)}
+#serviceResults .service-row[data-unavailable] b{font-weight:500;padding:5px 7px;border:var(--hair);border-radius:6px;white-space:normal;max-width:90px}
+#serviceResults .service-row b{color:var(--accent);font-size:18px}
+#serviceResults .service-row :is(em,strong){white-space:normal;overflow-wrap:anywhere;line-height:1.4}
+#serviceResults .service-row small{display:none}
+#serviceResults .service-row strong{font-size:17px;font-weight:600;margin:0 0 4px}
+#serviceResults .service-row em{font-size:13px}
+#serviceResults .service-row:hover{border-color:var(--accent)}
+.screen[data-screen="services"] :is(button,a,input,select):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#directoryEmpty:not([hidden]){display:grid;justify-items:center;padding:24px;border:1px dashed var(--line);border-radius:12px}
+#directoryEmpty button{background:#292821;color:#fff4da;font:inherit;border-radius:8px;padding:12px 18px;min-height:46px}
+@media(max-width:790px){
+  .screen[data-screen="services"] .service-facets{grid-template-columns:repeat(4,minmax(0,1fr))}
+  .screen[data-screen="services"] .service-facets button:first-child{grid-column:span 2}
+  .screen[data-screen="services"] .service-facets button{font-size:13px}
+  .screen[data-screen="services"] .screen-heading.compact{min-height:80px;padding:15px 17px;gap:6px}
+  .screen[data-screen="services"] .screen-heading.compact .eyebrow{font-size:9px;letter-spacing:.15em}
+  .directory-art{height:auto;width:49%}
+  .screen[data-screen="services"] .service-category-controls{gap:6px;margin-bottom:4px}
+  .screen[data-screen="services"] .service-category-controls label:has(#serviceSort){min-width:0}
+  .screen[data-screen="services"] #serviceSort{max-width:100%}
+  #serviceResults{gap:9px}
+  #serviceResults .service-row{grid-template-columns:40px minmax(0,1fr) auto!important;min-height:82px;padding:13px;gap:11px}
+  #serviceResults .service-row .service-icon{width:40px;height:40px;border-radius:12px}
+  #serviceResults .service-row strong{font-size:16px}
+  #serviceResults .service-row em{font-size:12px}
+}
+@media(max-width:365px){
+  .screen[data-screen="services"] .service-facets button{font-size:12px;gap:3px}
+  .screen[data-screen="services"] .service-category-controls .hide-preparing{flex-basis:100%}
+}
+
+@media(max-width:899px){
+  nav.tabbar .tab .tab-icon{width:20px;height:20px;display:grid;place-items:center}
+  nav.tabbar .tab{gap:4px!important;min-height:54px}
+  nav.tabbar .tab small{letter-spacing:0}
+  nav.tabbar .tab.is-active{font-weight:650}
+}
+@media(prefers-reduced-motion:reduce){
+  [data-screen="services"] *,nav.tabbar *{animation:none!important;transition:none!important}
+}
+
+@media(max-width:899px){
+  body nav.tabbar{bottom:0!important;background:var(--bg)!important}
+}

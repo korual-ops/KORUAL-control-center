@@ -744,6 +744,12 @@
   const serviceSearch=$('#serviceSearch');
   const serviceRegion=$('#serviceRegion');
   const serviceSort=$('#serviceSort');
+  const regionNames={
+    en:'Seoul|Busan|Daegu|Incheon|Gwangju|Daejeon|Ulsan|Sejong|Gyeonggi|Gangwon|Chungbuk|Chungnam|Jeonbuk|Jeonnam|Gyeongbuk|Gyeongnam|Jeju',
+    ja:'ソウル|釜山|大邱|仁川|光州|大田|蔚山|世宗|京畿|江原|忠北|忠南|全北|全南|慶北|慶南|済州',
+    zh:'首尔|釜山|大邱|仁川|光州|大田|蔚山|世宗|京畿|江原|忠北|忠南|全北|全南|庆北|庆南|济州'
+  };
+  regionNames.vi=regionNames.en;
   const serviceRows=$$('.service-list .service-row');
   const facets=$$('[data-service-category]');
   const categoryIds=new Set(facets.map(button=>button.dataset.serviceCategory));
@@ -760,17 +766,35 @@
     return {row,index,category:row.dataset.category,pending,
       keywords:[title,key,row.dataset.keywords,aliases].filter(Boolean).join(' ')};
   });
+  const emptyDirectory=$('#directoryEmpty');
+  const recoverServices=$('#recoverServices');
+  const facetLabels=new Map(facets.map(button=>[button.dataset.serviceCategory,button]));
   let serviceCategory='all';
   function filterServices(){
     const query=(serviceSearch?.value||'').trim();
     const counts=new Map([...categoryIds].map(id=>[id,0]));
+    serviceSearch.placeholder=uiText('directorySearch','타월, 이사, 항공권');
+    const note=$('[data-screen="services"] .coverage-note');
+    note.hidden=!serviceRegion.value || serviceCategory==='shop';
+    note.textContent=uiText('directoryArea','희망 지역은 요청서에 반영됩니다. 제공 가능 여부는 별도 확인이 필요합니다.');
+    const labels=regionNames[document.documentElement.lang.split('-')[0]]?.split('|');
+    Array.from(serviceRegion.options).forEach((option,index)=>{
+      const label=index ? (labels?.[index-1] || option.value) : uiText('nationwide','전국');
+      if(option.textContent!==label)option.textContent=label;
+    });
+    let hiddenMatches=0;
     const byName=serviceSort?.value==='name';
     const rows=serviceEntries.slice();
     if(byName)rows.sort((a,b)=>$('strong',a.row).textContent.localeCompare($('strong',b.row).textContent,document.documentElement.lang||'ko')||a.index-b.index);
+    else rows.sort((a,b)=>Number(a.pending)-Number(b.pending)||a.index-b.index);
     for(const {row,category,pending,keywords} of rows){
       if(pending)$('b',row).textContent=uiText('pendingBadge','준비 중');
-      const matches=(!hidePreparing?.checked||!pending) &&
-        window.KorualDiscovery.matches(keywords+' '+row.textContent,query);
+      const text=[keywords,category,facetLabels.get(category)?.textContent,
+        $('strong',row).textContent,$('em',row)?.textContent,$('small',row)?.textContent].join(' ');
+      const found=window.KorualDiscovery.matches(text,query);
+      const excluded=hidePreparing.checked && pending;
+      if(found && excluded && (serviceCategory==='all'||category===serviceCategory))hiddenMatches++;
+      const matches=found && !excluded;
       if(matches){
         counts.set('all',counts.get('all')+1);
         counts.set(category,counts.get(category)+1);
@@ -782,10 +806,18 @@
       const id=button.dataset.serviceCategory;
       button.setAttribute('aria-pressed',String(id===serviceCategory));
       button.dataset.count=String(counts.get(id));
+      button.setAttribute('aria-label',button.textContent+' · '+counts.get(id));
+      button.setAttribute('aria-controls','serviceResults');
     });
     const count=counts.get(serviceCategory);
     const status=$('#serviceResultCount');
-    if(status)status.textContent=count?uiText('serviceCount','{count}개 서비스 분야 · {region}').replace('{count}',count).replace('{region}',serviceRegion?.value||uiText('nationwide','전국')):uiText('noServiceResult','일치하는 서비스가 없습니다. 필터를 초기화하거나 검색어를 바꾸세요.');
+    status.textContent=count?uiText('directoryTotal','{count}개 항목').replace('{count}',count):
+      uiText('directoryNone','현재 조건에 맞는 항목이 없습니다.');
+    const action=window.KorualDiscovery.recovery(count,counts.get('all'),hiddenMatches);
+    emptyDirectory.hidden=!action;
+    recoverServices.dataset.action=action;
+    recoverServices.textContent=action==='all'?uiText('directoryOther','전체에서 {n}개 보기').replace('{n}',counts.get('all')):
+      action==='pending'?uiText('directoryShow','준비 중인 항목 보기'):uiText('directoryClear','검색어 지우기');
   }
   function snapshotServices(){
     return {category:serviceCategory,query:serviceSearch.value,region:serviceRegion.value,sort:serviceSort.value,hide:hidePreparing.checked};
@@ -818,6 +850,15 @@
   }));
   $('#resetServiceFilters')?.addEventListener('click',()=>{
     restoreServices();saveServices();serviceSearch.focus();
+  });
+  recoverServices.addEventListener('click',()=>{
+    const action=recoverServices.dataset.action;
+    if(action==='all')serviceCategory='all';
+    else if(action==='pending')hidePreparing.checked=false;
+    else serviceSearch.value='';
+    filterServices();saveServices(true);
+    const destination=action==='clear'?serviceSearch:list.querySelector('.service-row:not([hidden])');
+    (destination || recoverServices).focus();
   });
   serviceSearch.addEventListener('input',updateServices);
   [serviceRegion,serviceSort,hidePreparing].forEach(el=>el.addEventListener('change',updateServices));
