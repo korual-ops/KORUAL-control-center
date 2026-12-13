@@ -48,7 +48,7 @@ function dailyReport_() { return { ...summary_(), action: 'dailyReport' }; }
 
 // Read-only comparison. Never book checkout totals as SKU revenue.
 // Script Properties: CAFE24_ACCESS_TOKEN (read orders, shop 1, korual).
-function reconcileCafe24_() {
+function fetchCafe24_(collect) {
   const token = PropertiesService.getScriptProperties().getProperty('CAFE24_ACCESS_TOKEN');
   if (!token) throw new Error('cafe24_not_configured');
   const now = Date.now();
@@ -56,7 +56,7 @@ function reconcileCafe24_() {
   const start = date(now - 6 * 86400000);
   const end = date(now);
   const url = 'https://korual.cafe24api.com/api/v2/admin/orders?shop_no=1&start_date=' +
-    start + '&end_date=' + end + '&fields=order_id&limit=100&offset=';
+    start + '&end_date=' + end + (collect ? '&embed=items&fields=order_id,order_date,currency,paid,canceled,payment_amount,actual_order_amount,items' : '&fields=order_id') + '&limit=100&offset=';
   const remote = new Set();
   let repeated = 0;
   for (let offset = 0; ; offset += 100) {
@@ -80,10 +80,16 @@ function reconcileCafe24_() {
         throw new Error('cafe24_invalid_order_id');
       if (remote.has(row.order_id)) repeated++;
       remote.add(row.order_id);
+      if (collect) collect(row);
     }
     if (page.length < 100) break;
     if (remote.size === before) throw new Error('cafe24_repeated_page');
   }
+  return { remote, repeated, start, end };
+}
+
+function reconcileCafe24_() {
+  const { remote, repeated, start, end } = fetchCafe24_();
   const sheet = book_().getSheetByName('Orders');
   if (!sheet) throw new Error('orders_sheet_missing');
   const column = name => {
@@ -113,4 +119,75 @@ function reconcileCafe24_() {
     remoteOrders: remote.size, matchedOrders: matched.size,
     missingOrders: remote.size - matched.size, repeatedRemoteIds: repeated,
     additionalSheetLines: extraRows, imported: 0, checkedAt: new Date().toISOString() };
+}
+
+
+// Editor / time trigger only. Never route writes through syncOrders or doPost.
+function previewCafe24Orders() { return processCafe24Orders_(false); }
+function importCafe24Orders() { return processCafe24Orders_(true); }
+
+function paidTowel_(order, variant) {
+  const won = value => /^\d+(?:\.0+)?$/.test(String(value)) ? Number(value) : NaN;
+  if (order.paid !== 'T' || order.canceled !== 'F' || order.currency !== 'KRW' ||
+      !Array.isArray(order.items) || order.items.length !== 1) return null;
+  const item = order.items[0];
+  const states = {N10:'결제완료', N20:'출고준비', N30:'배송중', N40:'배송완료', N50:'배송완료'};
+  if (!item || !Object.prototype.hasOwnProperty.call(states, item.order_status) ||
+      String(item.product_no) !== '13' || item.variant_code !== variant ||
+      String(item.quantity) !== '1') return null;
+  const amount = order.actual_order_amount;
+  if (!amount || won(amount.order_price_amount) !== 42000 ||
+      won(amount.shipping_fee) !== 2500 || won(order.payment_amount) !== 44500 ||
+      (amount.payment_amount != null && won(amount.payment_amount) !== 44500)) return null;
+  if (typeof order.order_date !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(order.order_date) ||
+      !Number.isFinite(Date.parse(order.order_date)) ||
+      order.order_date.slice(0,10).replace(/-/g,'') !== order.order_id.slice(0,8)) return null;
+  return [order.order_id, order.order_date.slice(0,10), '자사몰', 'P000000N',
+    'KORUAL BATH TOWEL 1장(케이스 포함)', 1, 42000, states[item.order_status], '', '',
+    '배송비 2500원 포함 실결제 44500원 · 채널주문 ' + order.order_id];
+}
+
+function processCafe24Orders_(write) {
+  const props = PropertiesService.getScriptProperties();
+  const variant = props.getProperty('CAFE24_SINGLE_VARIANT');
+  if (!variant || !/^P000000N[A-Z0-9]+$/.test(variant)) throw new Error('single_variant_required');
+  if (write && props.getProperty('CAFE24_IMPORT_ENABLED') !== 'true')
+    throw new Error('cafe24_write_disabled');
+  const candidates = [];
+  const {remote, repeated, start, end} = fetchCafe24_(order => {
+    const row = paidTowel_(order, variant);
+    if (row) candidates.push(row);
+  });
+  if (repeated) throw new Error('cafe24_unstable_pages');
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) throw new Error('cafe24_busy');
+  try {
+    const sheet = book_().getSheetByName('Orders');
+    const expected = ['주문ID','주문일','채널','SKU','상품명','수량','결제금액','배송상태','송장번호','고객연락처','메모','삭제여부','수정일','수정자'];
+    if (!sheet || sheet.getLastColumn() !== expected.length ||
+        sheet.getRange(1,1,1,expected.length).getDisplayValues()[0].some((v,i)=>v!==expected[i]))
+      throw new Error('orders_schema_mismatch');
+    const last = sheet.getLastRow();
+    const taken = new Set();
+    // Reserve deleted IDs too. A replay must never restore a deleted order.
+    for (const col of [1,11]) {
+      if (last < 2) break;
+      sheet.getRange(2,col,last-1,1).getDisplayValues().forEach(([value])=>{
+        const ids = value.match(/\d{8}-\d+/g) || [];
+        ids.forEach(id => taken.add(id));
+      });
+    }
+    const pending = candidates.filter(row => !taken.has(row[0]));
+    if (write && pending.length) {
+      const now = new Date();
+      sheet.getRange(last+1,1,pending.length,expected.length)
+        .setValues(pending.map(row=>row.concat(['',now,'cafe24-import'])));
+      SpreadsheetApp.flush();
+    }
+    const report = {start,end,mode:write?'import':'preview',remoteOrders:remote.size,
+      excluded:remote.size-candidates.length, existing:candidates.length-pending.length,
+      eligible:pending.length, imported:write?pending.length:0};
+    console.log(JSON.stringify(report));
+    return report;
+  } finally { lock.releaseLock(); }
 }
