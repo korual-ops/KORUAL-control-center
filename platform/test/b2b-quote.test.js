@@ -208,3 +208,16 @@ test('nothing but POST is accepted once the flag is on', async () => {
   assert.equal(res.statusCode, 405);
   assert.equal(res.body.error, 'METHOD_NOT_ALLOWED');
 });
+
+test('readiness is explicit, private and does not reserve a quote', async () => {
+  for (const [flag, configured, accepting] of [['true', true, true], ['false', true, false], ['true', false, false], ['true-invalid', true, false]]) {
+    const store = fakeStore();
+    store.configured = configured;
+    const handler = createB2BQuoteHandler({env: {KORUAL_B2B_QUOTE_ENABLED:flag},store});
+    const res = await call(handler, {method:'GET',query:{availability:'1'}});
+    assert.equal(res.statusCode,200);
+    assert.deepEqual(res.body,{accepting});
+    assert.equal(res.headers['Cache-Control'],'no-store');
+    assert.equal(store.inserts.length,0);
+  }
+});
