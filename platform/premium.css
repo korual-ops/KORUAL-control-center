@@ -322,8 +322,12 @@ html[data-theme="dark"] .korual-desktop-nav{background:transparent}
   position:absolute;
   inset:0;
   z-index:0;
-  /* Text contrast lives in this left-to-right scrim, not in a flat dark wash. */
+  /* Text contrast lives in this left-to-right scrim, not in a flat dark wash.
+     The backdrop filter warms and calms the photograph's blue hour so it sits
+     inside the black-and-gold palette instead of fighting it. */
   background:linear-gradient(96deg,rgba(11,11,12,.93) 0%,rgba(11,11,12,.78) 32%,rgba(11,11,12,.34) 58%,rgba(11,11,12,.02) 86%);
+  backdrop-filter:saturate(.66) sepia(.2) contrast(1.02);
+  -webkit-backdrop-filter:saturate(.66) sepia(.2) contrast(1.02);
   pointer-events:none;
   display:block;
 }
