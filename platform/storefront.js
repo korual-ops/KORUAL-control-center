@@ -502,14 +502,39 @@
     // One submission at a time: two quote rows for one click would need a phone
     // call to sort out, and the quote endpoint has no idempotency key of its own.
     let submitting = false;
+    let accepting = false;
+    const box = document.getElementById('availabilityBox');
+    const retry = document.getElementById('quoteRetry');
+    const availability = document.getElementById('quoteAvailability');
+    async function checkAvailability() {
+      if (!form || !box) return;
+      retry.hidden = true;
+      availability.textContent = '온라인 견적 접수 가능 여부를 확인하고 있습니다.';
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const response = await fetch(QUOTE_ENDPOINT + '?availability=1', {cache:'no-store',signal:controller.signal});
+        accepting = response.ok && (await response.json()).accepting === true;
+        availability.textContent = accepting ? '' : '온라인 접수가 닫혀 있습니다. 이메일로 납품 일정을 문의해 주세요.';
+      } catch (_) {
+        accepting = false;
+        availability.textContent = '접수 상태를 확인할 수 없습니다. 다시 확인하거나 이메일로 문의해 주세요.';
+      } finally {
+        clearTimeout(timeout);
+        box.hidden = accepting;
+        retry.hidden = accepting;
+        form.hidden = !accepting;
+        setFormEnabled();
+      }
+    }
 
     function formOpen() {
-      return Boolean(form && consent && consent.checked && catalogState(catalog).ok);
+      return Boolean(accepting && !submitting && form && consent && consent.checked && catalogState(catalog).ok);
     }
 
     function setFormEnabled() {
       const enabled = formOpen();
-      if (submit) submit.disabled = !enabled;
+      if (submit) { submit.disabled = !enabled; if (enabled) submit.textContent = '견적 요청 보내기'; }
     }
     setFormEnabled();
 
@@ -627,6 +652,7 @@
       const state = catalogState(payload);
       if (!state.ok) {
         showMessage('error', state.message);
+        [variantBody, tierBody].forEach(table => { if (table) table.textContent = ''; });
         if (buyBox) buyBox.innerHTML = '<p class="note">가격표를 불러오지 못해 구매 채널도 표시하지 않습니다.</p>';
         setFormEnabled();
         return;
@@ -637,6 +663,13 @@
       if (variantBody) {
         variantBody.innerHTML = '';
         const rows = priceRows(payload);
+        const single = rows.find(item => item.quantity === 1 && item.buyState === 'buy_now' && item.buyUrl && item.price > 0);
+        const action = document.getElementById('retailAction');
+        if (action && single) {
+          document.getElementById('singlePrice').textContent = single.priceText;
+          document.getElementById('singleLink').href = single.buyUrl;
+          action.hidden = false;
+        }
         if (!rows.length) {
           const empty = document.createElement('tr');
           const emptyCell = cell('td', '판매 중인 구성이 없습니다.');
@@ -740,6 +773,7 @@
         });
     }
 
+    if (retry) retry.addEventListener('click', checkAvailability);
     if (consent) consent.addEventListener('change', setFormEnabled);
     if (quantitySelect) quantitySelect.addEventListener('change', updateQuantityLine);
     if (printButton) printButton.addEventListener('click', function () { globalThis.print(); });
@@ -747,8 +781,9 @@
     if (form) {
       form.addEventListener('submit', function (event) {
         event.preventDefault();
-        if (submitting) return;
-        const prepared = quotePayload(readForm(), catalog);
+        if (submitting || !accepting) return;
+        const submitted = readForm();
+        const prepared = quotePayload(submitted, catalog);
         if (!prepared.ok) {
           if (formStatus) {
             formStatus.textContent = prepared.message;
@@ -759,6 +794,10 @@
         }
         if (submit) { submit.disabled = true; submit.textContent = '보내는 중…'; }
         submitting = true;
+        const fields = Array.from(form.querySelectorAll('input,select,textarea')).filter(el=>!el.disabled);
+        fields.forEach(el=>el.disabled=true);
+        const documentPanel = document.getElementById('quoteDocumentPanel');
+        if (documentPanel) documentPanel.hidden = true;
         fetch(QUOTE_ENDPOINT, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -779,28 +818,38 @@
               if (outcome.ok) {
                 // The quotation is built from the stored quote, before the form
                 // is cleared: what is printed is what the server accepted.
-                renderDocument(quoteDocument(parsed.quote, readForm(), catalog));
+                renderDocument(quoteDocument(parsed.quote, submitted, catalog));
                 form.reset();
                 if (consent) consent.checked = false;
                 setFormEnabled();
               }
-              if (submit) { submit.disabled = !outcome.ok; submit.textContent = outcome.ok ? '접수 완료' : '견적 요청 보내기'; }
-              submitting = false;
+              if (submit) submit.textContent = outcome.ok ? '접수 완료' : '견적 요청 보내기';
+              if (outcome.ok) updateQuantityLine();
             });
           })
           .catch(function () {
-            submitting = false;
             if (formStatus) {
-              formStatus.textContent = '네트워크 오류로 접수되지 않았습니다. 다시 시도해 주세요.';
+              formStatus.textContent = '접수 결과를 확인할 수 없습니다. 중복 요청을 피하려면 접수 여부를 먼저 문의해 주세요.';
               formStatus.setAttribute('data-state', 'error');
               formStatus.hidden = false;
             }
-            if (submit) { submit.disabled = false; submit.textContent = '견적 요청 보내기'; }
+            if (submit) submit.textContent = '견적 요청 보내기';
+          }).finally(function () {
+            submitting = false;
+            fields.forEach(el=>el.disabled=false);
+            setFormEnabled();
+            if (formStatus && !formStatus.hidden) {
+              formStatus.tabIndex = -1;
+              formStatus.focus();
+            }
           });
       });
     }
 
-    return loadCatalog();
+    return loadCatalog().then(() => {
+      if (catalogState(catalog).ok) return checkAvailability();
+      if (availability) availability.textContent = '가격을 확인할 수 없어 온라인 견적이 중지되었습니다. 새로고침하거나 이메일로 문의해 주세요.';
+    });
   }
 
   globalThis.KorualStorefront = Object.freeze({
