@@ -167,7 +167,7 @@
     else externalSignal?.addEventListener?.('abort',forwardAbort,{once:true});
     const timer=setTimeout(()=>controller.abort(),9000);
     try{
-      const res=await fetch(API_URL,{
+      const res=await fetch(action==='quotes'?'/api/quote':API_URL,{
         method:'POST',
         headers:{'Content-Type':'application/json','x-korual-session':sessionId},
         body:JSON.stringify({action,...payload}),
@@ -941,7 +941,24 @@
   window.addEventListener('korual:screen-changed',e=>{
     if(e.detail.screen==='services')restoreServices(history.state?.services||{});
   });
-  if(location.hash==='#services')restoreServices(history.state?.services||{});
+  // Only controlled choices cross pages. Free text stays in the current history entry.
+  const journeyKey='korual.directory.next';
+  list.addEventListener('click',event=>{
+    const link=event.target.closest('a[data-entry]');
+    if(!link||event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    const {query,...choices}=snapshotServices();
+    try{sessionStorage.setItem(journeyKey,JSON.stringify({choices,until:Date.now()+900000,target:link.hash}));}catch{}
+  });
+  function returningChoices(){
+    try{
+      const key='korual.directory.return';
+      const value=JSON.parse(sessionStorage.getItem(key)||'null');
+      sessionStorage.removeItem(key);
+      if(value?.until>Date.now())return value.choices;
+    }catch{}
+    return {};
+  }
+  if(location.hash==='#services'){restoreServices(history.state?.services||returningChoices());saveServices();}
   else filterServices();
 
   const quoteList=$('#quoteList');

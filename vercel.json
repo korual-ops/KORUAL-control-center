@@ -3,7 +3,16 @@
   "builds": [
     {
       "src": "server.js",
-      "use": "@vercel/node"
+      "use": "@vercel/node",
+      "config": {
+        "includeFiles": [
+          "public/**",
+          "platform/**",
+          "shared/**",
+          "korual-travel-mvp/**",
+          "mvp/**"
+        ]
+      }
     }
   ],
   "routes": [

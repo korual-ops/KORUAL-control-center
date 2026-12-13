@@ -192,7 +192,11 @@
   function tierRows(catalog) {
     const state = catalogState(catalog);
     if (!state.ok) return [];
-    return catalog.b2b.tiers.map(function (tier) {
+    const tiers=catalog.b2b.tiers;
+    if(tiers.some(t=>!Number.isSafeInteger(t?.quantity)||t.quantity<=0||
+       !Number.isSafeInteger(t.amount)||t.amount<=0) ||
+       new Set(tiers.map(t=>t.quantity)).size!==tiers.length)return [];
+    return tiers.map(function (tier) {
       return {
         quantity: tier.quantity,
         amount: tier.amount,
@@ -310,6 +314,7 @@
   function quantitySummary(catalog, quantity) {
     if (!catalogState(catalog).ok) return null;
     const wanted = Number(quantity);
+    if(!tierQuantities(catalog).includes(wanted))return null;
     const tier = catalog.b2b.tiers.find(function (item) { return Number(item.quantity) === wanted; }) || null;
     if (!tier) return null;
     const row = tierRows(catalog).find(function (item) { return item.quantity === wanted; });
@@ -450,6 +455,20 @@
     if (!root) return null;
 
     const status = document.getElementById('catalogStatus');
+    const returnLink=document.getElementById('returnServices');
+    let context;
+    try{
+      const key='korual.directory.next';
+      const pending=JSON.parse(sessionStorage.getItem(key)||'null');
+      sessionStorage.removeItem(key);
+      if(pending?.target===window.location.hash && pending.until>Date.now() && pending.choices){
+        context=pending;
+        returnLink.textContent='목록으로';
+        returnLink.addEventListener('click',()=>{
+          try{sessionStorage.setItem('korual.directory.return',JSON.stringify(context));}catch{}
+        });
+      }
+    }catch{}
     if (root.querySelectorAll && typeof window !== 'undefined') {
       const renderCategory = () => {
         const active = ['#business','#b2bTitle','#quoteTitle','#quoteForm'].includes(window.location.hash) ? 'business' : 'retail';
@@ -498,6 +517,16 @@
       });
     }
 
+    const picker=document.getElementById('tierChoices');
+    const live=document.getElementById('estimateUnits');
+    const total=document.getElementById('estimateTotal');
+    const next=document.getElementById('estimateContinue');
+    const selected=document.getElementById('selectedQuote');
+    const spec=document.getElementById('estimateTerms');
+    const region=form?.elements?.namedItem('region');
+    if(region && !region.value && /^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)$/.test(context?.choices.region||'')){
+      region.value=context.choices.region;
+    }
     let catalog = null;
     // One submission at a time: two quote rows for one click would need a phone
     // call to sort out, and the quote endpoint has no idempotency key of its own.
@@ -529,11 +558,13 @@
     }
 
     function formOpen() {
-      return Boolean(accepting && !submitting && form && consent && consent.checked && catalogState(catalog).ok);
+      return Boolean(accepting && !submitting && form && consent && consent.checked && tierQuantities(catalog).includes(Number(quantitySelect?.value)));
     }
 
     function setFormEnabled() {
       const enabled = formOpen();
+      if(next)next.textContent=accepting && tierQuantities(catalog).length?'납품 정보 입력 ↓':'접수 방법 확인 ↓';
+      if(picker)Array.from(picker.children).forEach(button=>button.disabled=submitting);
       if (submit) { submit.disabled = !enabled; if (enabled) submit.textContent = '견적 요청 보내기'; }
     }
     setFormEnabled();
@@ -652,6 +683,8 @@
       const state = catalogState(payload);
       if (!state.ok) {
         showMessage('error', state.message);
+        if(picker)picker.replaceChildren();
+        updateQuantityLine();
         [variantBody, tierBody].forEach(table => { if (table) table.textContent = ''; });
         if (buyBox) buyBox.innerHTML = '<p class="note">가격표를 불러오지 못해 구매 채널도 표시하지 않습니다.</p>';
         setFormEnabled();
@@ -706,6 +739,7 @@
           [tier.quantity + '장', tier.amountText, tier.unitText, tier.savingsText, tier.spec].forEach(function (value) {
             line.appendChild(cell('td', value));
           });
+          line.dataset.qty=String(tier.quantity);
           tierBody.appendChild(line);
         });
       }
@@ -719,11 +753,22 @@
 
       if (quantitySelect) {
         quantitySelect.innerHTML = '';
+        if(picker)picker.replaceChildren();
         tierQuantities(payload).forEach(function (quantity) {
           const option = document.createElement('option');
           option.value = String(quantity);
           option.textContent = quantity + '장 견적';
           quantitySelect.appendChild(option);
+          if(picker){
+            const button=document.createElement('button');
+            button.type='button';button.value=option.value;button.textContent=quantity+'장';
+            button.addEventListener('click',()=>{
+              if(submitting)return;
+              quantitySelect.value=button.value;
+              updateQuantityLine();
+            });
+            picker.appendChild(button);
+          }
         });
         updateQuantityLine();
       }
@@ -734,6 +779,16 @@
     function updateQuantityLine() {
       if (!quantityLine) return;
       const summary = quantitySummary(catalog, quantitySelect ? quantitySelect.value : null);
+      if(picker){
+        Array.from(picker.children).forEach(btn=>btn.setAttribute('aria-pressed',String(btn.value===quantitySelect.value)));
+        if(tierBody)Array.from(tierBody.rows).forEach(tr=>tr.toggleAttribute('data-selected',tr.dataset.qty===quantitySelect.value));
+        live.textContent=summary?summary.quantity+'장 · '+summary.unitText:'단가 확인이 필요합니다.';
+        total.textContent=summary?summary.amountText:'';
+        spec.replaceChildren();
+        if(summary)termsLines(catalog).forEach(term=>spec.appendChild(cell('span',term)));
+        selected.hidden=!summary;
+        selected.textContent=summary?summary.quantity+'장 · '+summary.amountText+' (VAT 별도) · 배송비 포함':'';
+      }
       quantityLine.textContent = summary
         ? summary.line
         : '수량을 고르면 장당 단가와 단품가 대비 절감을 보여드립니다.';
@@ -779,14 +834,34 @@
     if (printButton) printButton.addEventListener('click', function () { globalThis.print(); });
 
     if (form) {
+      form.addEventListener('input',function(event){
+        if(event.target.hasAttribute('aria-invalid')){
+          event.target.removeAttribute('aria-invalid');
+          event.target.removeAttribute('aria-describedby');
+          form.querySelector('.quoteFieldError')?.remove();
+          if(formStatus)formStatus.hidden=true;
+        }
+      });
       form.addEventListener('submit', function (event) {
         event.preventDefault();
         if (submitting || !accepting) return;
+        form.querySelectorAll('[aria-invalid]').forEach(el=>{el.removeAttribute('aria-invalid');el.removeAttribute('aria-describedby');});
+        form.querySelector('.quoteFieldError')?.remove();
         const submitted = readForm();
         const prepared = quotePayload(submitted, catalog);
         if (!prepared.ok) {
           if (formStatus) {
+            const name={INVALID_COMPANY:'company',INVALID_CONTACT_NAME:'contact_name',INVALID_PHONE:'phone',
+              INVALID_REGION:'region',INVALID_DESIRED_DATE:'desired_date',QUANTITY_NOT_PRICED:'quantity'}[prepared.error];
+            const invalid=name&&form.elements.namedItem(name);
             formStatus.textContent = prepared.message;
+            if(invalid){
+              const hint=document.createElement('span');
+              hint.id='quoteFieldHint';hint.className='quoteFieldError';hint.textContent=prepared.message;
+              invalid.after(hint);
+              invalid.setAttribute('aria-invalid','true');invalid.setAttribute('aria-describedby',hint.id);
+              invalid.focus();
+            }
             formStatus.setAttribute('data-state', 'error');
             formStatus.hidden = false;
           }
@@ -794,6 +869,7 @@
         }
         if (submit) { submit.disabled = true; submit.textContent = '보내는 중…'; }
         submitting = true;
+        setFormEnabled();
         const fields = Array.from(form.querySelectorAll('input,select,textarea')).filter(el=>!el.disabled);
         fields.forEach(el=>el.disabled=true);
         const documentPanel = document.getElementById('quoteDocumentPanel');
@@ -820,6 +896,7 @@
                 // is cleared: what is printed is what the server accepted.
                 renderDocument(quoteDocument(parsed.quote, submitted, catalog));
                 form.reset();
+                if(quantitySelect)quantitySelect.value=String(submitted.quantity);
                 if (consent) consent.checked = false;
                 setFormEnabled();
               }

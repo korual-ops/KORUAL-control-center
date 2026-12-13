@@ -1,5 +1,8 @@
 // KORUAL Platform API
 import 'dotenv/config';
+import {readFileSync} from 'node:fs';
+import {toBrowserModule} from './shared/quote-trust-build.mjs';
+import quoteEndpoint from './platform/api/quote.js';
 import express from 'express';
 import cors from 'cors';
 import cookieParser from 'cookie-parser';
@@ -171,6 +174,11 @@ app.get('/', (_req, res) => {
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#090a0c">
   <title>KORUAL Control Center</title>
+  <script>
+    if (/^#(home|services|match|quotes|bookings|profile)$/.test(location.hash)) {
+      location.replace('/app' + location.hash);
+    }
+  </script>
   <style>
     :root{color-scheme:dark;--bg:#08090b;--surface:#0e1113;--surface2:#13171a;--line:#262b2f;--text:#f5f3ed;--muted:#92999f;--gold:#c9a45e;--gold2:#e5c784;--green:#49c876;--amber:#dea943;--red:#ef6d6d;--radius:18px}
     *{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;min-width:320px;min-height:100vh;font-family:Inter,Pretendard,"Noto Sans KR",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--text);background:radial-gradient(circle at 80% -5%,rgba(201,164,94,.10),transparent 28%),radial-gradient(circle at 12% 26%,rgba(255,255,255,.025),transparent 24%),var(--bg)}
@@ -200,7 +208,7 @@ app.get('/', (_req, res) => {
       <section id="overview" class="hero">
         <article class="hero-main">
           <div><span class="eyebrow">SUPER PLATFORM · 2026</span><h2>거래·데이터·자동화를 하나의 운영 자산으로.</h2><p>KORUAL의 커머스, 여행, AI, 운영 데이터와 자동화를 한 화면에서 연결하는 운영 허브입니다. 각 모듈은 현금흐름과 운영 효율을 중심으로 확장됩니다.</p></div>
-          <div class="actions"><a class="action primary" href="/platform/summary">Platform Summary</a><a class="action" href="/health">System Health</a><a class="action" href="/travel">Travel Module</a></div>
+          <div class="actions"><a class="action primary" href="/app#home">코루알 서비스</a><a class="action" href="/platform/summary">Platform Summary</a><a class="action" href="/health">System Health</a><a class="action" href="/travel">Travel Module</a></div>
         </article>
         <aside class="health-card" aria-label="시스템 상태">
           <h3>Live system</h3>
@@ -267,6 +275,7 @@ app.get('/platform/summary', (_req, res) => {
 
 // 상품 13(KORUAL BATH TOWEL) 가격의 단일 소스. platform/api/catalog.js(Vercel)와
 // 같은 모듈을 쓰므로 두 호스트가 다른 가격을 말할 수 없다. 원가·마진은 넣지 않는다.
+app.all('/api/quote',quoteEndpoint);
 app.get('/api/catalog', (_req, res) => {
   res.set('Cache-Control', 'public, max-age=60, s-maxage=300');
   return res.json(publicCatalog());
@@ -281,7 +290,27 @@ app.all('/api/b2b-quote', (req, res) => b2bQuoteEndpoint.handle(req, res));
 // 서비스하지 않으므로, 페이지만 직접 내보낸다. /operator/api는 아래 BFF가 맡는다.
 // requireRuntimeConfig보다 먼저 등록해, 설정이 빠져 있어도 빈 503 대신 화면이
 // 설정 오류를 설명할 수 있게 한다.
+// Public storefront resources only. Never mount the complete platform folder.
+const portalFiles = [
+  'site','discovery','redesign','growth','premium','success-layer',
+  ...Array.from({length:6},(_,i)=>'ui-v'+(i+2))
+];
+const portalAssets = [
+  ...portalFiles.map(name=>name+'.css'),
+  ...['site','categories','service-discovery','privacy','i18n','growth','success-layer',
+    'ui-v2','ui-v3','ui-v4','ui-v5','ui-v6','ui-v7'].map(name=>name+'.js'),
+  'category-life-v2.webp','category-travel-v2.webp','category-wellness-v2.webp',
+  'category-charter-v1.webp','category-business-v1.webp','service-scenes.png','seoul-night.webp',
+  'manifest.webmanifest','icon.svg','assets/product-13-bath-towel.jpg',
+  'assets/fonts/nanum-myeongjo-regular.woff2','assets/fonts/nanum-myeongjo-bold.woff2'
+];
+const trustScript=toBrowserModule(readFileSync(new URL('./shared/quote-trust.mjs',import.meta.url),'utf8'));
+app.get('/quote-trust.js',(_req,res)=>res.type('application/javascript').send(trustScript));
 const PLATFORM_PAGES = {
+  ...Object.fromEntries(portalAssets.map(file=>['/'+file,file])),
+  '/app':'index.html',
+  '/product.html':'product.html',
+  '/operator.html':'operator.html',
   '/operator': 'operator.html',
   '/product': 'product.html',
   '/operator-ui.js': 'operator-ui.js',
