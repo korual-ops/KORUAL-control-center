@@ -774,6 +774,7 @@ html[data-theme="dark"] .uxv3-moment:hover{background:var(--surface)}
 .new-feature button:hover{background:var(--gold);color:#151008}
 .new-feature button span{margin-left:14px}
 .new-feature .primary-link{
+  display:inline-block;
   margin-top:22px!important;
   color:var(--gold-soft)!important;
   border-bottom:1px solid color-mix(in srgb,var(--gold) 46%,transparent)!important;
