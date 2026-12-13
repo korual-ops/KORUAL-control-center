@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KORUAL CONTROL CENTER — 로그인</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="login-wrap">
+  <div class="login-card">
+    <h1>KORUAL</h1>
+    <p class="sub">Control Center · 운영 관리자 전용</p>
+
+    <form id="loginForm" autocomplete="on">
+      <label class="field">
+        <span>아이디</span>
+        <input type="text" name="username" inputmode="text" autocomplete="username" required>
+      </label>
+      <label class="field">
+        <span>비밀번호</span>
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <button class="btn-primary" id="btnLogin" type="submit">로그인</button>
+      <p class="form-error" id="loginError" hidden></p>
+    </form>
+
+    <p class="hint">이 화면은 코루알 운영시트 v2와 연결됩니다.<br>계정 분실 시 대표님만 재설정할 수 있습니다.</p>
+  </div>
+</div>
+<script src="config.js"></script>
+<script src="auth.js"></script>
+</body>
+</html>

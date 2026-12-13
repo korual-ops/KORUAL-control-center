@@ -112,6 +112,43 @@
     });
   }
 
+  // KORUAL_Excel 주문!A6:G205 uses packages, while Orders counts individual towels.
+  function excelOrders(payload) {
+    const rows = payload?.ok === true && payload.records;
+    if (!Array.isArray(rows) || !rows.length) return {error:'복사할 주문이 없습니다.'};
+    if (rows.length > 200 || payload.hasMore || payload.has_more || payload.total > rows.length)
+      return {error:'전체 주문을 한 번에 옮길 수 없습니다. 조회 범위와 엑셀의 200행 한도를 확인하세요.'};
+    const channels = new Map([['자사몰','Cafe24'],['Cafe24 자사몰','Cafe24'],['G마켓','G마켓·옥션(ESM)'],['옥션','G마켓·옥션(ESM)']]);
+    const units = new Map([['P000000N',1],['P000000N-2',2],['P000000N-4',4],['P000000N-B2B10',10]]);
+    const seen = new Set(), lines = [];
+    for (const row of rows) {
+      const fail = field => ({error:(lines.length+1)+'번째 주문의 '+field+' 확인이 필요합니다. 복사하지 않았습니다.'});
+      if (!row) return fail('원본');
+      const id = String(row['주문ID'] ?? '');
+      if (!/^[A-Za-z0-9가-힣][A-Za-z0-9가-힣._:/-]{0,79}$/.test(id)) return fail('주문번호');
+      const raw = String(row['주문일'] ?? '');
+      const date = /^\d{4}-\d\d-\d\d$/.test(raw) ? raw :
+        /^\d{4}-\d\d-\d\dT.*(?:Z|[+-]\d\d:\d\d)$/.test(raw) && Number.isFinite(Date.parse(raw))
+        ? new Date(Date.parse(raw)+32400000).toISOString().slice(0,10) : '';
+      if (!date || !Number.isFinite(Date.parse(date)) || new Date(date).toISOString().slice(0,10)!==date) return fail('날짜');
+      const channel = channels.get(row['채널']) || row['채널'];
+      if (!['Cafe24','그립','판판대로','스마트스토어','쿠팡','G마켓·옥션(ESM)','B2B'].includes(channel)) return fail('채널');
+      const sku = row.SKU, unit = units.get(sku);
+      if (!unit || (unit===10)!==(channel==='B2B')) return fail('SKU 또는 판매 채널');
+      const key = [channel,id.toUpperCase(),sku].join('|');
+      if (seen.has(key)) return fail('중복 번호 및 상태');
+      seen.add(key);
+      const state = row['배송상태']==='출고준비'?'배송준비':row['배송상태'];
+      const excluded = ['견적','입금대기','취소','환불완료'].includes(state);
+      if (!excluded && !['결제완료','배송준비','배송중','배송완료','구매확정'].includes(state)) return fail('상태');
+      const qty = sheetInteger(row['수량']), paid = sheetInteger(row['결제금액']);
+      if (!qty || qty%unit) return fail('장수와 세트 구성');
+      if (paid===null || (!paid && !excluded)) return fail('결제금액');
+      lines.push([date,channel,id,sku,qty/unit,paid,state].join('\t'));
+    }
+    return {text:lines.join('\r\n'), count:lines.length};
+  }
+
   function orderRows(payload) {
     if (!payload || payload.ok !== true || !Array.isArray(payload.records)) return [];
     return payload.records.map(function (record) {
@@ -593,7 +630,20 @@
         window.scrollTo(0,0);
       });
     }
+    const excelButton = byId('copyExcel'), excelNote = byId('excelNote');
+    if (excelButton) excelButton.addEventListener('click', async () => {
+      const data = excelOrders(ordersPayload);
+      if (data.error) { excelNote.textContent = data.error; return; }
+      const current = sequence;
+      try {
+        await navigator.clipboard.writeText(data.text);
+        if (current === sequence) excelNote.textContent = data.count+'행 복사 완료 · 빈 주문 시트 A6에 값만 붙여넣으세요. 기존 원장에 추가하면 취소가 누락될 수 있습니다.';
+      } catch {
+        if (current === sequence) excelNote.textContent = '복사 실패 · 보안 연결과 브라우저 클립보드 권한을 확인하세요.';
+      }
+    });
     function filterRows(reset) {
+      if (excelButton) excelButton.disabled = !ordersPayload?.records?.length;
       if (!filter || !search) return;
       const rows = orderRows(ordersPayload);
       if (reset) {
@@ -807,6 +857,9 @@
     let sequence = 0;
     function loadAll() {
       const generation = ++sequence;
+      ordersPayload = null;
+      if (excelButton) excelButton.disabled = true;
+      if (excelNote) excelNote.textContent = '';
       const results = { catalog: null, quotes: null, orders: null };
 
       refreshSummary();
@@ -928,6 +981,7 @@
     catalogRows: catalogRows,
     tierRows: tierRows,
     quoteRows: quoteRows,
+    excelOrders: excelOrders,
     orderRows: orderRows,
     capabilityText: capabilityText,
     normalizeCapabilities: normalizeCapabilities,

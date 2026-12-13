@@ -176,6 +176,8 @@
         <p id="inventoryLine" class="status inventory" data-level="unknown"></p>
         <p id="orderStatus" class="status"></p>
         <div class="toolbar"><input type="search" id="findOrder" aria-label="주문 검색" placeholder="주문번호, SKU, 채널 검색"><select aria-label="배송 상태" id="filterOrder"><option value="">모든 상태</option></select><span id="resultCount" role="status"></span></div>
+        <div class="toolbar"><button type="button" id="copyExcel" disabled>엑셀용 주문 복사</button><span class="hint">검색 조건과 관계없이 불러온 주문 전체 · 연락처 제외 · 최대 200행</span></div>
+        <p class="status" id="excelNote" role="status"></p>
         <div class="scroll">
           <table>
             <thead><tr><th>주문ID</th><th>주문일</th><th>채널</th><th>SKU</th><th>수량</th><th>결제금액</th><th>배송상태</th><th>송장</th><th>연락처</th></tr></thead>
