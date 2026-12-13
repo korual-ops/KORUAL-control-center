@@ -156,13 +156,17 @@
     .fastAction a.buy{margin:0;min-height:46px;display:inline-flex;align-items:center;font-size:15px;text-decoration:none}
     #quoteTitle{scroll-margin-top:20px}
     @media(max-width:380px){.fastAction{padding:12px}.fastAction strong{font-size:16px}.fastAction a.buy{padding:10px;font-size:14px}}
+      .crossNav{display:flex;gap:14px;align-items:center}
+    .crossNav a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-size:14px;color:var(--paper)}
+    .crossNav a:hover{color:var(--gold-soft)}
+    @media(max-width:380px){header.top{flex-wrap:wrap;gap:4px}.crossNav{gap:10px}.crossNav a{font-size:13px}}
   </style>
 </head>
 <body>
   <div class="wrap" data-korual-storefront>
     <header class="top">
       <a class="brand" href="/">KORUAL</a>
-      <a href="/" style="color:var(--muted);text-decoration:none;font-size:14px">홈으로 ↗</a>
+      <nav aria-label="코루알 메뉴" class="crossNav"><a href="/#home">홈</a><a href="/#services">서비스</a><a href="/#profile">내 정보</a></nav>
     </header>
 
     <section class="hero" aria-labelledby="productTitle">
