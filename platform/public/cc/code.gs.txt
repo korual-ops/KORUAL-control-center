@@ -1,0 +1,221 @@
+/************************************************************************
+ * KORUAL CONTROL CENTER — API 서버 (Google Apps Script)
+ *
+ * 예시 파일([연동성공] KORUAL 컨트롤 센터)의 구조를 그대로 따르되,
+ * 데이터 원천을 운영시트 v2로 바꾼 '필수 프로그램' 버전입니다.
+ *
+ *  GET
+ *   ?target=ping                 → 헬스 체크
+ *   ?target=dashboard&token=...  → 요약 + 최근 주문/견적
+ *   ?target=sheet&name=Orders    → 탭 원본 (headers, rows)
+ *
+ *  POST  (Content-Type: text/plain, body = JSON)
+ *   { target:"login", username, password }
+ *   { target:"logout", token }
+ *
+ * 최초 1회 설정
+ *   1) 프로젝트 설정 > 스크립트 속성
+ *        ADMIN_USER  = korual
+ *        ADMIN_HASH  = <아래 setupAdmin() 실행 결과의 해시>
+ *      또는 편집기에서 setupAdmin('아이디','비밀번호') 를 한 번 실행
+ *   2) 웹 앱으로 배포 → 액세스: 모든 사용자
+ ************************************************************************/
+
+/* ===== 0) 설정 ===================================================== */
+const SPREADSHEET_ID = '1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s'; // 운영시트 v2
+const TABS = ['Dashboard', 'Products', 'Channels', 'Orders', 'Inventory', 'Quotes', 'Content', 'Settings'];
+const TOKEN_TTL_SEC = 60 * 60 * 8;   // 8시간
+const CORS_CACHE = 300;
+
+/* ===== 1) 유틸 ===================================================== */
+function jsonOut_(obj) {
+  const payload = obj || {};
+  payload.meta = payload.meta || {};
+  payload.meta.timestamp = new Date().toISOString();
+  return ContentService.createTextOutput(JSON.stringify(payload))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function ss_() {
+  return SpreadsheetApp.openById(SPREADSHEET_ID);
+}
+
+function readTable_(name) {
+  const sh = ss_().getSheetByName(name);
+  if (!sh) return { headers: [], rows: [] };
+  const lastRow = sh.getLastRow();
+  const lastCol = sh.getLastColumn();
+  if (lastRow < 1 || lastCol < 1) return { headers: [], rows: [] };
+  const values = sh.getRange(1, 1, lastRow, lastCol).getDisplayValues();
+  const headers = values[0].map(function (h) { return String(h).trim(); });
+  const rows = values.slice(1).filter(function (r) {
+    return r.some(function (c) { return String(c).trim() !== ''; });
+  });
+  return { headers: headers, rows: rows };
+}
+
+function toRecords_(name) {
+  const t = readTable_(name);
+  return t.rows.map(function (r) {
+    const o = {};
+    t.headers.forEach(function (h, i) { o[h] = r[i]; });
+    return o;
+  });
+}
+
+function num_(v) {
+  const n = Number(String(v).replace(/[^0-9.\-]/g, ''));
+  return isNaN(n) ? 0 : n;
+}
+
+function todayKst_() {
+  return Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd');
+}
+
+function sha256_(text) {
+  const bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, String(text), Utilities.Charset.UTF_8);
+  return bytes.map(function (b) {
+    const v = (b < 0 ? b + 256 : b).toString(16);
+    return v.length === 1 ? '0' + v : v;
+  }).join('');
+}
+
+/* ===== 2) 인증 ===================================================== */
+function makeToken_(user) {
+  const token = Utilities.getUuid().replace(/-/g, '');
+  CacheService.getScriptCache().put('tok:' + token, JSON.stringify(user), TOKEN_TTL_SEC);
+  return token;
+}
+
+function verifyToken_(token) {
+  if (!token) return null;
+  const raw = CacheService.getScriptCache().get('tok:' + token);
+  return raw ? JSON.parse(raw) : null;
+}
+
+function checkLogin_(username, password) {
+  const props = PropertiesService.getScriptProperties();
+  const user = String(props.getProperty('ADMIN_USER') || '').trim();
+  const hash = String(props.getProperty('ADMIN_HASH') || '').trim();
+  if (!user || !hash) {
+    return { ok: false, error: 'SETUP_REQUIRED', message: '스크립트 속성 ADMIN_USER / ADMIN_HASH를 먼저 설정하세요.' };
+  }
+  if (String(username).trim() !== user || sha256_(password) !== hash) {
+    return { ok: false, error: 'INVALID_CREDENTIALS', message: '아이디 또는 비밀번호가 맞지 않습니다.' };
+  }
+  return { ok: true, user: { username: user, name: '대표', role: 'owner' } };
+}
+
+/** 편집기에서 한 번 실행: setupAdmin('korual', '원하는비밀번호') */
+function setupAdmin(id, pw) {
+  PropertiesService.getScriptProperties().setProperties({
+    ADMIN_USER: String(id),
+    ADMIN_HASH: sha256_(String(pw))
+  });
+  return 'ok';
+}
+
+/* ===== 3) 요약 계산 =============================================== */
+function buildDashboard_() {
+  const orders = toRecords_('Orders');
+  const quotes = toRecords_('Quotes');
+  const inventory = toRecords_('Inventory');
+  const content = toRecords_('Content');
+  const products = toRecords_('Products');
+  const today = todayKst_();
+  const month = today.slice(0, 7);
+
+  let todayCount = 0, todaySales = 0, todayMargin = 0;
+  let monthCount = 0, monthSales = 0, monthMargin = 0;
+  const openStatus = {};
+
+  orders.forEach(function (o) {
+    const d = String(o['주문일'] || '').slice(0, 10);
+    const amount = num_(o['결제금액']);
+    const margin = num_(o['공헌이익']);
+    if (d === today) { todayCount++; todaySales += amount; todayMargin += margin; }
+    if (d.slice(0, 7) === month) { monthCount++; monthSales += amount; monthMargin += margin; }
+    const st = String(o['배송상태'] || '미정');
+    openStatus[st] = (openStatus[st] || 0) + 1;
+  });
+
+  const openQuotes = quotes.filter(function (q) {
+    const st = String(q['상태'] || '');
+    return st === '접수' || st === '미회신' || st === '';
+  });
+
+  const soldOut = inventory.filter(function (r) {
+    const stock = num_(r['재고']);
+    const st = String(r['상태'] || '');
+    return stock === 0 || st.indexOf('품절') >= 0;
+  });
+
+  const recentContent = content.slice(-5).reverse();
+
+  return {
+    today: { date: today, orders: todayCount, sales: todaySales, margin: todayMargin },
+    month: { key: month, orders: monthCount, sales: monthSales, margin: monthMargin },
+    counts: {
+      products: products.length,
+      soldOut: soldOut.length,
+      openQuotes: openQuotes.length,
+      ordersNoted: orders.length
+    },
+    orderStatus: openStatus,
+    recentOrders: orders.slice(-8).reverse(),
+    recentQuotes: openQuotes.slice(-5).reverse(),
+    recentContent: recentContent,
+    soldOutItems: soldOut.slice(0, 6)
+  };
+}
+
+/* ===== 4) 라우팅 ================================================== */
+function doGet(e) {
+  const p = (e && e.parameter) || {};
+  const target = p.target || 'ping';
+  try {
+    if (target === 'ping') return jsonOut_({ ok: true, data: { service: 'KORUAL Control Center API', time: new Date().toISOString() } });
+
+    if (target === 'dashboard') {
+      const user = verifyToken_(p.token);
+      if (!user) return jsonOut_({ ok: false, error: 'UNAUTHORIZED', message: '로그인이 필요합니다.' });
+      return jsonOut_({ ok: true, data: buildDashboard_() });
+    }
+
+    if (target === 'sheet') {
+      const user = verifyToken_(p.token);
+      if (!user) return jsonOut_({ ok: false, error: 'UNAUTHORIZED', message: '로그인이 필요합니다.' });
+      const name = String(p.name || '');
+      if (TABS.indexOf(name) < 0) return jsonOut_({ ok: false, error: 'BAD_TAB', message: '허용되지 않은 탭입니다.' });
+      return jsonOut_({ ok: true, data: readTable_(name) });
+    }
+
+    return jsonOut_({ ok: false, error: 'UNKNOWN_TARGET', message: target });
+  } catch (err) {
+    return jsonOut_({ ok: false, error: 'SERVER_ERROR', message: String(err && err.message || err) });
+  }
+}
+
+function doPost(e) {
+  let body = {};
+  try { body = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { body = {}; }
+  const target = body.target || '';
+
+  try {
+    if (target === 'login') {
+      const res = checkLogin_(body.username, body.password);
+      if (!res.ok) return jsonOut_(res);
+      const token = makeToken_(res.user);
+      return jsonOut_({ ok: true, data: { user: res.user, token: token, ttl: TOKEN_TTL_SEC } });
+    }
+
+    if (target === 'logout') {
+      if (body.token) CacheService.getScriptCache().remove('tok:' + body.token);
+      return jsonOut_({ ok: true });
+    }
+
+    return jsonOut_({ ok: false, error: 'UNKNOWN_TARGET', message: target });
+  } catch (err) {
+    return jsonOut_({ ok: false, error: 'SERVER_ERROR', message: String(err && err.message || err) });
+  }
+}
