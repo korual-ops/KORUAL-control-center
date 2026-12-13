@@ -143,23 +143,38 @@
       .block > table td:not([colspan]):before{content:attr(data-label);color:var(--muted);flex-shrink:0}
       fieldset,form,.grid>*,form>*{min-width:0}.doc-totals{min-width:0!important}#quoteDocumentPanel{overflow:auto}form .grid{grid-template-columns:1fr}input,select,textarea{max-width:100%;font-size:16px}
     }
+    #availabilityBox{border:1px solid var(--line);border-radius:12px;padding:18px}
+    #quoteRetry{margin:0 14px 0 0}
+    #quoteForm :is(input,select,textarea,button):focus-visible,.block a:focus-visible{outline:3px solid #ecc987;outline-offset:3px}
+    #quoteForm :is(input,select,textarea){font-size:16px}
+    .audience a:hover{border-color:var(--gold-soft)}
+    .audience a[aria-current] b:after{content:" ✓";color:var(--gold-soft)}
+    #quoteStatus:focus{outline:none}
+    @media screen and (max-width:700px){.block .doc-items thead{position:static;clip-path:none;height:auto;width:auto}.block .doc-items td,.block .doc-items th{white-space:normal;display:table-cell;overflow-wrap:anywhere}}
+      .fastAction{display:flex;align-items:center;justify-content:space-between;gap:10px;background:linear-gradient(100deg,#25241e,#161614);padding:16px;border:1px solid #544833;border-radius:14px}
+    .fastAction small{display:block;color:#ddc596;font-size:13px}.fastAction strong{font-size:20px}
+    .fastAction a.buy{margin:0;min-height:46px;display:inline-flex;align-items:center;font-size:15px;text-decoration:none}
+    #quoteTitle{scroll-margin-top:20px}
+    @media(max-width:380px){.fastAction{padding:12px}.fastAction strong{font-size:16px}.fastAction a.buy{padding:10px;font-size:14px}}
   </style>
 </head>
 <body>
   <div class="wrap" data-korual-storefront>
     <header class="top">
       <a class="brand" href="/">KORUAL</a>
-      <small>BATH COLLECTION</small>
+      <a href="/" style="color:var(--muted);text-decoration:none;font-size:14px">홈으로 ↗</a>
     </header>
 
     <section class="hero" aria-labelledby="productTitle">
-      <p class="eyebrow">Hotel textile · Living</p>
+      <p class="eyebrow">BATH COLLECTION</p>
       <h1 id="productTitle">호텔의 타월을,<br><em>매일 쓰는 자리로.</em></h1>
       <p class="lede">구매 목적에 맞는 구성을 선택하세요.</p>
       <nav class="audience" aria-label="구매 유형">
         <a href="#retail"><b>개인 구매</b><span>골드 자수 · 선물 케이스</span></a>
         <a href="#business"><b>숙소 납품</b><span>흰색 무자수 · 대량 견적</span></a>
       </nav>
+      <div data-audience="retail"><div class="fastAction" id="retailAction" hidden><div><small>선물용 단품 · 1장</small><strong id="singlePrice"></strong></div><a id="singleLink" class="buy" target="_blank" rel="noopener">공식몰 구매 ↗</a></div></div>
+      <div data-audience="business" hidden><div class="fastAction"><div><small>숙소 전용</small><strong>대량 납품 상담</strong></div><a class="buy" href="#quoteTitle">견적 문의 ↓</a></div></div>
       <dl class="spec" data-audience="retail">
         <div><dt>소재</dt><dd>면 100% · 40수</dd></div>
         <div><dt>규격</dt><dd>40 × 80 cm · 약 180 g</dd></div>
@@ -211,7 +226,12 @@
         이 화면에서는 결제가 일어나지 않습니다.
       </p>
 
-      <form id="quoteForm" autocomplete="on" novalidate>
+      <div id="availabilityBox">
+        <p id="quoteAvailability" role="status">온라인 견적 접수 가능 여부를 확인하고 있습니다.</p>
+        <button type="button" id="quoteRetry" hidden>다시 확인</button>
+        <a href="mailto:korual@naver.com" style="color:var(--gold-soft)">이메일 문의</a>
+      </div>
+      <form hidden id="quoteForm" autocomplete="on" novalidate>
         <div class="grid">
           <label>회사·숙소명
             <input name="company" maxlength="60" required placeholder="예: 호텔오라 인천" autocomplete="organization" />
