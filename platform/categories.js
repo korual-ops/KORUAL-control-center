@@ -181,7 +181,7 @@
         '<span class="service-scene scene-' + item.scene + '" aria-hidden="true"></span>' + symbol +
         '<span><small>' + escapeHtml(item.kicker) + '</small><strong>' + escapeHtml(item.ko) + '</strong><em>' + escapeHtml(item.brief) + '</em></span>' +
         '<b>↗</b></button>';
-    });
+    }).join('');
   }
 
   function serviceRowHtml(row) {

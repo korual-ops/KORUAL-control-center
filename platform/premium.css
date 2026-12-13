@@ -1102,6 +1102,7 @@ html[data-theme="dark"] .featured .select-quote{color:#151008}
 }
 .discovery-controls input:focus,.discovery-controls select:focus{outline:2px solid var(--accent);outline-offset:2px}
 .service-category-controls{gap:8px;margin:18px 0}
+.service-category-controls select{min-height:40px;padding:0 12px;border:var(--hair);border-radius:var(--r);background:transparent;color:var(--text);font-size:12px}
 .service-category-controls button{
   min-height:40px;
   padding:0 16px;
@@ -1313,6 +1314,11 @@ html[data-theme="dark"] .tabbar{background:color-mix(in srgb,var(--bg) 97%,trans
   letter-spacing:.08em;
 }
 html[data-theme="dark"] .charter-dialog form button{color:#151008}
+
+/* The catalogue containers are filled by /categories.js; keep their box so
+   the page does not jump when the rows arrive. */
+.new-category-grid:empty{min-height:340px}
+.service-list:empty{min-height:220px}
 
 /* 13.5 Detail components injected by ui-v3 … ui-v7 ------------------------- */
 
