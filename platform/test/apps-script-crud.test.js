@@ -137,7 +137,13 @@ async function createRuntime(options) {
         };
       }
     },
+    LockService: { getScriptLock() {
+      let locked=false;
+      return { tryLock() { if (locked) return false; locked=true; return true; },
+        releaseLock() { assert.equal(locked,true); locked=false; } };
+    } },
     SpreadsheetApp: {
+      flush() {},
       openById() {
         return {
           getSheetByName(name) {
