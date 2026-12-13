@@ -24,6 +24,50 @@
   <link rel="stylesheet" href="/ui-v6.css" />
   <link rel="stylesheet" href="/ui-v7.css" />
   <link rel="stylesheet" href="/success-layer.css?v=1.0.1" />
+  <style>
+    .korual-paths{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:0 0 16px}
+    .korual-paths a{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px 10px;min-height:94px;padding:18px 22px;border-radius:16px;background:linear-gradient(116deg,#242824,#111514);color:#fff9ed;text-decoration:none;box-shadow:inset 0 0 0 1px #ffffff18}
+    .korual-paths a+a{background:#f4eee2;color:#241f16;box-shadow:inset 0 0 0 1px #dcd2be}
+    .korual-paths small{font:600 11px/1.4 system-ui;letter-spacing:.16em;color:#e4c594}
+    .korual-paths a+a small{color:#735a34}
+    .korual-paths strong{font-size:clamp(16px,2vw,20px);letter-spacing:-.035em}
+    .korual-paths span{grid-area:1/2/3/3;font-size:21px}
+    .korual-paths a:is(:focus-visible,:hover){outline:2px solid #b79763;outline-offset:2px}
+    @media(max-width:550px){.korual-paths{gap:8px;margin-bottom:10px}.korual-paths a{min-height:78px;padding:14px 12px;gap:4px}.korual-paths small{font-size:10px;letter-spacing:.09em}.korual-paths span{font-size:16px}.korual-paths strong{font-size:15px}}
+    .screen-home .new-home-hero{isolation:isolate;background-color:#151b19!important;background-image:linear-gradient(100deg,rgba(15,22,20,.99),rgba(15,22,20,.92) 47%,rgba(15,22,20,.7)),url('/seoul-night.webp')!important}
+    .screen-home .new-home-hero:after{display:none!important}
+    .screen-home .new-hero-line{color:#dfc392!important;letter-spacing:.12em}
+    .screen-home .new-hero-description{color:#e5e8e3!important}
+    .screen-home .new-home-hero h1 em{color:#e6c590!important}
+    .screen-home .request-workspace{box-shadow:none;border-radius:16px}
+    .screen-home .request-footer button{background:#263b32;color:#fff}
+    .screen-home .request-presets button{background:#ffffff09;border-color:#ffffff47}
+    .screen-home .request-workspace :is(input,textarea){scroll-margin:100px 0 125px}
+    body:has(.screen-home.is-active) .success-funnel-chip{display:none!important}
+    @media(min-width:1024px){
+      .screen-home .new-hero-copy{display:grid;grid-template-columns:minmax(250px, .8fr) minmax(490px,1.2fr);gap:12px 32px;max-width:none!important;align-items:center;grid-template-rows:1fr auto auto 1fr}
+      .new-hero-copy .request-workspace{grid-area:1/2/5/3}
+      .new-hero-copy .new-hero-line{align-self:end;margin:0}
+      .new-hero-copy .request-presets{align-self:start;margin:0}
+      .new-hero-copy .request-fields{grid-template-columns:1fr 1fr}
+      .new-hero-copy .request-fields label:first-child{grid-column:1/-1}
+    }
+    @media(max-width:600px){
+      .screen-home .new-home-hero h1{font-size:clamp(24px,6vw,29px)!important;margin:6px 0 10px!important}
+      .screen-home .new-hero-description{font-size:14px!important;word-break:keep-all;margin-bottom:14px!important}
+      .screen-home .new-hero-line{font-size:10px!important}
+      .screen-home .request-workspace label span{margin-bottom:5px}
+      .screen-home .request-fields{gap:10px;margin-top:10px}
+      .screen-home .request-footer{gap:8px;margin-top:12px}
+      .screen-home .request-footer p{font-size:12px}
+    }
+    @media(min-width:380px) and (max-width:600px){
+      .screen-home .request-fields{grid-template-columns:1.1fr 1fr!important}
+      .screen-home .request-fields label:first-child{grid-column:1/-1}
+      .screen-home .request-fields input{padding-inline:7px}
+    }
+    @media(prefers-reduced-motion:reduce){.screen-home *{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
+  </style>
 </head>
 <body>
   <div class="app-frame">
@@ -58,6 +102,10 @@
     <main class="mobile-main">
       <section class="screen screen-home is-active" data-screen="home" aria-label="홈">
 
+        <nav class="korual-paths" aria-label="호텔 타월 구매와 납품">
+          <a href="/product#retail"><small>BATH COLLECTION</small><strong>타월 구매</strong><span aria-hidden="true">↗</span></a>
+          <a href="/product#business"><small>HOSPITALITY</small><strong>숙소 납품 견적</strong><span aria-hidden="true">↗</span></a>
+        </nav>
         <section class="new-home-hero" aria-label="코루알 서비스 시작">
           <div class="new-hero-copy">
             <p class="new-hero-line">KORUAL · WELLNESS · LIFESTYLE · TRAVEL</p>
@@ -100,7 +148,7 @@
           <div>
             <small>PRODUCT 13 · KORUAL BATH TOWEL</small>
             <h2>호텔의 타월을,<br>매일 쓰는 자리로.</h2>
-            <p>코마 40수 180g 백색 호텔 타월. 구성별 가격과 호텔·숙소 B2B 단가표, 견적 요청을 한 화면에서 확인하세요.</p>
+            <p>선물용 골드 자수 타월과 숙소용 무자수 타월의 구성을 살펴보세요.</p>
             <a class="primary-link" href="/product.html" style="display:inline-block;margin-top:8px;color:#e8cf8b;text-decoration:none;border-bottom:1px solid rgba(212,175,55,.5);padding-bottom:2px">가격과 구성 보기 <span>→</span></a>
           </div>
           <div class="new-feature-visual" aria-hidden="true"><span class="feature-box box-back"></span><span class="feature-box box-front"></span><span class="feature-orb"></span></div>
