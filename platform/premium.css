@@ -97,7 +97,8 @@ body{
 a{color:inherit;text-decoration:none}
 a:hover{color:var(--accent)}
 h1,h2,h3,h4,strong,b{font-weight:600}
-h1,h2,h3{letter-spacing:var(--track-title)}
+h1,h2,h3{letter-spacing:var(--track-title);font-family:var(--font-display);font-weight:400;}
+h1 em,h2 em{font-style:normal}
 
 /* Focus: one visible gold ring everywhere. */
 button:focus-visible,
@@ -1324,9 +1325,11 @@ html[data-theme="dark"] .charter-dialog form button{color:#151008}
 
 /* Pixel journey rail (top of every task screen) */
 .v7-journey{
-  top:74px;
-  margin:0 0 6px;
-  padding:0;
+  position:static;
+  top:auto;
+  max-width:none;
+  margin:0;
+  padding:0 clamp(18px,4vw,56px);
   border:0;
   border-bottom:var(--hair);
   background:transparent;
