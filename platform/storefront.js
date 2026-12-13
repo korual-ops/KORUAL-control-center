@@ -450,6 +450,25 @@
     if (!root) return null;
 
     const status = document.getElementById('catalogStatus');
+    if (root.querySelectorAll && typeof window !== 'undefined') {
+      const renderCategory = () => {
+        const active = ['#business','#b2bTitle','#quoteTitle','#quoteForm'].includes(window.location.hash) ? 'business' : 'retail';
+        root.querySelectorAll('[data-audience]').forEach(node => node.hidden = node.dataset.audience !== active);
+        root.querySelectorAll('.audience a').forEach(link => {
+          if (link.hash === '#' + active) link.setAttribute('aria-current','page');
+          else link.removeAttribute('aria-current');
+        });
+      };
+      renderCategory();
+      window.addEventListener('hashchange', renderCategory);
+      root.querySelectorAll('.block > table').forEach(table => {
+        if (!table.tHead || !table.tBodies.length) return;
+        const label = () => Array.from(table.tBodies[0].rows).forEach(row =>
+          Array.from(row.cells).forEach((td,i) => td.dataset.label = table.tHead.rows[0].cells[i].textContent));
+        new MutationObserver(label).observe(table.tBodies[0], {childList:true});
+        label();
+      });
+    }
     const variantBody = document.getElementById('variantRows');
     const tierBody = document.getElementById('tierRows');
     const termsList = document.getElementById('b2bTerms');
@@ -621,7 +640,7 @@
         if (!rows.length) {
           const empty = document.createElement('tr');
           const emptyCell = cell('td', '판매 중인 구성이 없습니다.');
-          emptyCell.colSpan = 4;
+          emptyCell.colSpan = 6;
           empty.appendChild(emptyCell);
           variantBody.appendChild(empty);
         }
