@@ -117,6 +117,12 @@ textarea:focus-visible,
 
 /* 3. Neutralise the earlier decoration layers ------------------------------ */
 
+/* One radius scale for the whole product: 3px. Earlier layers used 17–30px
+   pills on cards, chips, boards and sheets; this keeps the architecture
+   square-cornered in one declaration. Rules below that need a flush edge
+   (0) or a slightly softer plate (4px) are declared after this one. */
+[class]{border-radius:var(--r)!important}
+
 /* The app frame is a sheet of paper, not a lit stage. */
 .app-frame{
   background:var(--bg);
@@ -598,8 +604,15 @@ html[data-theme="dark"] .success-priority.is-active{color:#151008}
   cursor:pointer;
   transition:background var(--dur) var(--ease);
 }
-.uxv3-moment:hover{background:var(--surface)}
+.uxv3-moment:before{display:none!important}
+.uxv3-moment:hover{background:var(--surface);transform:none!important;box-shadow:none!important;border-color:var(--line)}
+html[data-theme="dark"] .uxv3-moment{background:transparent}
+html[data-theme="dark"] .uxv3-moment:hover{background:var(--surface)}
 .uxv3-moment b{
+  display:block;
+  width:auto;height:auto;
+  border:0;border-radius:0;
+  background:none;
   font-family:var(--font-display);
   font-size:12px;font-weight:400;letter-spacing:.14em;color:var(--gold);
   margin-bottom:auto;
@@ -624,17 +637,23 @@ html[data-theme="dark"] .success-priority.is-active{color:#151008}
 }
 .new-category:hover{border-color:color-mix(in srgb,var(--gold) 60%,var(--line));transform:none;box-shadow:none}
 .new-category .service-scene{
-  background-blend-mode:multiply;
-  background-color:#0B0B0C;
-  filter:saturate(.55) contrast(1.02);
+  position:relative;
+  display:block;
+  width:100%;
+  height:190px;
+  margin:0;
+  overflow:hidden;
+  background-color:var(--ink-2);
+  background-blend-mode:normal;
+  filter:saturate(.8) contrast(1.02);
   transition:filter var(--dur) var(--ease);
 }
-.new-category:hover .service-scene{filter:saturate(.8) contrast(1.05)}
+.new-category:hover .service-scene{filter:saturate(.95) contrast(1.04)}
 .new-category .service-scene::after{
   content:"";
   position:absolute;
   inset:0;
-  background:linear-gradient(180deg,rgba(11,11,12,.15),rgba(11,11,12,.62));
+  background:linear-gradient(180deg,rgba(11,11,12,.06) 0%,rgba(11,11,12,.24) 58%,rgba(11,11,12,.52) 100%);
 }
 .new-category>span:not(.service-scene):not(.new-category-symbol){padding:0 22px}
 .new-category small{
@@ -1289,6 +1308,183 @@ html[data-theme="dark"] .tabbar{background:color-mix(in srgb,var(--bg) 97%,trans
   letter-spacing:.08em;
 }
 html[data-theme="dark"] .charter-dialog form button{color:#151008}
+
+/* 13.5 Detail components injected by ui-v3 … ui-v7 ------------------------- */
+
+/* Pixel journey rail (top of every task screen) */
+.v7-journey{
+  top:74px;
+  margin:0 0 6px;
+  padding:0;
+  border:0;
+  border-bottom:var(--hair);
+  background:transparent;
+  backdrop-filter:none;
+  -webkit-backdrop-filter:none;
+  box-shadow:none;
+}
+.v7-journey-track{gap:0}
+.v7-journey-step{
+  gap:10px;
+  padding:12px 16px 12px 0;
+  color:var(--muted2);
+  transition:color var(--dur) var(--ease);
+}
+.v7-journey-step b{
+  flex:0 0 auto;
+  width:auto;height:auto;
+  background:none;
+  color:var(--gold);
+  font-family:var(--font-display);
+  font-size:11px;
+  font-weight:400;
+  letter-spacing:.12em;
+}
+.v7-journey-step span{font-size:10px;font-weight:500;letter-spacing:.1em}
+.v7-journey-step.is-active{background:transparent;color:var(--text)}
+.v7-journey-step.is-active b{background:none;color:var(--accent)}
+.v7-journey-step.is-done{color:var(--muted)}
+.v7-journey-step.is-done b{background:none;color:var(--muted2)}
+
+/* Three-step strip inside task screens */
+.uxv3-journey{
+  gap:0;
+  margin:0 0 26px;
+  padding:0;
+  border:0;
+  border-top:var(--hair);
+  border-bottom:var(--hair);
+  background:transparent;
+}
+.uxv3-step{
+  gap:10px;
+  min-height:56px;
+  padding:12px 16px 12px 0;
+  color:var(--muted2);
+}
+.uxv3-step+.uxv3-step{padding-left:16px;border-left:var(--hair)}
+.uxv3-step i{
+  width:auto;height:auto;
+  background:none;
+  color:var(--gold);
+  font-family:var(--font-display);
+  font-size:11px;
+  font-weight:400;
+  letter-spacing:.12em;
+}
+.uxv3-step small{font-size:9px;letter-spacing:.14em;color:var(--muted2)}
+.uxv3-step strong{font-size:12px;font-weight:500;margin-top:4px}
+.uxv3-step.is-active{background:transparent;color:var(--text);box-shadow:none}
+.uxv3-step.is-active i{background:none;color:var(--accent)}
+.uxv3-step.is-done i{background:none;color:var(--muted2)}
+
+/* Quote cockpit strip */
+.uxv3-quote-cockpit{
+  padding:14px 16px;
+  margin-bottom:14px;
+  border:var(--hair);
+  background:var(--surface2);
+}
+.uxv3-quote-cockpit i{
+  width:28px;height:28px;
+  border:var(--hair-gold);
+  background:transparent;
+  color:var(--accent);
+  font-family:var(--font-display);
+  font-size:11px;
+  font-weight:400;
+}
+.uxv3-quote-cockpit small{font-size:9px;letter-spacing:.16em;color:var(--muted2)}
+.uxv3-quote-cockpit strong{font-size:12px;font-weight:500;margin-top:5px}
+.uxv3-quote-cockpit span{font-size:11px;color:var(--muted);line-height:1.6}
+
+/* Sticky filter strip keeps the page background behind it */
+.filter-strip{
+  background:color-mix(in srgb,var(--bg) 94%,transparent)!important;
+  padding:0;
+  border-radius:0!important;
+}
+
+/* Reason chips */
+.uxv3-reasons span{
+  min-height:26px;
+  padding:0 10px;
+  border:var(--hair);
+  background:transparent;
+  color:var(--muted);
+  font-size:10px;
+}
+.uxv3-reasons span.is-key{border-color:color-mix(in srgb,var(--gold) 50%,var(--line));background:transparent;color:var(--accent)}
+html[data-theme="dark"] .uxv3-reasons span.is-key{background:transparent;color:var(--accent)}
+
+/* Analysis card accent becomes a gold hairline */
+.screen[data-screen="match"] .composer{border-radius:var(--r-lg)}
+.screen[data-screen="match"] .analysis-card{border-left:2px solid var(--gold)}
+
+/* Quote condition line */
+.quote-condition{
+  padding:10px 12px;
+  background:var(--surface2);
+  color:var(--muted);
+  font-size:11px;
+}
+
+/* Market position / fairness panels (ui-v4, ui-v5) */
+.uxv4-market{padding:16px 18px;border:var(--hair);background:var(--surface2)}
+.uxv4-market-head small{color:var(--accent);font-size:10px;letter-spacing:.16em}
+.uxv4-market-head strong{font-size:13px;font-weight:500;margin-top:5px}
+.uxv4-market-labels,.uxv4-market-range{color:var(--muted2);font-size:11px}
+.uxv4-market-stats{gap:0;border-top:var(--hair);margin-top:12px;padding-top:12px}
+.uxv4-market-stats span{font-size:11px;color:var(--muted)}
+.uxv4-market-stats b{font-family:var(--font-display);font-weight:400;font-size:13px;color:var(--text)}
+.uxv4-compare-button{border:1px solid var(--line);background:transparent;color:var(--text);font-size:11px;font-weight:500;letter-spacing:.06em}
+.uxv4-compare-button:hover{background:transparent;border-color:var(--accent);color:var(--accent)}
+.uxv4-trust-lens,.uxv4-review-hero,.uxv4-selection-summary{background:var(--surface2);border:var(--hair)}
+.uxv5-score-grid,.uxv5-score-details{border:var(--hair);background:var(--surface2)}
+.uxv5-role-row span,.uxv5-role-row b{font-size:11px}
+.uxv5-role-row .pareto{background:transparent;border:var(--hair);color:var(--accent)}
+html[data-theme="dark"] .uxv5-role-row .pareto{background:transparent;color:var(--accent)}
+.uxv5-explain-note,.uxv5-research-note{color:var(--muted2);font-size:11px;line-height:1.7}
+
+/* Decision / approval / project boards (ui-v7) */
+.v7-decision-board,.v7-project-hub,.v7-approval-gate{
+  padding:18px 20px;
+  border:var(--hair);
+  background:var(--surface);
+  box-shadow:none;
+}
+.v7-decision-head small,.v7-project-hub-head small{color:var(--accent);font-size:10px;letter-spacing:.16em}
+.v7-decision-head strong{font-size:15px;font-weight:500;margin-top:6px;letter-spacing:-.01em}
+.v7-decision-head button{border:var(--hair);background:transparent;color:var(--muted);font-size:11px;font-weight:500}
+.v7-decision-stats{gap:0;margin-top:14px;border-top:var(--hair);border-left:var(--hair)}
+.v7-decision-stats span{padding:12px;border-radius:0;border:0;border-right:var(--hair);border-bottom:var(--hair);background:transparent}
+.v7-decision-stats small{color:var(--muted2);font-size:10px}
+.v7-decision-stats b{font-family:var(--font-display);font-size:15px;font-weight:400;margin-top:6px}
+.v7-decision-note{color:var(--muted2);font-size:11px;line-height:1.7}
+.v7-matrix{border-top:var(--hair)}
+.v7-matrix-head,.v7-matrix-row{font-size:11px}
+.v7-matrix-head{color:var(--muted2);letter-spacing:.08em}
+.v7-matrix-row{border-top:var(--hair-soft,1px solid var(--line-soft))}
+.v7-data-badge{border:var(--hair);background:transparent;color:var(--muted2);font-size:10px}
+.v7-approval-gate{border-left:2px solid var(--gold);background:var(--surface2)}
+.v7-approval-gate strong{font-size:12px;font-weight:500}
+.v7-approval-gate small{color:var(--muted);font-size:11px;line-height:1.65}
+.v7-project-hub-head strong{font-size:15px;font-weight:500}
+.v7-project-hub-head span{background:transparent;border:var(--hair);color:var(--muted2);font-size:10px}
+.v7-project-next{background:var(--surface2);border-radius:0}
+.v7-project-next button{background:var(--accent);color:var(--paper);font-size:11px;font-weight:500;letter-spacing:.06em}
+html[data-theme="dark"] .v7-project-next button{color:#151008}
+.v7-value-strip span{background:transparent;border:var(--hair)}
+
+/* Bundle plan / booking cards */
+.bundle-plan-card{padding:18px 20px;background:var(--surface)}
+.bundle-plan-head small{color:var(--accent);font-size:10px;letter-spacing:.16em}
+.bundle-plan-head strong{font-size:14px;font-weight:500;margin-top:5px}
+.bundle-flow-steps span{border:var(--hair);background:transparent;color:var(--muted);font-size:10px}
+.bundle-flow-steps span.is-active{border-color:var(--accent);color:var(--accent)}
+.bundle-plan-total{border-top:var(--hair)}
+.bundle-plan-total strong{font-family:var(--font-display);font-weight:400}
+.bundle-plan-note{color:var(--muted2);font-size:11px}
 
 /* 14. Responsive ----------------------------------------------------------- */
 
