@@ -13,7 +13,7 @@ const sheetsUrl = 'https://docs.google.com/spreadsheets/d/1-XYUbU6Os5q7P_9qFnTFm
 const links = { sheets: sheetsUrl, drive: 'https://drive.google.com/drive/u/1/home', github: 'https://github.com/korual-ops/KORUAL-control-center', vercel: 'https://vercel.com/korual-ops-projects/korual-control-center-1xoe', script: 'https://script.google.com/home' };
 const actions = [
   { id: 'syncProducts', title: '상품 동기화', description: '상품 마스터와 판매 상태를 갱신합니다.', cadence: '필요 시', icon: Boxes },
-  { id: 'syncOrders', title: '주문 동기화', description: '신규 주문과 결제 상태를 수집합니다.', cadence: '필요 시', icon: PackageCheck },
+  { id: 'syncOrders', title: '주문 대조', description: '최근 7일 카페24 주문번호와 원장을 비교합니다.', cadence: '필요 시', icon: PackageCheck },
   { id: 'syncShipping', title: '배송 점검', description: '송장과 배송 지연 주문을 확인합니다.', cadence: '필요 시', icon: Truck },
   { id: 'dailyReport', title: '일일 리포트', description: '운영 현황과 위험 알림을 집계합니다.', cadence: '매일', icon: FileChartColumn },
 ];
@@ -108,7 +108,22 @@ function App() {
   }, []);
   async function execute(action) {
     setRunning(action.id);
-    try { const result = await runKorualAction(action.id); setEvents((items) => [{ id: crypto.randomUUID(), title: action.title, ok: result.ok !== false, detail: '자동화가 정상 완료됐습니다.', at: new Date() }, ...items].slice(0, 8)); }
+    try {
+      const result = await runKorualAction(action.id);
+      let ok = result.ok !== false;
+      let detail = ok ? '자동화가 정상 완료됐습니다.' : '실행 실패';
+      if (action.id === 'syncOrders') {
+        const report = result.data || result;
+        if (!ok || report.mode !== 'compare_only' || !Number.isInteger(report.missingOrders)) {
+          throw new Error('대조 결과 없음 · 카페24 인증과 Apps Script 배포 상태를 확인하세요.');
+        }
+        ok = report.missingOrders === 0 && report.repeatedRemoteIds === 0;
+        detail = '카페24 ' + report.remoteOrders + '건 · 일치 ' + report.matchedOrders +
+          '건 · 누락 후보 ' + report.missingOrders + '건 · 중복 조회 ' + report.repeatedRemoteIds +
+          '건 · 자동 입력 없음';
+      }
+      setEvents((items) => [{ id: crypto.randomUUID(), title: action.title, ok, detail, at: new Date() }, ...items].slice(0, 8));
+    }
     catch (error) { setEvents((items) => [{ id: crypto.randomUUID(), title: action.title, ok: false, detail: error.message, at: new Date() }, ...items].slice(0, 8)); }
     finally { setRunning(null); refreshHealth(); }
   }
