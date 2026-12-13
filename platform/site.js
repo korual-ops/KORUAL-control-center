@@ -5,7 +5,7 @@
   const uiText=(key,fallback)=>window.KORUAL_I18N?.translate?.(key)||fallback;
   const STATE_KEY='korual-mobile-state-v3';
   const SESSION_KEY='korual-session-v1';
-  const API_URL='https://dtmmjkikyfgkeimhevso.supabase.co/functions/v1/korual-public-api';
+  const API_URL='/api/quote';
 
   const screens=$$('.screen[data-screen]');
   const tabs=$$('.tab[data-tab]');
