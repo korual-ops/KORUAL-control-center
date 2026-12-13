@@ -27,7 +27,12 @@ const files = [
   'ui-v6.css',
   'ui-v7.css',
   'success-layer.css',
+  // Premium brand layer (2026-12-13): loaded last, owns the palette and rhythm.
+  'premium.css',
   'site.js',
+  // One definition of domains, categories and services; read by site.js,
+  // ui-v3.js and success-layer.js.
+  'categories.js',
   'service-discovery.js',
   'privacy.js',
   'i18n.js',
@@ -54,9 +59,20 @@ for (const file of files) {
   await copyFile(new URL(file, base), new URL(file, dist));
 }
 
+// Product photography used by the home plate and the product page.
+const assets = [
+  'assets/product-13-bath-towel.jpg',
+  'assets/fonts/nanum-myeongjo-regular.woff2',
+  'assets/fonts/nanum-myeongjo-bold.woff2',
+];
+await mkdir(new URL('./dist/assets/fonts/', base), { recursive: true });
+for (const file of assets) {
+  await copyFile(new URL(file, base), new URL(file, dist));
+}
+
 // The quote source/fee/expiry engine is shared with the Node tests and the edge
 // function; the browser gets a generated classic script (see shared/quote-trust.mjs).
 const trust = await readFile(new URL('../shared/quote-trust.mjs', import.meta.url), 'utf8');
 await writeFile(new URL('./dist/quote-trust.js', base), toBrowserModule(trust));
 
-console.log(`KORUAL production build complete: ${files.length} assets + quote-trust.js`); // success-flow-2026-10-02
+console.log(`KORUAL production build complete: ${files.length} assets + quote-trust.js + ${assets.length} images`); // success-flow-2026-10-02

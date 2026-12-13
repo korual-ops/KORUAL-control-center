@@ -1,0 +1,36 @@
+KORUAL Serif — display face for headings and numerals
+=====================================================
+
+Family:  Nanum Myeongjo (나눔명조)
+Files:   nanum-myeongjo-regular.woff2
+         nanum-myeongjo-bold.woff2
+Upstream: https://fonts.google.com/specimen/Nanum+Myeongjo
+Copyright: Copyright (c) 2010, NAVER Corporation (https://www.navercorp.com)
+License: Open Font License, version 1.1 (OFL-1.1)
+         https://openfontlicense.org/open-font-license-official-text/
+
+The shipped files are WOFF2 subsets of the upstream TTF, cut to the characters
+the KORUAL platform writes (Korean syllables, Latin, digits and the punctuation
+the interface uses). Subsetting is a permitted modification under OFL-1.1 §1;
+the fonts keep their original name and remain under OFL-1.1. The files are
+served from this repository, not from a third-party font CDN, so the page makes
+no external font request.
+
+To regenerate after copy changes (Python with fonttools + brotli):
+
+    python3 - <<'PY'
+    from fontTools.subset import Subsetter, Options
+    from fontTools.ttLib import TTFont
+    import glob
+    chars = set()
+    for f in glob.glob('platform/*.html') + glob.glob('platform/*.js') + glob.glob('platform/*.css'):
+        chars |= set(open(f, encoding='utf-8').read())
+    extra = '·…–—‘’“”「」『』〈〉《》【】〔〕・~₩%&@#()[]{}<>/\\|+-*=:;,.\'"!?'
+    text = ''.join(sorted(chars | set(extra)))
+    for src, dst in [('NanumMyeongjo-Regular.ttf', 'platform/assets/fonts/nanum-myeongjo-regular.woff2'),
+                     ('NanumMyeongjo-Bold.ttf', 'platform/assets/fonts/nanum-myeongjo-bold.woff2')]:
+        font = TTFont(src)
+        opts = Options(); opts.layout_features = ['*']; opts.notdef_outline = True
+        sub = Subsetter(options=opts); sub.populate(text=text); sub.subset(font)
+        font.flavor = 'woff2'; font.save(dst)
+    PY
