@@ -40,3 +40,45 @@ test('missing credentials',()=>assert.throws(()=>run([],[],''),/not_configured/)
 for(const status of [401,429,500]) test('HTTP '+status,()=>assert.throws(()=>run([],[],'test',status),new RegExp('http_'+status)));
 test('invalid response',()=>assert.throws(()=>run([]),/invalid_response/));
 test('invalid ID',()=>assert.throws(()=>run([[{}]]),/invalid_order_id/));
+
+function fixture(enabled='false') {
+  const sheetRows=[['주문ID','주문일','채널','SKU','상품명','수량','결제금액','배송상태','송장번호','고객연락처','메모','삭제여부','수정일','수정자']];
+  const sheet={getLastColumn:()=>14,getLastRow:()=>sheetRows.length,
+    getRange:(r,c,h,w)=>({
+      getDisplayValues:()=>sheetRows.slice(r-1,r-1+h).map(line=>line.slice(c-1,c-1+w)),
+      setValues:lines=>{assert.equal(r,sheetRows.length+1);sheetRows.push(...lines);}
+    })};
+  const props={CAFE24_SINGLE_VARIANT:'P000000N000A',CAFE24_IMPORT_ENABLED:enabled,CAFE24_ACCESS_TOKEN:'mock',KORUAL_SPREADSHEET_ID:'test'};
+  const order={order_id:'20261213-001',order_date:'2026-12-13T09:00:00+09:00',paid:'T',canceled:'F',currency:'KRW',
+    items:[{product_no:13,quantity:1,variant_code:props.CAFE24_SINGLE_VARIANT,order_status:'N20'}],
+    actual_order_amount:{order_price_amount:'42000.00',shipping_fee:'2500.00'},payment_amount:'44500.00'};
+  const orders=[order];
+  const context={PropertiesService:{getScriptProperties:()=>({getProperty:key=>props[key]})},
+    SpreadsheetApp:{openById:()=>({getSheetByName:()=>sheet}),flush(){}},
+    LockService:{getScriptLock:()=>({tryLock:()=>true,releaseLock(){}})},
+    Utilities:{formatDate:d=>d.toISOString().slice(0,10)},
+    UrlFetchApp:{fetch:()=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify({orders})})}};
+  const execute=(write=true)=>runInNewContext(code+'\nprocessCafe24Orders_('+write+')',{...context});
+  return {execute,sheetRows,order,orders};
+}
+test('preview cannot write and import needs opt-in',()=>{
+  const f=fixture();assert.equal(f.execute(false).eligible,1);
+  assert.throws(()=>f.execute(),/write_disabled/);assert.equal(f.sheetRows.length,1);
+});
+test('one payment once, shipping separate, no resurrection after deletion',()=>{
+  const f=fixture('true');assert.equal(f.execute().imported,1);
+  assert.equal(f.sheetRows[1][6],42000);assert.equal(f.execute().imported,0);
+  f.sheetRows[1][11]='Y';assert.equal(f.execute().imported,0);
+});
+test('exclude ambiguous, cancelled, unpaid or discounted orders',()=>{
+  for(const change of [{paid:'F'},{canceled:'T'},{items:[]},{payment_amount:41500},{currency:'USD'}]){
+    const f=fixture('true');Object.assign(f.order,change);assert.equal(f.execute().excluded,1);
+  }
+});
+test('unstable duplicate source blocks entire batch',()=>{
+  const f=fixture('true');f.orders.push(f.order);
+  assert.throws(()=>f.execute(),/unstable_pages/);assert.equal(f.sheetRows.length,1);
+});
+test('schema drift blocks import',()=>{
+  const f=fixture('true');f.sheetRows[0][6]='총액';assert.throws(()=>f.execute(),/schema_mismatch/);
+});
