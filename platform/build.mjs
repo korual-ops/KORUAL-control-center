@@ -60,8 +60,12 @@ for (const file of files) {
 }
 
 // Product photography used by the home plate and the product page.
-const assets = ['assets/product-13-bath-towel.jpg'];
-await mkdir(new URL('./dist/assets/', base), { recursive: true });
+const assets = [
+  'assets/product-13-bath-towel.jpg',
+  'assets/fonts/nanum-myeongjo-regular.woff2',
+  'assets/fonts/nanum-myeongjo-bold.woff2',
+];
+await mkdir(new URL('./dist/assets/fonts/', base), { recursive: true });
 for (const file of assets) {
   await copyFile(new URL(file, base), new URL(file, dist));
 }

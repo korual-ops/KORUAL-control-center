@@ -12,6 +12,23 @@
    hover, active). Text that must be read sits on ink or on paper.
    ========================================================================== */
 
+/* 1. Brand type ------------------------------------------------------------ */
+
+@font-face{
+  font-family:"KORUAL Serif";
+  src:url("/assets/fonts/nanum-myeongjo-regular.woff2") format("woff2");
+  font-weight:400;
+  font-style:normal;
+  font-display:swap;
+}
+@font-face{
+  font-family:"KORUAL Serif";
+  src:url("/assets/fonts/nanum-myeongjo-bold.woff2") format("woff2");
+  font-weight:700;
+  font-style:normal;
+  font-display:swap;
+}
+
 /* 1. Tokens ---------------------------------------------------------------- */
 
 :root{
@@ -43,7 +60,11 @@
 
   /* type */
   --font-body:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Pretendard","Malgun Gothic","Noto Sans KR","Segoe UI",sans-serif;
-  --font-display:"Didot","Bodoni MT","Playfair Display",Georgia,"Nanum Myeongjo","AppleMyungjo","Batang",serif;
+  /* Self-hosted display serif (Nanum Myeongjo, OFL): the Korean 골드 헤드라인
+     must render the same on every device, not only where Batang or AppleMyungjo
+     happens to exist. Subset to the characters the platform writes; see
+     assets/fonts/NOTICE.txt. */
+  --font-display:"KORUAL Serif","Nanum Myeongjo","AppleMyungjo","Batang",Georgia,"Times New Roman",serif;
   --track-label:.14em;
   --track-title:-.02em;
 
@@ -290,8 +311,8 @@ html[data-theme="dark"] .korual-desktop-nav{background:transparent}
   border-bottom:var(--hair);
   overflow:hidden;
   background:
-    linear-gradient(180deg,rgba(11,11,12,.86) 0%,rgba(11,11,12,.76) 42%,rgba(11,11,12,.92) 100%),
-    radial-gradient(120% 90% at 88% 8%,rgba(200,169,106,.16),transparent 52%),
+    linear-gradient(180deg,rgba(11,11,12,.52) 0%,rgba(11,11,12,.30) 44%,rgba(11,11,12,.68) 100%),
+    radial-gradient(120% 90% at 88% 8%,rgba(200,169,106,.14),transparent 52%),
     url('/seoul-night.webp') center 56%/cover no-repeat,
     var(--ink);
   color:var(--paper);
@@ -301,7 +322,8 @@ html[data-theme="dark"] .korual-desktop-nav{background:transparent}
   position:absolute;
   inset:0;
   z-index:0;
-  background:linear-gradient(90deg,rgba(11,11,12,.92) 0%,rgba(11,11,12,.62) 52%,rgba(11,11,12,.3) 100%);
+  /* Text contrast lives in this left-to-right scrim, not in a flat dark wash. */
+  background:linear-gradient(96deg,rgba(11,11,12,.93) 0%,rgba(11,11,12,.78) 32%,rgba(11,11,12,.34) 58%,rgba(11,11,12,.02) 86%);
   pointer-events:none;
   display:block;
 }

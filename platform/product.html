@@ -7,10 +7,21 @@
   <meta name="description" content="KORUAL BATH TOWEL — 코마 40수 180g 백색 호텔 타월. 구성별 가격과 호텔·숙소 B2B 단가표, 견적 요청." />
   <meta name="robots" content="index,follow" />
   <title>KORUAL BATH TOWEL — 코루알 호텔 타월</title>
+  <link rel="preload" href="/assets/fonts/nanum-myeongjo-regular.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <style>
     /* KORUAL product 13 — same black-marble, champagne-gold system as the
        platform, kept inline because this page ships on its own. */
+    @font-face {
+      font-family: "KORUAL Serif";
+      src: url("/assets/fonts/nanum-myeongjo-regular.woff2") format("woff2");
+      font-weight: 400; font-style: normal; font-display: swap;
+    }
+    @font-face {
+      font-family: "KORUAL Serif";
+      src: url("/assets/fonts/nanum-myeongjo-bold.woff2") format("woff2");
+      font-weight: 700; font-style: normal; font-display: swap;
+    }
     :root {
       --ink: #0B0B0C;
       --ink-soft: #141416;
@@ -21,7 +32,7 @@
       --paper: #F5F1E8;
       --muted: #A8A29A;
       --muted-2: #857F76;
-      --serif: "Didot", "Bodoni MT", "Playfair Display", Georgia, "Nanum Myeongjo", "AppleMyungjo", serif;
+      --serif: "KORUAL Serif", "Nanum Myeongjo", "AppleMyungjo", "Batang", Georgia, "Times New Roman", serif;
       --sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
       --r: 3px;
     }
