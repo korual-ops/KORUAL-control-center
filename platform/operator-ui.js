@@ -480,7 +480,7 @@
     const saleKeyLine = document.getElementById('saleKeyLine');
     const saleGate = document.getElementById('saleGate');
 
-    let csrf = '';
+    let csrf = String(document.cookie || '').split(';').map(s=>s.trim()).find(s=>s.startsWith('__Host-korual_csrf=') || s.startsWith('korual_csrf_dev='))?.split('=')[1] || '';
     let catalogPayload = null;
     let ordersPayload = null;
     let capabilities = null;
@@ -511,7 +511,7 @@
             replay: response.headers && response.headers.get ? response.headers.get('idempotency-control') === 'replay' : false
           };
         });
-      });
+      }).catch(function () { return {status: 0, body: null}; });
     }
 
     function setStatus(node, state, message) {
@@ -532,10 +532,96 @@
       body.innerHTML = '';
       rows.forEach(function (row) {
         const line = document.createElement('tr');
-        columns.forEach(function (column) { line.appendChild(cell('td', row[column])); });
+        columns.forEach(function (column, index) {
+          const td = cell('td', row[column]);
+          const table = body.closest && body.closest('table');
+          if (table) td.setAttribute('data-label', table.tHead.rows[0].cells[index].textContent);
+          line.appendChild(td);
+        });
         body.appendChild(line);
       });
     }
+
+    const byId = id => document.getElementById(id);
+    const search = byId('findOrder'), filter = byId('filterOrder'), compare = byId('compareOrders');
+    const categories = { orders: ['audit','orders','sale'], quotes: ['quotes'], catalog: ['catalog'] };
+    function selectCategory() {
+      if (!byId('mainNav')) return;
+      const hash = window.location.hash.slice(1);
+      const group = Object.keys(categories).find(key=>categories[key].includes(hash)) || 'orders';
+      const active = categories[group].includes(hash) ? hash : 'audit';
+      Object.values(categories).flat().forEach(id=>byId(id).hidden = id !== active);
+      byId('subNav').hidden = group !== 'orders';
+      document.querySelectorAll('#consolePanel nav a').forEach(link=>{
+        const selected = link.dataset.group ? link.dataset.group === group : link.hash === '#' + active;
+        if (selected) link.setAttribute('aria-current','page');
+        else link.removeAttribute('aria-current');
+      });
+    }
+    if (byId('mainNav')) {
+      selectCategory();
+      window.addEventListener('hashchange', () => {
+        selectCategory();
+        window.scrollTo(0,0);
+      });
+    }
+    function filterRows(reset) {
+      if (!filter || !search) return;
+      const rows = orderRows(ordersPayload);
+      if (reset) {
+        const chosen = filter.value;
+        filter.replaceChildren(new Option('모든 상태',''));
+        const states = new Set(rows.map(row => row.state));
+        states.forEach(state => filter.add(new Option(state,state)));
+        if (states.has(chosen)) filter.value = chosen;
+      }
+      const term = search.value.trim().toLowerCase();
+      const visible = rows.filter(row => (!filter.value || filter.value === row.state) &&
+        [row.orderId,row.channel,row.sku].some(value => String(value).toLowerCase().includes(term)));
+      fillTable(orderBody, visible, ['orderId','orderedAt','channel','sku','quantity','amountText','state','tracking','contact']);
+      byId('resultCount').textContent = !ordersPayload ? '목록 미확인' : !rows.length ? '원장에 등록된 주문이 없습니다.' :
+        !visible.length ? '조건에 맞는 주문이 없습니다.' : visible.length + ' / ' + rows.length + '건';
+    }
+    if (search) search.addEventListener('input', () => filterRows(false));
+    if (filter) filter.addEventListener('change', () => filterRows(false));
+    if (compare) compare.addEventListener('click', async () => {
+      const note = byId('auditNote');
+      compare.disabled = true;
+      compare.textContent = '대조 중…';
+      note.dataset.level = '';
+      note.textContent = '카페24와 운영 원장을 확인하고 있습니다.';
+      ['remote','matched','missing','rate'].forEach(id => byId(id).textContent = '—');
+      byId('matchRing').style.setProperty('--arc','0%');
+      try {
+        const result = await request(API_BASE + '/automation/syncOrders', {method:'POST',csrf:true,body:{payload:{}}});
+        const r = result.body;
+        if (result.status !== 200 || !r || !r.ok || r.mode !== 'compare_only' ||
+            ![r.remoteOrders,r.matchedOrders,r.missingOrders,r.repeatedRemoteIds].every(n=>Number.isSafeInteger(n)&&n>=0) ||
+            r.matchedOrders + r.missingOrders !== r.remoteOrders) {
+          if (result.status === 401 || result.status === 403) throw new Error('session');
+          throw new Error('invalid');
+        }
+        byId('remote').textContent = r.remoteOrders;
+        byId('matched').textContent = r.matchedOrders;
+        byId('missing').textContent = r.missingOrders;
+        const pct = r.remoteOrders ? Math.floor(100*r.matchedOrders/r.remoteOrders)+'%' : '—';
+        byId('rate').textContent = pct;
+        if (r.remoteOrders) byId('matchRing').style.setProperty('--arc',pct);
+        note.dataset.level = r.missingOrders || r.repeatedRemoteIds ? 'warn' : '';
+        note.textContent = (r.start && r.end ? r.start + ' ~ ' + r.end + ' · ' : '') +
+          (r.repeatedRemoteIds ? '중복 조회가 있습니다. 다시 대조하세요.' :
+           r.missingOrders ? '누락 후보의 결제·취소 여부를 카페24에서 확인하세요.' :
+           r.remoteOrders ? '모든 주문번호가 원장과 일치합니다.' : '해당 기간 카페24 주문이 없습니다.') +
+           ' 원장 변경 없음';
+      } catch (error) {
+        note.dataset.level = 'error';
+        note.textContent = error.message === 'session' ? '로그인 상태와 주문 대조 권한을 확인하세요.' :
+          '대조할 수 없습니다. 연결 상태와 카페24 인증 설정을 확인하고 다시 시도하세요.';
+      } finally {
+        compare.disabled = false;
+        compare.textContent = '다시 대조하기';
+      }
+    });
 
     function signedIn(user) {
       if (loginPanel) loginPanel.hidden = true;
@@ -716,16 +802,16 @@
       });
 
       const orderPromise = request(ENDPOINTS.orders).then(function (result) {
-        if (result.status !== 200 || !result.body) {
+        if (result.status !== 200 || !result.body || result.body.ok !== true || !Array.isArray(result.body.records)) {
           setStatus(orderStatus, 'error', errorText(result.status, result.body));
-          fillTable(orderBody, [], []);
+          ordersPayload = null; filterRows(true); renderInventory();
           return;
         }
         const rows = orderRows(result.body);
         setStatus(orderStatus, 'ready', '최근 ' + rows.length + '건 · 출고 전/배송중 ' + summary(null, null, result.body).inTransit + '건');
-        fillTable(orderBody, rows, ['orderId', 'orderedAt', 'channel', 'sku', 'quantity', 'amountText', 'state', 'tracking', 'contact']);
         results.orders = result.body;
         ordersPayload = result.body;
+        filterRows(true);
         renderInventory();
         refreshSummary();
       });
@@ -733,7 +819,7 @@
       function refreshSummary() {
         if (!summaryLine) return;
         const totals = summary(results.catalog, results.quotes, results.orders);
-        summaryLine.textContent = '구성 ' + totals.variants + '개(준비 중 ' + totals.notOnSale + ' · 차단 플래그 ' + totals.blockingFlags + ') · 열린 견적 ' + totals.openQuotes + '건 · 출고 전/배송중 ' + totals.inTransit + '건';
+        summaryLine.textContent = '상품 구성 ' + (results.catalog ? totals.variants + '개' : '미확인') + '　·　열린 견적 ' + (results.quotes ? totals.openQuotes + '건' : '미확인') + '　·　출고 준비 및 배송 중 ' + (results.orders ? totals.inTransit + '건' : '미확인');
       }
 
       return Promise.all([catalogPromise, quotePromise, orderPromise]);
