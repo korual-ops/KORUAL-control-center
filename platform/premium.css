@@ -1783,3 +1783,54 @@ html[data-theme="dark"] .booking-confirmation-notice[data-state="declined"]{back
 @media(max-width:899px){
   body nav.tabbar{bottom:0!important;background:var(--bg)!important}
 }
+
+/* Browse by field, goal or bookmark */
+.screen[data-screen="services"] .browse-modes{
+ display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-bottom:1px solid var(--line);margin-top:12px
+}
+.browse-modes button{
+ min-height:46px;color:var(--muted);border:0;background:none;font:inherit;font-size:14px;cursor:pointer;
+ padding:7px 2px;position:relative;overflow-wrap:anywhere
+}
+.browse-modes button[aria-pressed=true]{font-weight:700;color:var(--accent)}
+.browse-modes button[aria-pressed=true]::after{
+ content:"";position:absolute;inset:auto 0 -1px;border-bottom:3px solid var(--accent)
+}
+#goalChoices:not([hidden]){display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;flex:1 1 100%}
+#goalChoices button{
+ display:flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;min-height:54px;
+ padding:8px 14px;font-size:14px;letter-spacing:0;border-radius:9px;background:var(--surface);overflow-wrap:anywhere
+}
+#goalChoices button::after{content:attr(data-count);font:500 13px/1.4 Georgia,serif}
+#goalChoices button[aria-pressed=true]{background:#292821;color:#ffedcc;border-color:#b79455}
+#goalChoices button[aria-pressed=true]::after{color:#e7c187}
+#serviceResults .directory-card{position:relative;min-width:0}
+#serviceResults .directory-card .service-row{
+ width:100%;height:100%;padding-right:62px;grid-template-columns:46px minmax(0,1fr) auto!important
+}
+#serviceResults .directory-card .directory-save{
+ cursor:pointer;display:grid;place-items:center;position:absolute;right:9px;top:50%;transform:translateY(-50%);
+ width:44px;height:44px;min-width:0;border:0;border-radius:50%;background:transparent;
+ color:var(--muted);fill:none;padding:0;z-index:1
+}
+#serviceResults .directory-save:hover{background:color-mix(in srgb,var(--accent) 10%,transparent)}
+#serviceResults .directory-save[aria-pressed=true]{fill:var(--accent);color:var(--accent)}
+#serviceResults .directory-card .service-row:not([data-unavailable]) b{font-size:16px}
+#serviceResults .directory-card .service-row[data-unavailable] b{font-size:11px;line-height:1.35}
+#savedNotice{font-size:13px;color:var(--muted)}
+.screen[data-screen="services"] .service-facets[hidden],#serviceResults .directory-card[hidden]{display:none!important}
+@media(max-width:790px){
+ #goalChoices:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+ #goalChoices button{min-height:44px;font-size:13px;padding:7px 12px}
+ #serviceResults .directory-card .service-row{grid-template-columns:40px minmax(0,1fr) auto!important;gap:10px;padding-right:51px}
+ #serviceResults .directory-card .directory-save{right:4px}
+ .screen[data-screen="services"] .browse-modes{margin-top:4px}
+ .screen[data-screen="services"] .service-category-controls{margin-top:10px}
+ #serviceResults .directory-card .service-row[data-unavailable] b{max-width:64px}
+}
+@media(max-width:370px){
+ #serviceResults .directory-card .service-row{gap:7px;grid-template-columns:32px minmax(0,1fr) auto!important;padding-left:10px}
+ #serviceResults .directory-card .service-icon{width:32px;height:35px}
+ #serviceResults .directory-card .service-row strong{font-size:15px}
+ .browse-modes button{font-size:13px}
+}

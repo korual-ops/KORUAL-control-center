@@ -29,3 +29,29 @@ test('every service and home shortcut has a corresponding filter',async()=>{
   for(const [,id] of html.matchAll(/data-open-category="([^"]+)"/g))assert.ok(ids.includes(id));
   assert.ok(rows.filter(id=>id==='shop').length>=2);
 });
+
+test('directory goals have valid unique services, with booking availability first',async()=>{
+  const {goals,order,goalKeys}=ctx.KorualDiscovery;
+  const html=await read('index.html');
+  const ids=[...html.matchAll(/data-entry="([^"]+)"/g)].map(m=>m[1]);
+  assert.equal(ids.length,15);
+  assert.equal(new Set(ids).size,ids.length);
+  for(const group of Object.values(goals)){
+    assert.equal(new Set(group).size,group.length);
+    assert.ok(group.every(id=>ids.includes(id)));
+  }
+  assert.equal(goalKeys('constructor').length,0);
+  const list=[{id:'repair',pending:true},{id:'clean',pending:false},{id:'supply',pending:false}];
+  assert.equal(order(list,'hosting','ko',false).map(x=>x.id).join(','),'supply,clean,repair');
+  assert.equal(list[0].id,'repair');
+});
+test('goal searches tolerate spacing, preserve narrower product queries and support translated labels',()=>{
+  const {intent}=ctx.KorualDiscovery;
+  assert.equal(intent('숙소운영'),'hosting');
+  assert.equal(intent('  이사 준비 '),'moveIn');
+  assert.equal(intent('이사·입주'),'moveIn');
+  assert.equal(intent('Plan a TRIP'),'holiday');
+  assert.equal(intent('旅行準備',{holiday:'旅行準備'}),'holiday');
+  assert.equal(intent('호텔 수건'),'');
+  assert.equal(intent(''),'');
+});

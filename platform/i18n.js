@@ -107,6 +107,18 @@
   Object.assign(UI_COPY,{"businessCard": ["비즈니스 서비스", "Business services", "ビジネスサービス", "商务服务", "Dịch vụ doanh nghiệp"], "businessCardDesc": ["커머스 운영 · AI 조건 분석", "Commerce operations · AI request analysis", "コマース運営・AI条件分析", "电商运营 · AI需求分析", "Vận hành thương mại · phân tích yêu cầu AI"]});
   Object.assign(UI_COPY,{"acCategory": ["에어컨 청소", "AC cleaning", "エアコン清掃", "空调清洁", "Vệ sinh điều hòa"], "acDesc": ["벽걸이 · 스탠드 · 시스템 에어컨", "Wall-mounted · floor-standing · system AC", "壁掛け・床置き・業務用", "壁挂 · 立式 · 中央空调", "Treo tường · tủ đứng · hệ thống"], "repairCategory": ["집수리", "Home repairs", "住まいの修理", "家居维修", "Sửa chữa nhà"], "repairDesc": ["수리 범위 · 현장 조건 확인", "Check repair scope and site conditions", "修理範囲・現場条件の確認", "确认维修范围和现场条件", "Xác nhận phạm vi và hiện trạng"], "hotelCategory": ["숙소 예약", "Accommodation", "宿泊予約", "住宿预订", "Đặt chỗ lưu trú"], "hotelDesc": ["호텔 · 리조트 · 예약 준비 중", "Hotels · resorts · coming soon", "ホテル・リゾート・準備中", "酒店 · 度假村 · 即将开放", "Khách sạn · khu nghỉ dưỡng · sắp ra mắt"], "airportCategory": ["공항 이동", "Airport transfer", "空港送迎", "机场接送", "Đưa đón sân bay"], "airportDesc": ["출발 공항 · 인원 · 예약 준비 중", "Airport · passengers · coming soon", "空港・人数・準備中", "机场 · 人数 · 即将开放", "Sân bay · số khách · sắp ra mắt"], "preparing": ["서비스 준비 중", "Service coming soon", "サービス準備中", "服务即将开放", "Dịch vụ sắp ra mắt"], "preparingNotice": ["현재 제휴 업체 예약·결제·문의 접수는 제공하지 않습니다. 개인정보를 입력하지 마세요.", "Partner booking, payment and inquiry submission are currently unavailable. Do not enter personal information.", "現在、提携業者の予約・決済・問い合わせ受付はありません。個人情報を入力しないでください。", "目前不提供合作方预订、付款或咨询提交，请勿输入个人信息。", "Hiện chưa hỗ trợ đặt, thanh toán hoặc gửi yêu cầu đến đối tác. Không nhập thông tin cá nhân."]});
   Object.assign(UI_COPY,{
+    browseFields:['분야별','Categories','分野別','按类别','Danh mục'],
+    browseGoals:['목적별','By goal','目的別','按目的','Mục đích'],
+    browseSaved:['저장함','Saved','保存済み','已收藏','Đã lưu'],
+    moveIn:['이사·입주','Move in','引越し・入居','搬家入住','Chuyển nhà'],
+    holiday:['여행 준비','Plan a trip','旅行準備','出行准备','Du lịch'],
+    hosting:['숙소 운영','Run a stay','宿泊施設運営','住宿经营','Kinh doanh lưu trú'],
+    gifts:['선물·답례','Gifts','ギフト','礼赠','Quà tặng'],
+    pinService:['저장','Save','保存','收藏','Lưu'],
+    unpinService:['저장 해제','Remove','保存解除','取消收藏','Bỏ lưu'],
+    browseEmpty:['카드의 책갈피를 누르면 이 기기에 저장됩니다.','Use a bookmark to save a service on this device.','ブックマークでこの端末に保存できます。','点击书签可在本机收藏。','Nhấn dấu trang để lưu trên thiết bị này.'],
+    browseBack:['전체 둘러보기','Browse all','一覧へ','浏览全部','Xem tất cả'],
+    memoryOnly:['이 창에서만 저장됩니다.','Saved for this page only.','このページのみ保存されます。','仅在本页保留。','Chỉ lưu trong trang này.'],
     directorySearch:['타월, 이사, 항공권','Towels, moving, flights','タオル、引越し、航空券','毛巾、搬家、机票','Khăn, chuyển nhà, vé máy bay'],
     directoryOther:['전체에서 {n}개 보기','Show all {n} results','すべての結果を表示（{n}件）','查看全部 {n} 项','Xem tất cả {n} kết quả'],
     directoryShow:['준비 중인 항목 보기','Show upcoming services','準備中も表示','显示筹备中的服务','Hiển thị dịch vụ sắp ra mắt'],
