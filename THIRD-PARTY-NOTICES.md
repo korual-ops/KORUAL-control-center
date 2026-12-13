@@ -31,7 +31,7 @@ MIT는 저작권 고지와 허가 문구를 배포물에 포함할 것을 요구
 
 | 파일 | 쓰임 | 크기 | 출처·라이선스 |
 | --- | --- | --- | --- |
-| `platform/seoul-night.webp` | 히어로 배경 | 82KB | **확인 필요** (메타데이터·커밋 이력에 출처 없음) |
+| `platform/seoul-night.webp` | 히어로 배경 | 105KB | **자체 생성(AI) — 2026-12-13 교체.** 프롬프트 기록: `documents/korual-ip-2026-12-13/` |
 | `platform/service-scenes.png` | 서비스 장면 | 2.5MB | **확인 필요** |
 | `platform/category-life-v2.webp` | 카테고리 카드 | 210KB | **확인 필요** |
 | `platform/category-travel-v2.webp` | 카테고리 카드 | — | **확인 필요** |
