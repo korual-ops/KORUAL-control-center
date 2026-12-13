@@ -610,7 +610,7 @@ html[data-theme="dark"] .success-priority.is-active{color:#151008}
 .success-proof{padding:16px 16px 16px 0;border-radius:0;background:transparent}
 .success-proof+.success-proof{padding-left:16px;border-left:var(--hair)}
 .success-proof span{
-  color:var(--gold);
+  color:var(--accent);
   font-family:var(--font-display);
   font-size:12px;
   font-weight:400;
@@ -662,7 +662,7 @@ html[data-theme="dark"] .uxv3-moment:hover{background:var(--surface)}
   border:0;border-radius:0;
   background:none;
   font-family:var(--font-display);
-  font-size:12px;font-weight:400;letter-spacing:.14em;color:var(--gold);
+  font-size:12px;font-weight:400;letter-spacing:.14em;color:var(--accent);
   margin-bottom:auto;
 }
 .uxv3-moment small{color:var(--muted2);font-size:10px;letter-spacing:.16em;margin-top:26px}
@@ -1390,7 +1390,7 @@ html[data-theme="dark"] .charter-dialog form button{color:#151008}
   flex:0 0 auto;
   width:auto;height:auto;
   background:none;
-  color:var(--gold);
+  color:var(--accent);
   font-family:var(--font-display);
   font-size:11px;
   font-weight:400;
@@ -1422,7 +1422,7 @@ html[data-theme="dark"] .charter-dialog form button{color:#151008}
 .uxv3-step i{
   width:auto;height:auto;
   background:none;
-  color:var(--gold);
+  color:var(--accent);
   font-family:var(--font-display);
   font-size:11px;
   font-weight:400;
