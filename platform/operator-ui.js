@@ -32,6 +32,14 @@
     sales: API_BASE + '/orders'
   });
 
+  function sheetInteger(value) {
+    if (typeof value !== 'number' && typeof value !== 'string') return null;
+    const raw = String(value).trim();
+    if (!/^(?:\d+|\d{1,3}(?:,\d{3})+)$/.test(raw)) return null;
+    const n = Number(raw.replace(/,/g,''));
+    return Number.isSafeInteger(n) ? n : null;
+  }
+
   function money(value) {
     if (typeof value !== 'number' || !Number.isSafeInteger(value)) return '확인 중';
     return value.toLocaleString('ko-KR') + '원';
@@ -114,7 +122,7 @@
         sku: text(record['SKU']),
         product: text(record['상품명']),
         quantity: text(record['수량']),
-        amountText: money(Number(record['결제금액'])),
+        amountText: money(sheetInteger(record['결제금액'])),
         state: text(record['배송상태']),
         tracking: text(record['송장번호']),
         contact: text(record['고객연락처'])
@@ -129,6 +137,15 @@
     const caps = user.capabilities;
     if (caps && typeof caps === 'object' && !Array.isArray(caps)) return caps;
     return { ok: true, role: user.role, actions: Array.isArray(caps) ? caps : [], entities: {} };
+  }
+
+  function sessionUser(body) {
+    if (body?.ok !== true || !body.user || !body.user.role) return null;
+    const user = body.user;
+    const caps = body.capabilities || user.capabilities;
+    if (!caps || Array.isArray(caps)) return {...user, capabilities: Array.isArray(caps) ? caps : []};
+    if (caps.ok !== true || caps.role !== user.role) return {...user, capabilities: []};
+    return {...user, capabilities: caps};
   }
 
   /** What a role may do, in a sentence an operator can act on. */
@@ -358,6 +375,7 @@
     }
     const code = body && typeof body === 'object' ? String(body.error || '') : '';
     if (code && ORDER_ERRORS[code]) return { ok: false, code: code, message: ORDER_ERRORS[code] };
+    if (code === 'duplicate_id') return { ok:false, code, message:'이미 등록된 주문번호입니다. 주문 내역을 확인하세요.' };
     if (!body) return { ok: false, code: 'BAD_RESPONSE', message: '서버가 JSON이 아닌 응답을 돌려줬습니다. 기록되었는지 확실하지 않으니 시트를 확인하세요.' };
     if (status === 401) return { ok: false, code: code || 'UNAUTHENTICATED', message: '로그인이 필요합니다. 다시 로그인하세요.' };
     if (status === 403) return { ok: false, code: code || 'FORBIDDEN', message: '권한이 없습니다. (' + (code || 'FORBIDDEN') + ')' };
@@ -382,26 +400,33 @@
     let revenue = 0;
     let cancelled = 0;
     let unreadable = 0;
+    let missingAmounts = 0;
+    let estimates = 0;
+    const loaded = ordersPayload?.ok === true && Array.isArray(ordersPayload.records);
     records.forEach(function (record) {
-      const quantity = Number(record && record['수량']);
-      const amount = Number(record && record['결제금액']);
+      const quantity = sheetInteger(record && record['수량']);
+      const amount = sheetInteger(record && record['결제금액']);
       const state = String((record && record['배송상태']) || '');
+      if (state === '견적') { estimates++; return; }
+      if (!['결제완료','출고준비','배송중','배송완료','취소'].includes(state)) { unreadable++; return; }
       if (!Number.isSafeInteger(quantity) || quantity <= 0) { unreadable += 1; return; }
       if (state === '취소') { cancelled += quantity; return; }
       sold += quantity;
-      if (Number.isSafeInteger(amount) && amount >= 0) revenue += amount;
+      if (amount === null) missingAmounts++; else revenue += amount;
     });
 
-    const remaining = capacity === null ? null : capacity - sold;
+    const remaining = !loaded || unreadable || capacity === null ? null : capacity - sold;
     let level = 'unknown';
-    if (capacity === null) level = 'unknown';
+    if (remaining === null) level = 'unknown';
     else if (remaining <= 0) level = 'out';
     else if (threshold !== null && remaining <= threshold) level = 'low';
     else level = 'ok';
 
     const badge = { ok: '재고 정상', low: '재고 경보', out: '파일럿 소진', unknown: '재고 확인 중' }[level];
     const parts = [];
-    if (capacity === null) {
+    if (!loaded) parts.push('주문 원장 미확인');
+    else if (unreadable) parts.push('잔여 재고 미확인');
+    else if (capacity === null) {
       parts.push('파일럿 재고 기준을 불러오지 못했습니다.');
     } else {
       parts.push('파일럿 ' + capacity + '세트 중 판매 ' + sold + '세트 · 잔여 ' + remaining + '세트');
@@ -409,8 +434,10 @@
       if (level === 'low') parts.push('잔여가 ' + threshold + '세트 이하입니다. 재발주를 검토하세요.');
     }
     if (cancelled) parts.push('취소 ' + cancelled + '세트는 판매에서 제외');
-    if (unreadable) parts.push('수량을 읽지 못한 행 ' + unreadable + '건 — 시트 확인 필요');
-    parts.push('매출 합계 ' + money(revenue) + ' (취소 제외)');
+    if (estimates) parts.push('견적 ' + estimates + '건 제외');
+    if (unreadable) parts.push('수량 또는 상태를 읽지 못한 행 ' + unreadable + '건 — 시트 확인 필요');
+    if (missingAmounts) parts.push('결제금액 미확인 ' + missingAmounts + '건');
+    if (loaded) parts.push((missingAmounts || unreadable ? '확인된 금액 소계 ' : '상품 매출 합계 ') + money(revenue));
 
     return {
       capacity: capacity,
@@ -418,6 +445,7 @@
       sold: sold,
       remaining: remaining,
       cancelled: cancelled,
+      estimates, missingAmounts, complete: Boolean(loaded && !unreadable && !missingAmounts),
       unreadable: unreadable,
       revenue: revenue,
       level: level,
@@ -643,7 +671,11 @@
       const option = selectedOption();
       if (saleAmount) saleAmount.value = option ? option.amountText : '';
       if (saleQuantity) saleQuantity.value = option ? option.quantity + '장' : '';
-      if (saleChannel && option && option.channel) saleChannel.value = option.channel;
+      if (saleChannel && option) {
+        const wholesale = option.kind === 'b2b';
+        Array.from(saleChannel.options).forEach(o => { o.disabled = (o.value === 'B2B') !== wholesale; });
+        if (!saleChannel.value || (saleChannel.value === 'B2B') !== wholesale) saleChannel.value = option.channel;
+      }
     }
 
     function fillSelect(select, values, labelFor) {
@@ -659,9 +691,10 @@
 
     /** The form is ADMIN-only, and stays visibly disabled for anyone else. */
     function applySaleGate() {
-      const allowed = canRecordSale(capabilities);
+      const admin = canRecordSale(capabilities);
+      const allowed = admin && Boolean(catalogPayload) && !submittingSale;
       if (saleGate) {
-        saleGate.textContent = allowed
+        saleGate.textContent = admin && !catalogPayload ? "상품 정보를 확인한 뒤 판매를 기록할 수 있습니다." : admin
           ? 'ADMIN 권한입니다. 기록한 판매는 운영 시트 Orders 탭에 한 행으로 들어갑니다. 금액은 카탈로그가 정합니다.'
           : '이 화면에서 판매를 기록할 수 있는 권한이 없습니다(ADMIN 전용). 목록은 계속 볼 수 있습니다.';
         saleGate.setAttribute('data-state', allowed ? 'ready' : 'error');
@@ -674,12 +707,13 @@
       }
       if (saleSubmit) {
         saleSubmit.disabled = !allowed;
-        saleSubmit.textContent = allowed ? '시트에 기록' : 'ADMIN 전용';
+        saleSubmit.textContent = !admin ? 'ADMIN 전용' : submittingSale ? '기록 중…' : !catalogPayload ? '상품 정보 대기' : '시트에 기록';
       }
       if (saleKeyLine) saleKeyLine.textContent = allowed ? '멱등키 ' + saleKey + ' — 재시도해도 시트에는 1건만 기록됩니다.' : '';
     }
 
     function renderSaleForm(payload) {
+      const previous = [saleSku,saleChannel,saleState].map(el=>el?.value);
       catalogPayload = payload;
       const options = orderOptions(payload);
       if (saleSku) {
@@ -694,7 +728,11 @@
       const channels = payload && Array.isArray(payload.order_channels) ? payload.order_channels : [];
       fillSelect(saleChannel, channels);
       const states = payload && Array.isArray(payload.order_states) ? payload.order_states : [];
-      fillSelect(saleState, states);
+      fillSelect(saleState, states.filter(state=>state!=='견적'));
+      if (saleState && states.includes('결제완료')) saleState.value='결제완료';
+      [saleSku,saleChannel,saleState].forEach((el,i)=>{
+        if (el && previous[i] && Array.from(el.options).some(o=>o.value===previous[i])) el.value=previous[i];
+      });
       if (saleSku && options.length && !saleSku.value) saleSku.value = options[0].sku;
       if (saleForm && saleForm.elements.ordered_at && !saleForm.elements.ordered_at.value) {
         saleForm.elements.ordered_at.value = todayKst();
@@ -741,6 +779,7 @@
       }
       if (saleSubmit) { saleSubmit.disabled = true; saleSubmit.textContent = '기록 중…'; }
       submittingSale = true;
+      applySaleGate();
       const key = saleKey;
       request(ENDPOINTS.sales, { method: 'POST', csrf: true, body: prepared.body, headers: { 'idempotency-key': key } })
         .then(function (result) {
@@ -765,11 +804,20 @@
         });
     }
 
+    let sequence = 0;
     function loadAll() {
+      const generation = ++sequence;
       const results = { catalog: null, quotes: null, orders: null };
 
+      refreshSummary();
       const catalogPromise = request(ENDPOINTS.catalog).then(function (result) {
-        if (result.status !== 200 || !result.body) {
+        if (generation !== sequence) return;
+        if (result.status !== 200 || !result.body?.ok || !Array.isArray(result.body.variants) ||
+            !result.body.order_states?.includes('결제완료') || !Array.isArray(result.body.order_channels)) {
+          catalogPayload = null;
+          applySaleGate();
+          renderInventory();
+          if (flagLine) flagLine.textContent = '';
           setStatus(catalogStatus, 'error', errorText(result.status, result.body));
           fillTable(catalogBody, [], []);
           fillTable(tierBody, [], []);
@@ -789,7 +837,8 @@
       });
 
       const quotePromise = request(ENDPOINTS.quotes + '?limit=50').then(function (result) {
-        if (result.status !== 200 || !result.body) {
+        if (generation !== sequence) return;
+        if (result.status !== 200 || !result.body?.ok || !Array.isArray(result.body.quotes)) {
           setStatus(quoteStatus, 'error', errorText(result.status, result.body));
           fillTable(quoteBody, [], []);
           return;
@@ -802,6 +851,7 @@
       });
 
       const orderPromise = request(ENDPOINTS.orders).then(function (result) {
+        if (generation !== sequence) return;
         if (result.status !== 200 || !result.body || result.body.ok !== true || !Array.isArray(result.body.records)) {
           setStatus(orderStatus, 'error', errorText(result.status, result.body));
           ordersPayload = null; filterRows(true); renderInventory();
@@ -827,7 +877,8 @@
 
     function restoreSession() {
       return request(ENDPOINTS.session).then(function (result) {
-        if (result.status === 200 && result.body && result.body.ok) return signedIn(result.body.user);
+        const user = sessionUser(result.body);
+        if (result.status === 200 && user) return signedIn(user);
         setStatus(loginStatus, 'info', errorText(result.status, result.body));
         if (loginPanel) loginPanel.hidden = false;
         return null;
@@ -846,7 +897,7 @@
           csrf = String(result.body.csrf_token || '');
           if (loginForm.elements.password) loginForm.elements.password.value = '';
           setStatus(loginStatus, 'info', '로그인했습니다.');
-          return signedIn(result.body.user);
+          return restoreSession();
         }).catch(function () {
           setStatus(loginStatus, 'error', '네트워크 오류로 로그인하지 못했습니다.');
         });
@@ -880,6 +931,7 @@
     orderRows: orderRows,
     capabilityText: capabilityText,
     normalizeCapabilities: normalizeCapabilities,
+    sessionUser: sessionUser,
     errorText: errorText,
     summary: summary,
     orderOptions: orderOptions,

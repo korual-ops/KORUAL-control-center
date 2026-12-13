@@ -59,7 +59,7 @@ function fixture(enabled='false') {
     Utilities:{formatDate:d=>d.toISOString().slice(0,10)},
     UrlFetchApp:{fetch:()=>({getResponseCode:()=>200,getContentText:()=>JSON.stringify({orders})})}};
   const execute=(write=true)=>runInNewContext(code+'\nprocessCafe24Orders_('+write+')',{...context});
-  return {execute,sheetRows,order,orders};
+  return {execute,sheetRows,order,orders,context,props};
 }
 test('preview cannot write and import needs opt-in',()=>{
   const f=fixture();assert.equal(f.execute(false).eligible,1);
@@ -81,4 +81,38 @@ test('unstable duplicate source blocks entire batch',()=>{
 });
 test('schema drift blocks import',()=>{
   const f=fixture('true');f.sheetRows[0][6]='총액';assert.throws(()=>f.execute(),/schema_mismatch/);
+});
+
+test('unrelated notes do not prevent import, including external numbers on other channels',()=>{
+  const f=fixture('true');
+  f.sheetRows.push(['other','','옥션','','','','','','','','채널주문 '+f.order.order_id]);
+  f.sheetRows.push(['internal','','자사몰','','','','','','','','참고 '+f.order.order_id]);
+  assert.equal(f.execute().imported,1);
+});
+test('an existing manual record with Cafe24 reference blocks a replay',()=>{
+  const f=fixture('true');
+  f.sheetRows.push(['internal','','자사몰','','','','','','','','포장 · 채널주문 '+f.order.order_id]);
+  assert.equal(f.execute().imported,0);
+});
+test('manual create uses import lock, rejects same external ID and releases after failure',()=>{
+  const f=fixture('true');
+  f.execute();
+  f.props.KORUAL_GAS_SECRET='test';
+  const events=[];
+  const ctx={...f.context,
+    LockService:{getScriptLock:()=>({tryLock:()=>{events.push('lock');return true},releaseLock:()=>events.push('release')})},
+    createRecord_:()=>{events.push('write');return {ok:true}},
+    ContentService:{MimeType:{JSON:'json'},createTextOutput:s=>({setMimeType:()=>JSON.parse(s)})}};
+  const call=id=>runInNewContext(code+'\ndoPost(event)',{...ctx,event:{postData:{contents:JSON.stringify({
+    secret:'test',action:'createRecord',payload:{entity:'orders',record:{주문ID:'internal',채널:'자사몰',메모:'채널주문 '+id}}
+  })}}});
+  assert.equal(call(f.order.order_id).error,'duplicate_id');
+  assert.equal(call('20261213-002').ok,true);
+  assert.deepEqual(events,['lock','release','lock','write','release']);
+});
+test('a busy ledger fails without writes',()=>{
+  const f=fixture('true');
+  f.context.LockService.getScriptLock=()=>({tryLock:()=>false});
+  assert.throws(()=>f.execute(),/cafe24_busy/);
+  assert.equal(f.sheetRows.length,1);
 });

@@ -222,3 +222,42 @@ test('the console page wires the sale form and the stock badge', () => {
   assert.match(source, /ENDPOINTS\.sales, \{ method: 'POST'/);
   assert.equal(plain(ui.ENDPOINTS).sales, '/operator/api/orders');
 });
+
+test('use full session capabilities only for the matching role', () => {
+  const user = {role:'ADMIN', capabilities:['createRecord']};
+  const capabilities = {ok:true,role:'ADMIN',entities:{orders:['read','write']}};
+  const allowed = data => ui.canRecordSale(ui.normalizeCapabilities(ui.sessionUser(data)));
+  assert.equal(allowed({ok:true,user,capabilities}),true);
+  assert.equal(allowed({ok:true,user}),false);
+  assert.equal(allowed({ok:true,user:{...user,role:'MANAGER'},capabilities}),false);
+  assert.equal(allowed({ok:false,user,capabilities}),false);
+});
+
+test('quote and cancelled rows do not consume stock or increase revenue', () => {
+  const result=ui.inventoryStatus(orders([
+    {quantity:10,amount:85000,state:'견적'},
+    {quantity:4,amount:142800,state:'취소'},
+    {quantity:1,amount:'42,000'}
+  ]),PILOT);
+  assert.equal(result.sold,1);
+  assert.equal(result.revenue,42000);
+  assert.equal(result.remaining,49);
+  assert.equal(result.estimates,1);
+});
+
+test('unknown amounts stay unknown, even for mixed records', () => {
+  const data=orders([{quantity:1,amount:''},{quantity:1,amount:'42,000'},{quantity:2,amount:'1,23'}]);
+  const result=ui.inventoryStatus(data,PILOT);
+  assert.equal(result.missingAmounts,2);
+  assert.equal(result.complete,false);
+  assert.equal(result.revenue,42000);
+  assert.match(result.text,/소계/);
+  assert.equal(ui.orderRows(data)[0].amountText,'확인 중');
+});
+test('no positive stock badge for absent or unrecognised order data', () => {
+  for(const payload of [null,{ok:false},orders([{quantity:1,amount:1,state:'미확인'}])]){
+    const result=ui.inventoryStatus(payload,PILOT);
+    assert.equal(result.remaining,null);
+    assert.equal(result.level,'unknown');
+  }
+});

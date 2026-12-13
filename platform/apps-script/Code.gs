@@ -31,9 +31,58 @@ function doPost(e) {
       createRecord: () => createRecord_(body.payload), updateRecord: () => updateRecord_(body.payload),
       deleteRecord: () => deleteRecord_(body.payload),
     };
-    if (!actions[body.action]) return json_({ ok: false, error: 'unsupported_action' }, 400);
-    return json_(actions[body.action]());
+    if (!Object.prototype.hasOwnProperty.call(actions,body.action)) return json_({ ok: false, error: 'unsupported_action' }, 400);
+    const execute = actions[body.action];
+    if (['createRecord','updateRecord','deleteRecord'].includes(body.action)) {
+      return json_(withLedgerLock_(() => {
+        if (body.action === 'createRecord' && String(body.payload?.entity).toLowerCase() === 'orders') {
+          const record = body.payload.record || {};
+          const key = cafe24Key_(record['주문ID'], record['채널'], record['메모']);
+          if (key && reservedIds_(book_().getSheetByName('Orders')).has(key)) {
+            throw new Error('duplicate_id');
+          }
+        }
+        return execute();
+      }));
+    }
+    return json_(execute());
   } catch (error) { return json_({ ok: false, error: String(error.message || error) }, 500); }
+}
+
+function withLedgerLock_(work) {
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) throw new Error('cafe24_busy');
+  try {
+    const result = work();
+    SpreadsheetApp.flush();
+    return result;
+  } finally { lock.releaseLock(); }
+}
+
+function cafe24Key_(id, channel, note) {
+  if (!/^(자사몰|cafe24|카페24)$/i.test(String(channel || '').trim())) return '';
+  const external = String(note || '').trim().match(/(?:^| · )채널주문 (\d{8}-\d+)$/);
+  const raw = String(id || '').trim();
+  return external ? external[1] : /^\d{8}-\d+$/.test(raw) ? raw : '';
+}
+
+// Deleted rows reserve their keys. Never interpret an arbitrary number in a memo as an order.
+function reservedIds_(sheet) {
+  if (!sheet) throw new Error('orders_sheet_missing');
+  const headers = sheet.getRange(1,1,1,sheet.getLastColumn()).getDisplayValues()[0];
+  const count = sheet.getLastRow()-1;
+  const [ids, channels, notes] = ['주문ID','채널','메모'].map(name=>{
+    const pos = headers.indexOf(name);
+    if (pos < 0 || headers.lastIndexOf(name)!==pos) throw new Error('orders_schema_mismatch');
+    return count ? sheet.getRange(2,pos+1,count,1).getDisplayValues() : [];
+  });
+  const keys = new Set();
+  ids.forEach(([id],i)=>{
+    if (id) keys.add(String(id).trim());
+    const key=cafe24Key_(id,channels[i][0],notes[i][0]);
+    if (key) keys.add(key);
+  });
+  return keys;
 }
 
 function summary_() {
@@ -107,10 +156,8 @@ function reconcileCafe24_() {
   const matched = new Set();
   let extraRows = 0;
   ids.forEach((id, i) => {
-    const external = notes[i].match(/(?:^| · )채널주문 (\d{8}-\d+)$/);
-    if (external) id = external[1];
-    if (!remote.has(id) || !/^(자사몰|cafe24|카페24)$/i.test(channels[i]) ||
-        /^(y|true|1)$/i.test(deleted[i])) return;
+    id = cafe24Key_(id,channels[i],notes[i]);
+    if (!remote.has(id) || /^(y|true|1)$/i.test(deleted[i])) return;
     if (matched.has(id)) extraRows++;
     matched.add(id);
   });
@@ -159,35 +206,24 @@ function processCafe24Orders_(write) {
     if (row) candidates.push(row);
   });
   if (repeated) throw new Error('cafe24_unstable_pages');
-  const lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) throw new Error('cafe24_busy');
-  try {
+  return withLedgerLock_(() => {
     const sheet = book_().getSheetByName('Orders');
     const expected = ['주문ID','주문일','채널','SKU','상품명','수량','결제금액','배송상태','송장번호','고객연락처','메모','삭제여부','수정일','수정자'];
     if (!sheet || sheet.getLastColumn() !== expected.length ||
         sheet.getRange(1,1,1,expected.length).getDisplayValues()[0].some((v,i)=>v!==expected[i]))
       throw new Error('orders_schema_mismatch');
     const last = sheet.getLastRow();
-    const taken = new Set();
-    // Reserve deleted IDs too. A replay must never restore a deleted order.
-    for (const col of [1,11]) {
-      if (last < 2) break;
-      sheet.getRange(2,col,last-1,1).getDisplayValues().forEach(([value])=>{
-        const ids = value.match(/\d{8}-\d+/g) || [];
-        ids.forEach(id => taken.add(id));
-      });
-    }
+    const taken = reservedIds_(sheet);
     const pending = candidates.filter(row => !taken.has(row[0]));
     if (write && pending.length) {
       const now = new Date();
       sheet.getRange(last+1,1,pending.length,expected.length)
         .setValues(pending.map(row=>row.concat(['',now,'cafe24-import'])));
-      SpreadsheetApp.flush();
     }
     const report = {start,end,mode:write?'import':'preview',remoteOrders:remote.size,
       excluded:remote.size-candidates.length, existing:candidates.length-pending.length,
       eligible:pending.length, imported:write?pending.length:0};
     console.log(JSON.stringify(report));
     return report;
-  } finally { lock.releaseLock(); }
+  });
 }
