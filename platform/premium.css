@@ -99,6 +99,22 @@ a:hover{color:var(--accent)}
 h1,h2,h3,h4,strong,b{font-weight:600}
 h1,h2,h3{letter-spacing:var(--track-title);font-family:var(--font-display);font-weight:400;}
 h1 em,h2 em{font-style:normal}
+/* ui-v7 pins these to the UI sans with higher specificity; the display
+   face is the quiet-luxury signature, so restate it here. */
+.new-home-hero h1,
+.new-feature h2,
+.new-home-hero h1 em,
+.screen-heading h2,
+.new-section-head h2,
+.success-layer__head h2,
+.uxv3-section-kicker strong,
+.new-category strong,
+.bundle-plan-head strong,
+.analysis-head strong{font-family:var(--font-display)}
+.new-category em,
+.new-category small,
+.service-category-controls,
+.charter-dialog{font-family:var(--font-body)}
 
 /* Focus: one visible gold ring everywhere. */
 button:focus-visible,
