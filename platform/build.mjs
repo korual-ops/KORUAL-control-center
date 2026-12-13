@@ -30,6 +30,9 @@ const files = [
   // Premium brand layer (2026-12-13): loaded last, owns the palette and rhythm.
   'premium.css',
   'site.js',
+  // One definition of domains, categories and services; read by site.js,
+  // ui-v3.js and success-layer.js.
+  'categories.js',
   'service-discovery.js',
   'privacy.js',
   'i18n.js',

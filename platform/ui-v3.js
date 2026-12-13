@@ -98,18 +98,17 @@
     }
 
     // Task-based entry points outperform a catalogue-first mental model.
-    if(!document.querySelector('.uxv3-moments')){
+    // The four moments are named once, in /categories.js.
+    const momentCards = window.KorualCatalog && window.KorualCatalog.html
+      ? window.KorualCatalog.html.moments()
+      : '';
+    if(!document.querySelector('.uxv3-moments') && momentCards){
       const moments=document.createElement('section');
       moments.className='uxv3-moments';
       moments.setAttribute('aria-label','상황별 서비스 시작');
       moments.innerHTML=`
         <div class="uxv3-section-kicker"><div><small>START BY MOMENT</small><strong>서비스 말고, 상황으로 시작.</strong></div><span>필요한 서비스를 KORUAL이 묶어서 정리합니다.</span></div>
-        <div class="uxv3-moment-grid">
-          <button class="uxv3-moment" type="button" data-v3-prompt="다음 달 이사를 준비 중이야. 이사, 입주청소, 인터넷 설치를 일정과 예산 기준으로 한 번에 비교해줘"><b>01</b><small>MOVING</small><strong>이사 준비</strong><em>이사 · 청소 · 인터넷을 한 흐름으로</em></button>
-          <button class="uxv3-moment" type="button" data-v3-prompt="집 관리에 필요한 청소, 에어컨, 수리 서비스를 우선순위와 예산에 맞춰 정리해줘"><b>02</b><small>HOME CARE</small><strong>집 관리</strong><em>청소 · 에어컨 · 수리·시공</em></button>
-          <button class="uxv3-moment" type="button" data-v3-prompt="여행을 준비 중이야. 항공, 숙박, 공항 이동을 일정과 비용 기준으로 정리해줘"><b>03</b><small>TRAVEL</small><strong>여행 준비</strong><em>항공 · 숙박 · 공항 이동</em></button>
-          <button class="uxv3-moment" type="button" data-v3-prompt="일상 회복을 위한 웰니스 서비스를 시간과 예산 기준으로 추천해줘"><b>04</b><small>WELLNESS</small><strong>일상 회복</strong><em>휴식 · 운동 · 생활 케어</em></button>
-        </div>`;
+        <div class="uxv3-moment-grid">${momentCards}</div>`;
       const command=document.querySelector('.korual-command');
       if(command)command.insertAdjacentElement('afterend',moments);
       else document.querySelector('.uxv3-ai-dock')?.insertAdjacentElement('afterend',moments);

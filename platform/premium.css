@@ -336,6 +336,7 @@ html[data-theme="dark"] .korual-desktop-nav{background:transparent}
 
 /* Request workspace: a dark glass plate on the photograph. */
 .request-workspace{
+  color-scheme:dark;
   padding:clamp(20px,2.4vw,28px);
   border:1px solid color-mix(in srgb,var(--gold) 26%,transparent);
   border-radius:var(--r-lg);
@@ -536,6 +537,10 @@ html[data-theme="dark"] .korual-desktop-nav{background:transparent}
 .success-mission small{margin-top:5px;color:var(--muted);font-size:11px;line-height:1.55}
 .success-mission b{color:var(--accent);font-size:14px;font-weight:400}
 
+/* Mission tiles: the arrow and the words do the work, the glyph box goes. */
+.success-mission{grid-template-columns:1fr auto!important}
+.success-mission__icon{display:none!important}
+
 .success-layer__priority{gap:6px;margin-top:22px;padding-top:20px;border-top:var(--hair)}
 .success-layer__priority>span{color:var(--muted2);font-size:11px;font-weight:500;letter-spacing:.1em}
 .success-priority{
@@ -623,7 +628,7 @@ html[data-theme="dark"] .uxv3-moment:hover{background:var(--surface)}
 
 /* 9. Category cards (Explore) --------------------------------------------- */
 
-.new-discover{padding:clamp(40px,4.6vw,68px) 0 18px}
+.new-discover{padding:clamp(34px,3.8vw,52px) 0 18px}
 .new-category-grid{gap:22px!important}
 .new-category{
   min-height:232px;
@@ -653,7 +658,7 @@ html[data-theme="dark"] .uxv3-moment:hover{background:var(--surface)}
   content:"";
   position:absolute;
   inset:0;
-  background:linear-gradient(180deg,rgba(11,11,12,.06) 0%,rgba(11,11,12,.24) 58%,rgba(11,11,12,.52) 100%);
+  background:linear-gradient(180deg,rgba(11,11,12,.14) 0%,rgba(11,11,12,.05) 100%);
 }
 .new-category>span:not(.service-scene):not(.new-category-symbol){padding:0 22px}
 .new-category small{
@@ -1485,6 +1490,50 @@ html[data-theme="dark"] .v7-project-next button{color:#151008}
 .bundle-plan-total{border-top:var(--hair)}
 .bundle-plan-total strong{font-family:var(--font-display);font-weight:400}
 .bundle-plan-note{color:var(--muted2);font-size:11px}
+
+/* 13.6 Dark-theme mirrors ---------------------------------------------------
+   Earlier layers scoped navy backgrounds and shadows to [data-theme="dark"],
+   which outranks a plain class selector. Mirrored here on the new tokens. */
+
+html,body{background:var(--bg)}
+html[data-theme="dark"]{background:var(--bg)}
+html[data-theme="dark"] .app-frame{background:var(--bg)}
+html[data-theme="dark"] .success-layer{background:var(--surface);border-color:var(--line)}
+html[data-theme="dark"] .success-funnel-chip{background:var(--surface);border-color:var(--line)}
+html[data-theme="dark"] .korual-command,
+html[data-theme="dark"] .korual-command-action,
+html[data-theme="dark"] .korual-command-action.primary,
+html[data-theme="dark"] .uxv3-ai-dock,
+html[data-theme="dark"] .uxv3-dock-form,
+html[data-theme="dark"] .uxv3-resume,
+html[data-theme="dark"] .uxv3-journey,
+html[data-theme="dark"] .uxv3-quote-cockpit,
+html[data-theme="dark"] .uxv4-market,
+html[data-theme="dark"] .uxv4-selection-summary,
+html[data-theme="dark"] .uxv4-review-hero{background:var(--surface2);border-color:var(--line);color:var(--text)}
+html[data-theme="dark"] .uxv3-journey{background:transparent}
+html[data-theme="dark"] .new-category{color:var(--text)}
+html[data-theme="dark"] .quote-insight{background:var(--surface2);color:var(--muted);border-color:var(--line)}
+html[data-theme="dark"] .uxv4-compare-button:hover{background:transparent;color:var(--accent)}
+html[data-theme="dark"] .hero-cta,
+html[data-theme="dark"] .flow-card,
+html[data-theme="dark"] .recommend-card,
+html[data-theme="dark"] .analysis-card,
+html[data-theme="dark"] .quote-card,
+html[data-theme="dark"] .booking-card,
+html[data-theme="dark"] .repeat-card,
+html[data-theme="dark"] .service-row,
+html[data-theme="dark"] .profile-stats article,
+html[data-theme="dark"] .settings-card,
+html[data-theme="dark"] .platform-panel,
+html[data-theme="dark"] .composer{box-shadow:none}
+html[data-theme="dark"] #bookingStatusBadge[data-status="confirmed"],
+html[data-theme="dark"] #bookingStatusBadge[data-status="completed"]{background:transparent;color:var(--success)}
+html[data-theme="dark"] #bookingStatusBadge[data-status="cancelled"]{background:transparent;color:var(--danger)}
+html[data-theme="dark"] .booking-actions-danger button:first-child{background:transparent;border-color:var(--line);color:var(--danger)}
+html[data-theme="dark"] .booking-confirmation-notice[data-state="confirmed"],
+html[data-theme="dark"] .booking-confirmation-notice[data-state="expired"],
+html[data-theme="dark"] .booking-confirmation-notice[data-state="declined"]{background:var(--surface2)}
 
 /* 14. Responsive ----------------------------------------------------------- */
 

@@ -5,12 +5,9 @@
   const PRIORITY_KEY = 'korual-success-priority-v1';
   const MAX_EVENTS = 80;
 
-  const missionPresets = [
-    { icon:'⌂', title:'이사 올인원', sub:'이사 · 입주청소 · 인터넷 설치', text:'다음 달 이사, 입주청소, 인터넷 설치를 일정과 예산에 맞춰 한 번에 비교해줘' },
-    { icon:'✦', title:'집 관리', sub:'청소 · 에어컨 · 집수리', text:'집 청소와 에어컨 세척, 필요한 집수리를 가격과 신뢰 기준으로 비교해줘' },
-    { icon:'✈', title:'여행 준비', sub:'항공 · 숙박 · 공항 이동', text:'여행 항공과 숙박, 공항 이동을 예산과 일정에 맞춰 비교해줘' },
-    { icon:'AI', title:'AI에게 맡기기', sub:'조건 정리부터 견적 비교까지', text:'내 상황에 맞는 서비스를 찾아서 가격, 신뢰, 속도 기준으로 비교해줘' }
-  ];
+  /* The four quick-start missions are named once, in /categories.js. This
+     layer only renders them and remembers which one was used. */
+  const missionPresets = (window.KorualCatalog && window.KorualCatalog.missions) || [];
 
   const stepMap = { home:0, match:1, quotes:2, bookings:3, profile:3, services:0 };
 
@@ -77,11 +74,10 @@
   }
 
   function missionButtonsMarkup() {
-    return missionPresets.map(function(mission, index){
-      return '<button type="button" class="success-mission" data-success-mission="' + index + '">' +
-        '<span class="success-mission__icon">' + mission.icon + '</span>' +
-        '<span><strong>' + mission.title + '</strong><small>' + mission.sub + '</small></span><b>→</b></button>';
-    }).join('');
+    if (window.KorualCatalog && window.KorualCatalog.html) {
+      return window.KorualCatalog.html.missions();
+    }
+    return '';
   }
 
   function createLayer() {
