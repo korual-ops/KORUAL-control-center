@@ -1434,12 +1434,14 @@ html[data-theme="dark"] .charter-dialog form button{color:#151008}
 .uxv3-step.is-active i{background:none;color:var(--accent)}
 .uxv3-step.is-done i{background:none;color:var(--muted2)}
 
-/* Quote cockpit strip */
+/* Quote cockpit strip — its text is hidden by ui-v7, so keep only the
+   compare button without the empty band it used to sit in. */
 .uxv3-quote-cockpit{
-  padding:14px 16px;
-  margin-bottom:14px;
-  border:var(--hair);
-  background:var(--surface2);
+  padding:0;
+  margin:0 0 16px;
+  border:0;
+  background:transparent;
+  justify-content:flex-end;
 }
 .uxv3-quote-cockpit i{
   width:28px;height:28px;
