@@ -64,27 +64,85 @@
     #saleKeyLine { color: var(--muted); font-size: 11px; word-break: break-all; }
     footer { color: var(--muted); font-size: 11.5px; border-top: 1px solid var(--line); margin-top: 34px; padding-top: 16px; display: grid; gap: 5px; }
     code { background: rgba(255,255,255,.07); border-radius: 5px; padding: 1px 5px; font-size: 11.5px; }
+   
+    :root{--ink:#101312;--ink-soft:#1b201e;--line:#353b36;--paper:#faf7ee;--gold-soft:#e2c698;--muted:#b6bcb6;--good:#a3d5ba}
+    body{font-family:system-ui,"Noto Sans CJK KR",sans-serif;word-break:keep-all;overflow-wrap:anywhere}
+    .wrap{max-width:1192px;padding:24px 30px 60px}
+    .brand{font:23px Georgia,serif;letter-spacing:.26em}
+    h1{font-size:clamp(25px,4vw,34px);letter-spacing:-.04em;margin:24px 0 13px}
+    section{background:#181c1a;padding:24px;border-radius:18px;scroll-margin-top:84px}
+    section h2{font-size:20px;letter-spacing:-.035em}
+    section .hint,.status,td,th{font-size:14px}
+    button,button.ghost,input,select{min-height:44px;border-radius:10px}
+    button{background:#e5c799;color:#191c19;font-size:14px}
+    button:hover,a:hover{filter:brightness(1.15)}
+    button:disabled{cursor:wait;opacity:.65}
+    :focus-visible{outline:3px solid #f4d3a1;outline-offset:3px}
+    #loginPanel{max-width:470px;margin:6vh auto;padding:clamp(20px,5vw,40px)}
+    form.login{max-width:none;gap:20px}
+    #consolePanel nav{display:flex;gap:6px;position:sticky;top:0;z-index:3;background:var(--ink);padding:10px 0 14px}
+    nav a{padding:12px 16px;line-height:1.5;font-size:14px;color:var(--muted);text-decoration:none;border-radius:9px}
+    nav a[aria-current],nav a:hover{background:#2e332e;color:var(--gold-soft)}
+    #audit{background:linear-gradient(112deg,#222c27,#151a18);border-color:#405046}
+    .eyebrow{font-size:11px;letter-spacing:.19em;color:var(--gold-soft);font-weight:600;margin:0 0 6px}
+    .auditGrid{display:grid;align-items:center;grid-template-columns:154px 1fr;gap:32px;margin:22px 0}
+    .ring{display:grid;place-content:center;text-align:center;background:radial-gradient(closest-side,#202924 86%,transparent 87%),conic-gradient(var(--good) var(--arc,0%),#444c45 0);width:146px;aspect-ratio:1;border-radius:50%}
+    .ring b{font-size:26px}.ring small,.stats span{color:#c7cec6;font-size:13px}
+    .stats{display:grid;grid-template-columns:repeat(3,1fr)}
+    .stats div{padding-left:clamp(12px,3vw,44px);border-left:1px solid #49514c}
+    .stats b{display:block;font:500 clamp(28px,4vw,44px)/1.35 system-ui;font-variant-numeric:tabular-nums}
+    .stats div:last-child b{color:var(--gold-soft)}
+    #auditNote{border-top:1px solid #424d46;padding:16px 0 0;margin:0;font-size:14px;color:#ced9d1}
+    #auditNote[data-level=warn]{color:#ffd5a1}
+    #auditNote[data-level=error]{color:#ffbdba}
+    .toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:18px 0 10px}
+    .toolbar input{flex:1;min-width:150px;max-width:380px}
+    .toolbar select{padding:8px;background:var(--ink-soft);color:var(--paper);border:1px solid var(--line);font:inherit}
+    #resultCount{font-size:13px;color:var(--muted)}
+    .scroll{max-height:440px;overflow:auto}
+    th{position:sticky;top:0;background:#222925;color:#d5dcd7}
+    tr:hover td{background:#202723}
+    td,th{padding:14px 10px}
+    #orderRows td:nth-child(7){color:var(--good)}
+    #summaryLine{margin:18px 0}
+    [hidden]{display:none!important}
+    @media(max-width:720px){
+      .wrap{padding:16px 14px 42px}section{padding:17px;margin-bottom:14px}
+      header small{letter-spacing:.04em}.brand{font-size:19px}
+      #consolePanel nav{gap:2px;justify-content:space-between}
+      nav a{padding:12px 5px;font-size:13px;white-space:nowrap}
+      .auditGrid{display:block;margin:16px 0}.ring{display:none}.stats div:first-child{border:0;padding-left:0}
+      .panel-head{flex-wrap:wrap;gap:10px}.toolbar select,.toolbar input,form input,form.sale select,form.sale textarea{font-size:16px}
+      .scroll{max-height:none}table,tbody,tr{display:block;min-width:0;width:100%}
+      thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+      tr{margin-top:12px;border-top:1px solid var(--line);padding:8px 0}
+      td{display:flex;justify-content:space-between;gap:12px;white-space:normal;text-align:right;padding:6px 0;border:none}
+      td:before{content:attr(data-label);color:var(--muted);flex-shrink:0}
+      .toolbar input{max-width:none}#resultCount{width:100%}
+    }
+  #consolePanel #mainNav{border-bottom:1px solid var(--line);padding:0;gap:18px}
+    #mainNav a{border-radius:0;border-bottom:2px solid transparent;padding:14px 8px;font-size:16px;font-weight:650}
+    #mainNav a[aria-current]{background:none;border-color:var(--gold-soft)}
+    #consolePanel #subNav{position:static;justify-content:flex-start;margin:6px 0}
+    #mainNav+nav[hidden]~section{margin-top:20px}
+    #subNav a{padding:11px 14px}
+    #summaryLine{margin:0 0 12px;line-height:1.9}
+    @media(max-width:480px){#mainNav a{font-size:14px}#subNav a{padding:11px 12px}#summaryLine{font-size:12px}.panel-head{align-items:center}#auditTitle{font-size:17px}#compareOrders{padding:10px 13px}}
   </style>
 </head>
 <body>
   <div class="wrap" data-korual-operator>
     <header class="top">
-      <span class="brand">KORUAL</span>
-      <small>운영자 콘솔 · 초안</small>
+      <a href="/#home" class="brand" aria-label="코루알 홈" style="text-decoration:none">KORUAL</a>
+      <a href="/product#business" style="color:var(--gold-soft);font-size:14px;padding:12px 0">고객 화면 ↗</a>
     </header>
 
     <h1>운영자 콘솔</h1>
-    <p class="lede">
-      카탈로그(상품 13)·B2B 견적 요청·주문 상태를 확인하고, 결제가 끝난 판매를 시트에 기록하는 화면입니다.
-      모든 요청은 <code>/operator/api</code>로 나가고, 서버가 세션·권한·감사 로그를 확인합니다.
-    </p>
+    
 
     <section id="loginPanel">
       <h2>로그인</h2>
-      <p class="hint">
-        운영자 BFF가 켜져 있어야 합니다(<code>KORUAL_OPERATOR_BFF_ENABLED=true</code>).
-        꺼져 있으면 로그인도 503 <code>BFF_DISABLED</code>로 답합니다.
-      </p>
+      <p class="hint">운영 계정으로 로그인해 주문과 견적을 관리하세요.</p>
       <form class="login" id="loginForm" autocomplete="on">
         <label>아이디(이메일 또는 표시 이름)
           <input name="username" autocomplete="username" required />
@@ -98,12 +156,50 @@
     </section>
 
     <div id="consolePanel" hidden>
-      <p id="summaryLine"></p>
+      <p id="summaryLine"></p><nav aria-label="운영 메뉴" id="mainNav"><a href="#audit" data-group="orders">주문 관리</a><a href="#quotes" data-group="quotes">B2B 견적</a><a href="#catalog" data-group="catalog">상품 관리</a></nav>
+      <nav aria-label="주문 관리 메뉴" id="subNav"><a href="#audit">주문 대조</a><a href="#orders">주문 내역</a><a href="#sale">판매 기록</a></nav>
+      <section id="audit" aria-labelledby="auditTitle">
+        <div class="panel-head"><div><p class="eyebrow">CAFE24　/　ORDERS</p><h2 id="auditTitle">최근 7일 주문 대조</h2></div>
+        <button id="compareOrders" type="button">주문 대조하기</button></div>
+        <div class="auditGrid"><div class="ring" id="matchRing"><small>일치율</small><b id="rate">—</b></div>
+        <div class="stats"><div><span>카페24 주문</span><b id="remote">—</b></div><div><span>원장 일치</span><b id="matched">—</b></div><div><span>누락 후보</span><b id="missing">—</b></div></div></div>
+        <p id="auditNote" role="status" aria-live="polite">아직 조회하지 않았습니다. 취소·미결제를 포함한 주문번호만 비교하며 원장은 변경하지 않습니다.</p>
+      </section>
 
-      <section>
+<section id="orders">
+        <div class="panel-head"><h2>주문 내역</h2><button type="button" class="ghost" id="refreshAll">목록 새로고침</button></div>
+        <p class="hint">운영 시트 Orders 탭을 그대로 읽습니다. 연락처는 역할에 따라 서버가 가립니다.</p>
+        <div class="panel-head" style="margin-bottom:8px">
+          <p class="hint" style="margin:0">파일럿 누적 판매·잔여</p>
+          <span class="badge" id="inventoryBadge" data-level="unknown" hidden>재고 확인 중</span>
+        </div>
+        <p id="inventoryLine" class="status inventory" data-level="unknown"></p>
+        <p id="orderStatus" class="status"></p>
+        <div class="toolbar"><input type="search" id="findOrder" aria-label="주문 검색" placeholder="주문번호, SKU, 채널 검색"><select aria-label="배송 상태" id="filterOrder"><option value="">모든 상태</option></select><span id="resultCount" role="status"></span></div>
+        <div class="toolbar"><button type="button" id="copyExcel" disabled>엑셀용 주문 복사</button><span class="hint">검색 조건과 관계없이 불러온 주문 전체 · 연락처 제외 · 최대 200행</span></div>
+        <p class="status" id="excelNote" role="status"></p>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>주문ID</th><th>주문일</th><th>채널</th><th>SKU</th><th>수량</th><th>결제금액</th><th>배송상태</th><th>송장</th><th>연락처</th></tr></thead>
+            <tbody id="orderRows"></tbody>
+          </table>
+        </div>
+      </section>
+<section id="quotes">
+        <h2>B2B 견적 요청</h2>
+        <p class="hint">최근 50건. ADMIN은 연락처 전체, MANAGER는 가운데 자리가 가려집니다.</p>
+        <p id="quoteStatus" class="status"></p>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>요청번호</th><th>접수일</th><th>회사</th><th>담당자</th><th>연락처</th><th>수량</th><th>금액</th><th>상태</th><th>유효</th></tr></thead>
+            <tbody id="quoteRows"></tbody>
+          </table>
+        </div>
+      </section>
+<section id="catalog">
         <div class="panel-head">
           <div><h2>카탈로그 · 상품 13</h2><p class="hint">시트와 같은 가격·원가·공헌이익입니다. 원가는 확인되지 않으면 <strong>확인 중</strong>으로 표시하고 0으로 채우지 않습니다.</p></div>
-          <div class="actions"><button type="button" class="ghost" id="refreshAll">새로고침</button></div>
+          
         </div>
         <p id="sessionLine" class="status" data-state="info"></p>
         <p id="catalogStatus" class="status"></p>
@@ -121,37 +217,7 @@
         </div>
         <p id="catalogFlags"></p>
       </section>
-
-      <section>
-        <h2>B2B 견적 요청</h2>
-        <p class="hint">최근 50건. ADMIN은 연락처 전체, MANAGER는 가운데 자리가 가려집니다.</p>
-        <p id="quoteStatus" class="status"></p>
-        <div class="scroll">
-          <table>
-            <thead><tr><th>요청번호</th><th>접수일</th><th>회사</th><th>담당자</th><th>연락처</th><th>수량</th><th>금액</th><th>상태</th><th>유효</th></tr></thead>
-            <tbody id="quoteRows"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section>
-        <h2>주문 상태</h2>
-        <p class="hint">운영 시트 Orders 탭을 그대로 읽습니다. 연락처는 역할에 따라 서버가 가립니다.</p>
-        <div class="panel-head" style="margin-bottom:8px">
-          <p class="hint" style="margin:0">파일럿 누적 판매·잔여</p>
-          <span class="badge" id="inventoryBadge" data-level="unknown" hidden>재고 확인 중</span>
-        </div>
-        <p id="inventoryLine" class="status inventory" data-level="unknown"></p>
-        <p id="orderStatus" class="status"></p>
-        <div class="scroll">
-          <table>
-            <thead><tr><th>주문ID</th><th>주문일</th><th>채널</th><th>SKU</th><th>수량</th><th>결제금액</th><th>배송상태</th><th>송장</th><th>연락처</th></tr></thead>
-            <tbody id="orderRows"></tbody>
-          </table>
-        </div>
-      </section>
-
-      <section>
+<section id="sale">
         <div class="panel-head">
           <div>
             <h2>확정 판매 기록</h2>
@@ -198,12 +264,8 @@
           <p id="saleStatus" class="status" role="status" aria-live="polite"></p>
         </form>
       </section>
-    </div>
-
-    <footer>
-      <span>확정 판매 기록은 <code>POST /operator/api/orders</code>로 나가고 ADMIN만 통과합니다. 금액은 카탈로그가 정하고, 어긋나면 기록하지 않습니다. 화면은 시도마다 새 <code>Idempotency-Key</code>를 붙여 두 번 눌러도 시트에 한 행만 남깁니다.</span>
-      <span>견적서·주문 쓰기는 대표가 직접 실행합니다. 이 콘솔은 로컬에서만 검증했고, 배포는 대표 승인 사항입니다.</span>
-    </footer>
+</div>
+<footer>확정 판매 기록은 관리자 전용입니다. 결제 확인 후 입력해 주세요.<details><summary>기록 방식</summary>주문은 <code>POST /operator/api/orders</code>로 전송됩니다. 주문 대조는 원장을 변경하지 않습니다.</details></footer>
   </div>
 
   <script src="/operator-ui.js" defer></script>

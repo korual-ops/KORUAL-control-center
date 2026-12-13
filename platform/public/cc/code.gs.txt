@@ -209,6 +209,10 @@ function doPost(e) {
       return jsonOut_({ ok: true, data: { user: res.user, token: token, ttl: TOKEN_TTL_SEC } });
     }
 
+    if (target === 'dashboard') {
+      if (!verifyToken_(body.token)) return jsonOut_({ok:false,error:'UNAUTHORIZED',message:'다시 로그인하세요.'});
+      return jsonOut_({ok:true,data:buildDashboard_()});
+    }
     if (target === 'logout') {
       if (body.token) CacheService.getScriptCache().remove('tok:' + body.token);
       return jsonOut_({ ok: true });

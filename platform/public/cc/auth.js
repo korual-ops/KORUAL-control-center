@@ -15,7 +15,7 @@
   }
 
   function apiPost(payload) {
-    if (!cfg.apiBase) return Promise.reject(new Error("API 주소가 설정되지 않았습니다. config.js의 apiBase를 채워 주세요."));
+    if (!cfg.apiBase || new URL(cfg.apiBase, location.href).origin !== location.origin) return Promise.reject(new Error("API 주소가 설정되지 않았습니다. config.js의 apiBase를 채워 주세요."));
     return fetch(cfg.apiBase, {
       method: "POST",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
@@ -39,9 +39,8 @@
         if (!res || !res.ok) {
           throw new Error((res && res.message) || "로그인에 실패했습니다.");
         }
-        localStorage.setItem("korual_user", JSON.stringify(res.data.user));
-        localStorage.setItem("korual_token", res.data.token);
-        location.href = "dashboard.html";
+        form.reset();
+        window.showControlCenter(res.data.user, res.data.token);
       })
       .catch(function (err) {
         btn.disabled = false;

@@ -1,27 +1,18 @@
 /* app.js — 대시보드(dashboard.html) 처리 */
-(function () {
+window.showControlCenter = function (user, token) {
   "use strict";
-
-  var cfg = window.KORUAL_CONFIG || {};
-  var token = localStorage.getItem("korual_token");
-  var user = null;
-  try { user = JSON.parse(localStorage.getItem("korual_user") || "null"); } catch (e) { user = null; }
-
-  if (!token || !user) { location.replace("index.html"); return; }
-
+  var cfg = window.KORUAL_CONFIG;
+  if (!user || !token) throw new Error("다시 로그인하세요.");
+  document.body.replaceChildren(document.getElementById("dashboardTemplate").content.cloneNode(true));
   var $ = function (s) { return document.querySelector(s); };
   var won = function (n) { return (n || 0).toLocaleString("ko-KR") + "원"; };
   var num = function (n) { return (n || 0).toLocaleString("ko-KR"); };
 
   function setText(sel, v) { var el = $(sel); if (el) el.textContent = v; }
 
-  function api(target, extra) {
-    if (!cfg.apiBase) return Promise.reject(new Error("API 주소가 없습니다."));
-    var qs = "?target=" + encodeURIComponent(target) + "&token=" + encodeURIComponent(token);
-    if (extra) Object.keys(extra).forEach(function (k) {
-      qs += "&" + encodeURIComponent(k) + "=" + encodeURIComponent(extra[k]);
-    });
-    return fetch(cfg.apiBase + qs, { method: "GET", redirect: "follow" }).then(function (r) { return r.json(); });
+  function api(target) {
+    return fetch(cfg.apiBase, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"},
+      body:JSON.stringify({target:target,token:token}),cache:"no-store"}).then(function(r){return r.json();});
   }
 
   setText("#whoami", (user.name || user.username || "") + "님");
@@ -30,8 +21,6 @@
   $("#btnLogout").addEventListener("click", function () {
     var t = token;
     token = null;
-    localStorage.removeItem("korual_token");
-    localStorage.removeItem("korual_user");
     if (cfg.apiBase) {
       fetch(cfg.apiBase, {
         method: "POST",
@@ -108,7 +97,7 @@
 
   function load() {
     if (!cfg.apiBase) {
-      fail(new Error("config.js의 apiBase에 Apps Script 웹 앱 주소를 넣어 주세요."));
+      fail(new Error("운영시트 연결 설정을 확인하세요."));
       return;
     }
     api("dashboard").then(function (res) {
@@ -119,4 +108,4 @@
 
   load();
   setInterval(load, 120000); // 2분마다 자동 갱신
-})();
+};

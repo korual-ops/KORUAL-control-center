@@ -200,3 +200,21 @@ test('the build ships the page and its script', () => {
   assert.match(build, /'operator\.html'/);
   assert.match(build, /'operator-ui\.js'/);
 });
+
+test('quantity changes use the same prices and unit amounts as the public table',()=>{
+  for(const row of store.tierRows(CATALOG)){
+    const item=store.quantitySummary(CATALOG,String(row.quantity));
+    assert.equal(item.amountText,row.amountText);
+    assert.equal(item.unitText,row.unitText);
+  }
+  assert.equal(store.quantitySummary(CATALOG,'13'),null);
+});
+test('ambiguous or missing prices cannot enable an online quote',()=>{
+  const row=CATALOG.b2b.tiers[0];
+  for(const tiers of [[row,row],[null],[{...row,amount:0}],[{...row,amount:null}],[{...row,quantity:-1}]]){
+    const data={...CATALOG,b2b:{...CATALOG.b2b,tiers}};
+    assert.equal(store.tierQuantities(data).length,0);
+    assert.equal(store.quantitySummary(data,row.quantity),null);
+    assert.equal(store.quotePayload(FORM,data).ok,false);
+  }
+});

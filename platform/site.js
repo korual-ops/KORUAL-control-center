@@ -5,7 +5,7 @@
   const uiText=(key,fallback)=>window.KORUAL_I18N?.translate?.(key)||fallback;
   const STATE_KEY='korual-mobile-state-v3';
   const SESSION_KEY='korual-session-v1';
-  const API_URL='/api/quote';
+  const API_URL='https://dtmmjkikyfgkeimhevso.supabase.co/functions/v1/korual-public-api';
 
   const screens=$$('.screen[data-screen]');
   const tabs=$$('.tab[data-tab]');
@@ -130,7 +130,7 @@
     if(updateHash && location.hash!=='#'+name) history.pushState(null,'','#'+name);
     tabs.forEach(tab=>tab.setAttribute('aria-current',tab.dataset.tab===name?'page':'false'));
     window.dispatchEvent(new CustomEvent('korual:screen-changed',{detail:{screen:name}}));
-    window.scrollTo({top:0,behavior:'auto'});
+    window.scrollTo({top:0,behavior:'instant'});
     if(name==='bookings') queueMicrotask(()=>{
       syncBookingStatus({silent:true});
       syncBundleStatus({silent:true});
@@ -167,7 +167,7 @@
     else externalSignal?.addEventListener?.('abort',forwardAbort,{once:true});
     const timer=setTimeout(()=>controller.abort(),9000);
     try{
-      const res=await fetch(API_URL,{
+      const res=await fetch(action==='quotes'?'/api/quote':API_URL,{
         method:'POST',
         headers:{'Content-Type':'application/json','x-korual-session':sessionId},
         body:JSON.stringify({action,...payload}),
@@ -725,7 +725,8 @@
     const region=$('#serviceRegion')?.value||'';
     const input=$('#homeRequestInput');
     if(input)input.value=btn.dataset.service||'';
-    if(region)$('#homeRequestRegion').value=region;
+    if(btn.closest('.service-list'))$('#homeRequestRegion').value=region;
+    else if(region)$('#homeRequestRegion').value=region;
     renderRequestScope(true);showScreen('home');
     const error=$('#homeRequestError');if(error)error.hidden=true;
     const regionInput=$('#homeRequestRegion');
@@ -743,48 +744,222 @@
   const serviceSearch=$('#serviceSearch');
   const serviceRegion=$('#serviceRegion');
   const serviceSort=$('#serviceSort');
+  const regionNames={
+    en:'Seoul|Busan|Daegu|Incheon|Gwangju|Daejeon|Ulsan|Sejong|Gyeonggi|Gangwon|Chungbuk|Chungnam|Jeonbuk|Jeonnam|Gyeongbuk|Gyeongnam|Jeju',
+    ja:'ソウル|釜山|大邱|仁川|光州|大田|蔚山|世宗|京畿|江原|忠北|忠南|全北|全南|慶北|慶南|済州',
+    zh:'首尔|釜山|大邱|仁川|光州|大田|蔚山|世宗|京畿|江原|忠北|忠南|全北|全南|庆北|庆南|济州'
+  };
+  regionNames.vi=regionNames.en;
   const serviceRows=$$('.service-list .service-row');
-  serviceRows.forEach(row=>{row.dataset.search=$('strong',row)?.textContent||'';});
-  const serviceOrder=new Map(serviceRows.map((row,index)=>[row,index]));
+  const facets=$$('[data-service-category]');
+  const categoryIds=new Set(facets.map(button=>button.dataset.serviceCategory));
+  const hidePreparing=$('#hidePreparing');
+  const list=$('#serviceResults');
+  const discovery=window.KorualDiscovery;
+  const modes=$$('[data-browse]');
+  const goalChoices=$('#goalChoices');
+  const storageKey='korual.directory.saved.v1';
+  const allowed=new Set(serviceRows.map(row=>row.dataset.entry));
+  let savedIds=new Set(),mode='fields',goal='moveIn';
+  try{
+    const previous=JSON.parse(localStorage.getItem(storageKey)||'[]');
+    if(Array.isArray(previous))savedIds=new Set(previous.filter(id=>allowed.has(id)));
+  }catch{}
+  const modeNames={fields:'browseFields',goals:'browseGoals',saved:'browseSaved'};
+  const goalButtons=Object.keys(discovery.goals).map(key=>{
+    const btn=document.createElement('button');
+    btn.type='button';btn.dataset.goal=key;btn.setAttribute('aria-controls','serviceResults');
+    btn.addEventListener('click',()=>{
+      if(goal===key)return;
+      goal=key;filterServices();saveServices(true);
+    });
+    goalChoices.append(btn);
+    return btn;
+  });
+  const serviceEntries=serviceRows.map((row,index)=>{
+    const id=row.dataset.entry;
+    const card=document.createElement('div');
+    card.className='directory-card';
+    const pin=document.createElement('button');
+    pin.type='button';pin.className='directory-save';
+    pin.innerHTML='<svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1Z"/></svg>';
+    row.before(card);card.append(row,pin);
+    pin.addEventListener('click',()=>{
+      const visible=$$('.directory-card:not([hidden]) .directory-save');
+      const from=visible.indexOf(pin);
+      if(savedIds.has(id))savedIds.delete(id);else savedIds.add(id);
+      try{localStorage.setItem(storageKey,JSON.stringify([...savedIds]));}
+      catch{const alert=$('#savedNotice');alert.hidden=false;alert.textContent=uiText('memoryOnly','이 창에서만 저장됩니다.');}
+      filterServices();
+      if(card.hidden)(visible[from+1]||visible[from-1]||$('#recoverServices')).focus();
+    });
+    const title=$('strong',row)?.textContent||'';
+    const key=row.dataset.service||row.dataset.preparing||title;
+    const aliases=Object.entries(serviceAliases)
+      .filter(([term])=>key.replace(/\s/g,'').includes(term.replace(/\s/g,'')))
+      .map(([,terms])=>terms).join(' ');
+    const pending=Boolean(row.dataset.preparing||row.dataset.pending);
+    if(pending)row.dataset.unavailable='true';
+    return {row,index,id,card,pin,category:row.dataset.category,pending,
+      keywords:[title,key,row.dataset.keywords,aliases,discovery.aliases[id]].filter(Boolean).join(' ')};
+  });
+  const emptyDirectory=$('#directoryEmpty');
+  const recoverServices=$('#recoverServices');
+  const facetLabels=new Map(facets.map(button=>[button.dataset.serviceCategory,button]));
   let serviceCategory='all';
   function filterServices(){
-    const query=(serviceSearch?.value||'').trim().toLocaleLowerCase();
-    const rows=[...serviceRows];
-    rows.sort((a,b)=>serviceSort?.value==='name'
-      ?($('strong',a)?.textContent||'').localeCompare($('strong',b)?.textContent||'',document.documentElement.lang||'ko')
-      :serviceOrder.get(a)-serviceOrder.get(b));
-    const list=$('.service-list');
-    let count=0;
-    rows.forEach(row=>{
-      row.hidden=!(serviceCategory==='all'||row.dataset.category===serviceCategory||(serviceCategory==='travel'&&row.dataset.category==='charter'))||!window.KorualDiscovery.matches([row.textContent,row.dataset.search,row.dataset.service,row.dataset.preparing,...Object.entries(serviceAliases).filter(([key])=>(row.dataset.service||row.dataset.preparing||row.dataset.search).replace(/\s/g,'').includes(key.replace(/\s/g,''))).map(([,value])=>value)].filter(Boolean).join(' '),query);
-      list?.appendChild(row);
-      if(!row.hidden)count++;
+    const query=(serviceSearch?.value||'').trim();
+    const counts=new Map([...categoryIds].map(id=>[id,0]));
+    serviceSearch.placeholder=uiText('directorySearch','타월, 이사, 항공권');
+    const note=$('[data-screen="services"] .coverage-note');
+    note.textContent=uiText('directoryArea','희망 지역은 요청서에 반영됩니다. 제공 가능 여부는 별도 확인이 필요합니다.');
+    const labels=regionNames[document.documentElement.lang.split('-')[0]]?.split('|');
+    Array.from(serviceRegion.options).forEach((option,index)=>{
+      const label=index ? (labels?.[index-1] || option.value) : uiText('nationwide','전국');
+      if(option.textContent!==label)option.textContent=label;
     });
-    $$('[data-service-category]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.serviceCategory===serviceCategory)));
+    let hiddenMatches=0;
+    const byName=serviceSort?.value==='name';
+    modes.forEach(btn=>{
+      btn.setAttribute('aria-pressed',String(btn.dataset.browse===mode));
+      btn.textContent=uiText(modeNames[btn.dataset.browse],btn.dataset.browse)+(btn.dataset.browse==='saved'?' '+savedIds.size:'');
+    });
+    $('.service-facets').hidden=mode!=='fields';
+    goalChoices.hidden=mode!=='goals';
+    note.hidden=!serviceRegion.value || (mode==='fields'&&serviceCategory==='shop') || (mode==='goals'&&goal==='gifts');
+    const queryGoal=discovery.intent(query,Object.fromEntries(goalButtons.map(btn=>{
+      const key=btn.dataset.goal;
+      return [key,uiText(key,key)];
+    })));
+    const goalCounts=new Map(goalButtons.map(btn=>[btn.dataset.goal,0]));
+    const rows=discovery.order(serviceEntries.map(item=>({...item,label:$('strong',item.row).textContent})),
+      mode==='goals'?goal:queryGoal,document.documentElement.lang||'ko',byName);
+    let count=0;
+    for(const {row,category,pending,keywords,id,pin,card,label} of rows){
+      const marked=savedIds.has(id);
+      pin.setAttribute('aria-pressed',String(marked));
+      pin.title=uiText(marked?'unpinService':'pinService',marked?'저장 해제':'저장')+' · '+label;
+      pin.setAttribute('aria-label',pin.title);
+      if(pending)$('b',row).textContent=uiText('pendingBadge','준비 중');
+      const text=[keywords,category,facetLabels.get(category)?.textContent,
+        $('strong',row).textContent,$('em',row)?.textContent,$('small',row)?.textContent].join(' ');
+      const found=queryGoal?discovery.goalKeys(queryGoal).includes(id):discovery.matches(text,query);
+      const excluded=hidePreparing.checked && pending;
+      const inGroup=mode==='goals'?discovery.goalKeys(goal).includes(id):
+        mode==='saved'?savedIds.has(id):serviceCategory==='all'||category===serviceCategory;
+      if(found && excluded && inGroup)hiddenMatches++;
+      const matches=found && !excluded;
+      if(matches){
+        counts.set('all',counts.get('all')+1);
+        counts.set(category,counts.get(category)+1);
+      }
+      if(matches)for(const [key,n] of goalCounts)if(discovery.goalKeys(key).includes(id))goalCounts.set(key,n+1);
+      card.hidden=row.hidden=!matches||!inGroup;
+      if(!card.hidden)count++;
+    }
+    if(list && rows.some(({card},index)=>list.children[index]!==card))list.append(...rows.map(item=>item.card));
+    goalButtons.forEach(btn=>{
+      const key=btn.dataset.goal;
+      btn.textContent=uiText(key,key);
+      btn.dataset.count=String(goalCounts.get(key));
+      btn.setAttribute('aria-pressed',String(goal===key));
+    });
+    facets.forEach(button=>{
+      const id=button.dataset.serviceCategory;
+      button.setAttribute('aria-pressed',String(id===serviceCategory));
+      button.dataset.count=String(counts.get(id));
+      button.setAttribute('aria-label',button.textContent+' · '+counts.get(id));
+      button.setAttribute('aria-controls','serviceResults');
+    });
+
     const status=$('#serviceResultCount');
-    if(status)status.textContent=count?uiText('serviceCount','{count}개 서비스 분야 · {region}').replace('{count}',count).replace('{region}',serviceRegion?.value||uiText('nationwide','전국')):uiText('noServiceResult','일치하는 서비스가 없습니다. 필터를 초기화하거나 검색어를 바꾸세요.');
+    status.textContent=count?uiText('directoryTotal','{count}개 항목').replace('{count}',count):
+      uiText('directoryNone','현재 조건에 맞는 항목이 없습니다.');
+    if(mode==='saved'&&!savedIds.size){
+      status.textContent=uiText('browseEmpty','카드의 책갈피를 누르면 이 기기에 저장됩니다.');
+      emptyDirectory.hidden=false;recoverServices.dataset.action='browse';
+      recoverServices.textContent=uiText('browseBack','전체 둘러보기');return;
+    }
+    const action=window.KorualDiscovery.recovery(count,counts.get('all'),hiddenMatches);
+    emptyDirectory.hidden=!action;
+    recoverServices.dataset.action=action;
+    recoverServices.textContent=action==='all'?uiText('directoryOther','전체에서 {n}개 보기').replace('{n}',counts.get('all')):
+      action==='pending'?uiText('directoryShow','준비 중인 항목 보기'):uiText('directoryClear','검색어 지우기');
   }
-  $$('[data-service-category]').forEach(button=>button.addEventListener('click',()=>{
-    serviceCategory=button.dataset.serviceCategory;filterServices();
+  function snapshotServices(){
+    return {mode,goal,category:serviceCategory,query:serviceSearch.value,region:serviceRegion.value,sort:serviceSort.value,hide:hidePreparing.checked};
+  }
+  function restoreServices(saved={}){
+    mode=modes.some(btn=>btn.dataset.browse===saved.mode)?saved.mode:'fields';
+    goal=discovery.goalKeys(saved.goal).length?saved.goal:'moveIn';
+    serviceCategory=categoryIds.has(saved.category)?saved.category:'all';
+    serviceSearch.value=typeof saved.query==='string'?saved.query.slice(0,100):'';
+    serviceRegion.value=saved.region||'';
+    if(serviceRegion.selectedIndex<0)serviceRegion.selectedIndex=0;
+    serviceSort.value=saved.sort==='name'?'name':'default';
+    hidePreparing.checked=saved.hide===true;
+    filterServices();
+  }
+  function saveServices(push=false){
+    if(location.hash!=='#services')return;
+    history[push?'pushState':'replaceState']({...history.state,services:snapshotServices()},'',location.href);
+  }
+  function updateServices(){filterServices();saveServices();}
+  modes.forEach(btn=>btn.addEventListener('click',()=>{
+    if(mode===btn.dataset.browse)return;
+    mode=btn.dataset.browse;
+    filterServices();saveServices(true);
+  }));
+  facets.forEach(button=>button.addEventListener('click',()=>{
+    const next=button.dataset.serviceCategory;
+    if(serviceCategory===next)return;
+    serviceCategory=next;
+    filterServices();saveServices(true);
   }));
   $$('[data-open-category]').forEach(button=>button.addEventListener('click',()=>{
-    serviceCategory=button.dataset.openCategory;
-    if(serviceSearch)serviceSearch.value='';
-    filterServices();showScreen('services');
+    const region=serviceRegion.value;
+    showScreen('services');
+    restoreServices({category:button.dataset.openCategory,region});
+    saveServices();
   }));
   $('#resetServiceFilters')?.addEventListener('click',()=>{
-    serviceCategory='all';
-    if(serviceSearch)serviceSearch.value='';
-    if(serviceRegion)serviceRegion.value='';
-    if(serviceSort)serviceSort.value='default';
-    filterServices();
+    restoreServices();saveServices();serviceSearch.focus();
   });
-  serviceSearch?.addEventListener('input',filterServices);
-  serviceRegion?.addEventListener('change',filterServices);
-  serviceSort?.addEventListener('change',filterServices);
+  recoverServices.addEventListener('click',()=>{
+    const action=recoverServices.dataset.action;
+    if(action==='all'){mode='fields';serviceCategory='all';}
+    else if(action==='browse'){mode='fields';serviceCategory='all';serviceSearch.value='';}
+    else if(action==='pending')hidePreparing.checked=false;
+    else serviceSearch.value='';
+    filterServices();saveServices(true);
+    const destination=action==='clear'?serviceSearch:list.querySelector('.service-row:not([hidden])');
+    (destination || recoverServices).focus();
+  });
+  serviceSearch.addEventListener('input',updateServices);
+  [serviceRegion,serviceSort,hidePreparing].forEach(el=>el.addEventListener('change',updateServices));
   window.addEventListener('korual:language-changed',()=>{filterServices();renderHome()});
-  filterServices();
-
+  window.addEventListener('korual:screen-changed',e=>{
+    if(e.detail.screen==='services')restoreServices(history.state?.services||{});
+  });
+  // Only controlled choices cross pages. Free text stays in the current history entry.
+  const journeyKey='korual.directory.next';
+  list.addEventListener('click',event=>{
+    const link=event.target.closest('a[data-entry]');
+    if(!link||event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    const {query,...choices}=snapshotServices();
+    try{sessionStorage.setItem(journeyKey,JSON.stringify({choices,until:Date.now()+900000,target:link.hash}));}catch{}
+  });
+  function returningChoices(){
+    try{
+      const key='korual.directory.return';
+      const value=JSON.parse(sessionStorage.getItem(key)||'null');
+      sessionStorage.removeItem(key);
+      if(value?.until>Date.now())return value.choices;
+    }catch{}
+    return {};
+  }
+  if(location.hash==='#services'){restoreServices(history.state?.services||returningChoices());saveServices();}
+  else filterServices();
 
   const quoteList=$('#quoteList');
   const stickyQuoteName=$('#stickyQuoteName');

@@ -1,4 +1,28 @@
 import http from 'node:http';
+import catalog from './api/catalog.js';
+import quote from './api/quote.js';
+import supply from './api/b2b-quote.js';
+
+const endpoints=new Map([['/api/catalog',catalog],['/api/quote',quote],['/api/b2b-quote',supply]]);
+const pages=new Map([['/','/index.html'],['/app','/index.html'],['/product','/product.html'],['/operator','/operator.html']]);
+async function handleApi(endpoint,req,res,url){
+  res.status=code=>{res.statusCode=code;return res;};
+  res.json=value=>{res.setHeader('Content-Type','application/json; charset=utf-8');res.end(JSON.stringify(value));};
+  req.query=Object.fromEntries(url.searchParams);
+  if(req.method==='POST'){
+    if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']||''))return res.status(415).json({ok:false,error:'JSON_REQUIRED'});
+    const chunks=[];
+    let size=0;
+    for await(const chunk of req){
+      size+=chunk.length;
+      if(size>65536)return res.status(413).json({ok:false,error:'BODY_TOO_LARGE'});
+      chunks.push(chunk);
+    }
+    try{req.body=JSON.parse(Buffer.concat(chunks).toString('utf8'));}
+    catch{return res.status(400).json({ok:false,error:'INVALID_JSON'});}
+  }
+  return endpoint(req,res);
+}
 import { readFile, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,7 +114,12 @@ const handler = async (req, res) => {
       return res.end();
     }
 
-    let path = securePath(url.pathname === '/' ? '/index.html' : url.pathname);
+    if(endpoints.has(url.pathname))return await handleApi(endpoints.get(url.pathname),req,res,url);
+    if(url.pathname.startsWith('/operator/api/')||url.pathname.startsWith('/api/')){
+      res.writeHead(503,{'Content-Type':'application/json','Cache-Control':'no-store'});
+      return res.end(JSON.stringify({ok:false,error:'SERVICE_NOT_CONFIGURED'}));
+    }
+    let path = securePath(pages.get(url.pathname)||url.pathname);
     try {
       const info = await stat(path);
       if (info.isDirectory()) path = join(path, 'index.html');

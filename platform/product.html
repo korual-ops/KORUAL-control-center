@@ -121,10 +121,9 @@
       border: 1px solid var(--line); border-radius: var(--r); padding: 16px; font-size: 13px; color: var(--paper);
     }
     .consent input { width: 18px; height: 18px; margin-top: 3px; accent-color: var(--gold); }
-    .privacy { margin-top: 14px; }
-    .privacy th { width: 104px; color: var(--gold-soft); font-weight: 500; font-size: 12px; letter-spacing: 0; text-transform: none; border-bottom: 1px solid var(--ink-line); }
-    .privacy td { color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--ink-line); }
-
+    .privacy { margin-top: 12px; font-size: 12.5px; }
+    .privacy th { width: 110px; color: var(--gold-soft); font-weight: 500; white-space: nowrap; }
+    .privacy td:nth-child(2) { color: var(--muted); white-space:normal;overflow-wrap:anywhere }
     button[type="submit"] {
       justify-self: start; background: var(--gold); color: #151008;
       border: 1px solid var(--gold); border-radius: var(--r); padding: 14px 32px;
@@ -201,61 +200,138 @@
       #quotePrint { display: none; }
       .wrap { padding: 0; max-width: none; }
     }
+  [hidden]{display:none!important}
+    .audience{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    .audience a{display:grid;gap:6px;min-width:0;color:var(--paper);text-decoration:none;padding:clamp(12px,3vw,24px);border:1px solid #45443f;border-radius:14px}
+    .audience span{font-size:13px;color:#cbc6bc;word-break:keep-all}
+    .audience a[aria-current]{background:#27241d;color:#f4d99e;border-color:#ddbf85}
+    .audience a:focus-visible{outline:3px solid #f4d99e;outline-offset:3px}
+    @media screen and (max-width:700px){
+      .hero .spec{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.hero .spec div{padding:10px}.hero .spec dd{font-size:13px;word-break:keep-all}.wrap{padding:0 14px 40px}.hero{gap:13px;padding-bottom:20px}
+      .audience{gap:8px}.audience span{font-size:12px}
+      .block > table,.block > table caption,.block > table tbody,.block > table tr{display:block;width:100%;min-width:0}
+      .block thead{position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}
+      .block tr{border-top:1px solid var(--line);padding:10px 0}
+      .block > table td:nth-child(n){display:flex;justify-content:space-between;gap:12px;white-space:normal;text-align:right;padding:6px 0;border:none;overflow-wrap:anywhere}
+      .block > table td:not([colspan]):before{content:attr(data-label);color:var(--muted);flex-shrink:0}
+      fieldset,form,.grid>*,form>*{min-width:0}.doc-totals{min-width:0!important}#quoteDocumentPanel{overflow:auto}form .grid{grid-template-columns:1fr}input,select,textarea{max-width:100%;font-size:16px}
+    }
+    #availabilityBox{border:1px solid var(--line);border-radius:12px;padding:18px}
+    #quoteRetry{margin:0 14px 0 0}
+    #quoteForm :is(input,select,textarea,button):focus-visible,.block a:focus-visible{outline:3px solid #ecc987;outline-offset:3px}
+    #quoteForm :is(input,select,textarea){font-size:16px}
+    .audience a:hover{border-color:var(--gold-soft)}
+    .audience a[aria-current] b:after{content:" ✓";color:var(--gold-soft)}
+    #quoteStatus:focus{outline:none}
+    @media screen and (max-width:700px){.block .doc-items thead{position:static;clip-path:none;height:auto;width:auto}.block .doc-items td,.block .doc-items th{white-space:normal;display:table-cell;overflow-wrap:anywhere}}
+      .fastAction{display:flex;align-items:center;justify-content:space-between;gap:10px;background:linear-gradient(100deg,#25241e,#161614);padding:16px;border:1px solid #544833;border-radius:14px}
+    .fastAction small{display:block;color:#ddc596;font-size:13px}.fastAction strong{font-size:20px}
+    .fastAction a.buy{margin:0;min-height:46px;display:inline-flex;align-items:center;font-size:15px;text-decoration:none}
+    #quoteTitle{scroll-margin-top:20px}
+    @media(max-width:380px){.fastAction{padding:12px}.fastAction strong{font-size:16px}.fastAction a.buy{padding:10px;font-size:14px}}
+      .crossNav{display:flex;gap:14px;align-items:center}
+    .crossNav a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none;font-size:14px;color:var(--paper)}
+    .crossNav a:hover{color:var(--gold-soft)}
+    @media(max-width:380px){header.top{flex-wrap:wrap;gap:4px}.crossNav{gap:10px}.crossNav a{font-size:13px}}
+    .supplyBrief{margin-top:18px;font-size:15px}.supplyBrief p{color:var(--muted);font-size:14px;margin:4px 0}
+    .estimate{min-width:0;border:1px solid #665435;border-radius:18px;padding:clamp(18px,3vw,32px);background:linear-gradient(130deg,#262219,#151515 72%);align-self:center}
+    .estimateTop{display:flex;align-items:center;justify-content:space-between;font:12px Georgia,serif;letter-spacing:.12em;color:var(--gold-soft)}
+    .estimateTop a{letter-spacing:0;color:var(--gold-soft);padding:9px 0}
+    .estimate h2{font:600 clamp(18px,2vw,22px)/1.45 var(--sans);margin:12px 0 16px;letter-spacing:-.04em}
+    #tierChoices{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+    #tierChoices button{min-height:48px;background:#151515;border:1px solid #605746;color:var(--paper);font:500 15px var(--sans);padding:4px;border-radius:9px;cursor:pointer}
+    #tierChoices button[aria-pressed=true]{background:var(--gold-soft);color:#17140e;font-weight:700}
+    #tierChoices button:focus-visible,.estimate a:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
+    #estimateLive{margin-top:22px;padding-top:18px;border-top:1px solid var(--line);display:grid;gap:4px;font-size:15px;color:var(--gold-soft);font-variant-numeric:tabular-nums}
+    #estimateTotal{color:var(--paper);font-size:clamp(30px,4vw,41px);line-height:1.3;letter-spacing:-.035em}
+    .estimateTerms{display:flex;flex-wrap:wrap;gap:4px 12px}
+    .estimateTerms span{white-space:nowrap}
+    .estimateTerms,.estimateFoot{text-wrap:balance;font-size:13px;color:#cec7b9;margin:10px 0;word-break:keep-all}
+    .estimateFoot{text-align:center;margin-bottom:0}
+    #quoteForm [aria-invalid="true"]{border-color:#eab6b8}
+    .quoteFieldError{display:block;color:#ffc5bc;font-size:13px;font-weight:400;margin-top:5px}
+    #estimateContinue{width:100%;display:flex;justify-content:center;align-items:center;min-height:50px;border-radius:10px;background:var(--gold-soft);color:#1e190e;font-weight:700;text-decoration:none}
+    #selectedQuote{font-size:17px;background:#252119;border-left:3px solid var(--gold);padding:14px;color:var(--gold-soft);word-break:keep-all}
+    #quoteTitle,#b2bTitle{scroll-margin-top:22px}
+    #tierRows tr[data-selected]{background:#282218}
+    @media(max-width:780px){
+      .top .brand{font-size:17px;letter-spacing:.23em}header.top{padding:14px 0 10px;align-items:center;flex-wrap:wrap;gap:5px}.crossNav{gap:10px}.crossNav a{font-size:13px}
+      .hero:has(.estimate:not([hidden])){grid-template-columns:1fr;padding-top:18px;gap:14px}
+      .hero:has(.estimate:not([hidden])) :is(.eyebrow,.lede,.supplyBrief p){display:none}
+      .hero:has(.estimate:not([hidden])) h1{font-size:26px;line-height:1.32;margin:0 0 16px}
+      .supplyBrief{margin:10px 0 0}.hero .audience a{padding:12px}
+      .estimate{padding:16px}.estimate h2{margin:6px 0 12px}#estimateLive{margin-top:14px;padding-top:14px}
+    }
   </style>
 </head>
 <body>
   <div class="wrap" data-korual-storefront>
     <header class="top">
-      <a class="brand" href="/">KORUAL</a>
-      <small>상품 13 · KORUAL BATH TOWEL</small>
+      <a class="brand" href="/#home">KORUAL</a>
+      <nav aria-label="코루알 메뉴" class="crossNav"><a href="/#home">홈</a><a id="returnServices" href="/#services">서비스</a><a href="/#profile">내 정보</a></nav>
     </header>
 
     <section class="hero" aria-labelledby="productTitle">
       <div class="hero-copy">
         <p class="eyebrow">Hotel textile · Living</p>
         <h1 id="productTitle">호텔의 타월을,<br><em>매일 쓰는 자리로.</em></h1>
-        <p class="lede">
-          코마 40수 무지 180g, 백색에 텍스트 KORUAL 자수를 넣은 호텔 타월입니다.
-          상상패키지 5호 박스와 스티커로 포장해 보냅니다.
-        </p>
-        <dl class="spec">
+      <p class="lede">구매 목적에 맞는 구성을 선택하세요.</p>
+      <nav class="audience" aria-label="구매 유형">
+        <a href="#retail"><b>개인 구매</b><span>KORUAL 자수 · 개별 포장</span></a>
+        <a href="#business"><b>숙소 납품</b><span>흰색 무자수 · 대량 견적</span></a>
+      </nav>
+      <div data-audience="retail"><div class="fastAction" id="retailAction" hidden><div><small>선물용 단품 · 1장</small><strong id="singlePrice"></strong></div><a id="singleLink" class="buy" target="_blank" rel="noopener">공식몰 구매 ↗</a></div></div>
+      <div data-audience="business" hidden class="supplyBrief">
+        <strong>숙소용 흰색 무자수 타월</strong>
+        <p>수량을 선택하면 납품 금액과 장당 단가를 확인할 수 있습니다.</p>
+      </div>
+        <dl class="spec" data-audience="retail">
           <div><dt>원단</dt><dd>코마 40수 무지 180g</dd></div>
           <div><dt>색상</dt><dd>백색 · KORUAL 텍스트 자수</dd></div>
           <div><dt>포장</dt><dd>5호 박스(24×18×6) + 스티커</dd></div>
-          <div><dt>출고</dt><dd>결제 후 3영업일 (B2B)</dd></div>
+          <div><dt>재고·배송</dt><dd>공식몰에서 확인</dd></div>
         </dl>
         <p id="catalogStatus" role="status" aria-live="polite" data-state="loading">가격표를 불러오는 중입니다.</p>
       </div>
-      <figure class="hero-shot">
+      <figure class="hero-shot" data-audience="retail">
         <img src="/assets/product-13-bath-towel.jpg" alt="검은 대리석 케이스에 담긴 화이트 호텔 타월과 골드 KORUAL 자수" width="1000" height="1000" decoding="async" />
       </figure>
+      <section class="estimate" data-audience="business" aria-labelledby="estimateTitle" hidden>
+        <div class="estimateTop"><span>01 &nbsp; / &nbsp; HOSPITALITY</span><a href="#b2bTitle">단가표 ↓</a></div>
+        <h2 id="estimateTitle">필요한 수량을 선택하세요</h2>
+        <div id="tierChoices" role="group" aria-labelledby="estimateTitle"></div>
+        <div id="estimateLive" aria-live="polite" aria-atomic="true">
+          <span id="estimateUnits">가격 확인 중</span>
+          <strong id="estimateTotal"></strong>
+        </div>
+        <p class="estimateTerms" id="estimateTerms"></p>
+        <a id="estimateContinue" class="buy" href="#quoteTitle">접수 방법 확인 ↓</a>
+        <p class="estimateFoot">견적 요청 단계에서는 결제되지 않습니다.</p>
+      </section>
     </section>
 
-    <section class="block" aria-labelledby="variantsTitle">
+    <section class="block" data-audience="retail" aria-labelledby="variantsTitle">
       <h2 id="variantsTitle">구성과 가격</h2>
-      <p class="hint">가격은 서버의 카탈로그(GET /api/catalog)에서 그대로 옮겨 표시합니다. 페이지에 적힌 숫자가 따로 있지 않습니다.</p>
+      <p class="hint">구성별 가격을 비교하고 공식 스토어에서 옵션과 배송비를 확인하세요.</p>
       <table>
-        <caption>1장 구성은 판매 중이고, 2장·4장 세트는 판매 준비 중입니다.</caption>
+        <caption>선물용 타월 구성별 가격과 판매 상태</caption>
         <thead><tr><th scope="col">구성</th><th scope="col">가격</th><th scope="col">장당</th><th scope="col">상태</th><th scope="col">단품가 대비</th><th scope="col">구매</th></tr></thead>
         <tbody id="variantRows">
           <tr><td colspan="6">가격표를 불러오는 중입니다.</td></tr>
         </tbody>
       </table>
-      <p class="note">
-        결제는 이 화면에서 하지 않습니다. 아래 구매 채널에서 진행되고,
-        이 페이지는 가격과 구성을 확인하는 곳입니다.
-      </p>
+      
     </section>
 
-    <section class="block" aria-labelledby="buyTitle">
+    <section class="block" data-audience="retail" aria-labelledby="buyTitle">
       <h2 id="buyTitle">구매 채널</h2>
-      <p class="hint">확인된 공식 채널만 연결합니다. 확인되지 않은 채널은 링크를 만들지 않습니다.</p>
+      <p class="hint">공식 스토어에서 주문과 결제를 진행하세요.</p>
       <div id="buyChannel">
         <p class="note">구매 채널을 불러오는 중입니다.</p>
       </div>
     </section>
 
-    <section class="block" aria-labelledby="b2bTitle">
+    <section class="block" data-audience="business" aria-labelledby="b2bTitle">
       <h2 id="b2bTitle">호텔·숙소 B2B 단가표</h2>
       <p class="hint">VAT 별도, 배송비 포함, 결제 후 3영업일 출고 기준입니다. 아래 수량만 단가가 정해져 있습니다.</p>
       <table>
@@ -269,14 +345,20 @@
       <ul class="terms" id="b2bTerms"></ul>
     </section>
 
-    <section class="block" aria-labelledby="quoteTitle">
-      <h2 id="quoteTitle">B2B 견적 요청</h2>
+    <section class="block" data-audience="business" aria-labelledby="quoteTitle">
+      <h2 id="quoteTitle" tabindex="-1">납품 정보 입력</h2>
+      <p id="selectedQuote" aria-live="polite" hidden></p>
       <p class="hint">
         요청을 남기면 담당자가 납품 일정을 확인한 뒤 연락드립니다.
         이 화면에서는 결제가 일어나지 않습니다.
       </p>
 
-      <form id="quoteForm" autocomplete="on" novalidate>
+      <div id="availabilityBox">
+        <p id="quoteAvailability" role="status">온라인 견적 접수 가능 여부를 확인하고 있습니다.</p>
+        <button type="button" id="quoteRetry" hidden>다시 확인</button>
+        <a href="mailto:korual@naver.com" style="color:var(--gold-soft)">이메일 문의</a>
+      </div>
+      <form hidden id="quoteForm" autocomplete="on" novalidate>
         <div class="grid">
           <label>회사·숙소명
             <input name="company" maxlength="60" required placeholder="예: 호텔오라 인천" autocomplete="organization" />
@@ -305,7 +387,7 @@
         </label>
 
         <div class="consent">
-          <input type="checkbox" name="consent" id="quoteConsent" value="true" />
+          <input aria-labelledby="consentSentence" type="checkbox" name="consent" id="quoteConsent" value="true" />
           <div>
             <strong id="consentSentence">위 개인정보 수집·이용 안내를 확인했으며, 견적 안내를 위한 수집·이용에 동의합니다. (보유 180일)</strong>
             <table class="privacy">

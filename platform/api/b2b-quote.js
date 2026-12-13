@@ -58,6 +58,9 @@ export function createB2BQuoteHandler(options) {
 
   function rateLimited(ip) {
     const now = clock().getTime();
+    if (buckets.size >= 1024) {
+      for (const [key, value] of buckets) if (now - value.started >= windowMs) buckets.delete(key);
+    }
     const bucket = buckets.get(ip);
     if (!bucket || now - bucket.started >= windowMs) {
       buckets.set(ip, { started: now, count: 1 });
@@ -70,7 +73,11 @@ export function createB2BQuoteHandler(options) {
   async function handle(req, res) {
     res.setHeader?.('Cache-Control', 'no-store');
 
-    if (!String(env.KORUAL_B2B_QUOTE_ENABLED || '').toLowerCase().startsWith('true')) {
+    const enabled = String(env.KORUAL_B2B_QUOTE_ENABLED || '').trim().toLowerCase() === 'true';
+    if (req.method === 'GET' && req.query?.availability === '1') {
+      return res.status(200).json({ accepting: enabled && Boolean(store.configured) });
+    }
+    if (!enabled) {
       return res.status(503).json({ ok: false, error: 'FEATURE_DISABLED' });
     }
     if (req.method !== 'POST') {
@@ -112,6 +119,8 @@ export function createB2BQuoteHandler(options) {
   return { handle: handle, store: store };
 }
 
+let instance;
 export default function handler(req, res) {
-  return createB2BQuoteHandler().handle(req, res);
+  if (!instance) instance = createB2BQuoteHandler();
+  return instance.handle(req, res);
 }

@@ -17,7 +17,8 @@
         <button type="button" data-ui-screen="match">AI 매칭</button>
         <button type="button" data-ui-screen="services">서비스</button>
         <button type="button" data-ui-screen="quotes">견적</button>
-        <button type="button" data-ui-screen="bookings">예약</button>`;
+        <button type="button" data-ui-screen="bookings">예약</button>
+        <button type="button" data-ui-screen="profile">내 정보</button>`;
       header.insertBefore(nav,headerRight);
       nav.addEventListener('click',(e)=>{
         const btn=e.target.closest('[data-ui-screen]');

@@ -149,3 +149,16 @@ test('the console reaches only /operator/api, and holds no secret', () => {
   assert.match(html, /id="loginForm"/);
   assert.match(html, /noindex/);
 });
+
+test('Excel copy converts KST dates and towel counts, preserving totals without contacts', () => {
+  const record = {'주문ID':'ORD-01','주문일':'2026-12-12T15:00:00Z','채널':'자사몰',SKU:'P000000N-2','수량':2,'결제금액':'75,600','배송상태':'출고준비','고객연락처':'private','메모':'secret'};
+  const run = (...records) => ui.excelOrders({ok:true,records});
+  const bulk = {...record,SKU:'P000000N-B2B10','채널':'B2B','수량':10,'결제금액':85000,'배송상태':'취소'};
+  assert.equal(run(record,bulk).text,'2026-12-13\tCafe24\tORD-01\tP000000N-2\t1\t75600\t배송준비\r\n2026-12-13\tB2B\tORD-01\tP000000N-B2B10\t1\t85000\t취소');
+  for (const change of [{'수량':3},{'주문ID':'=123'},{'결제금액':'bad'},{SKU:'unknown'},{'배송상태':'환불신청'},{'주문일':'2026-02-30'}])
+    assert.ok(run({...record,...change}).error);
+  assert.ok(run(record,{...record,'배송상태':'취소'}).error);
+  assert.ok(run(...Array(201).fill(record)).error);
+  assert.ok(ui.excelOrders({ok:true,records:[record],total:2}).error);
+  assert.ok(ui.excelOrders({ok:false,records:[record]}).error);
+});

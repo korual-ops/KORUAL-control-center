@@ -259,6 +259,8 @@
   }
 
   function render() {
+    // The interactive storefront already owns its rows, chips and history bindings.
+    if (document.querySelector('#serviceResults[data-rendered]')) return false;
     var mounted = false;
     mounted = replaceChildren(document.querySelector('.new-category-grid'), categoryCardsHtml()) || mounted;
     mounted = replaceChildren(document.querySelector('.service-list'), serviceRowsHtml()) || mounted;
