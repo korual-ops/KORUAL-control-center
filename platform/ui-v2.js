@@ -31,32 +31,6 @@
       });
     }
 
-    // One-tap intent starters under the hero.
-    if(heroCopy&&!heroCopy.querySelector('.hero-quick')){
-      const quick=document.createElement('div');
-      quick.className='hero-quick';
-      quick.setAttribute('aria-label','빠른 요청');
-      quick.innerHTML=`
-        <button type="button" data-quick-prompt="다음 달 이사와 입주청소, 인터넷 설치를 함께 비교해줘">이사 한 번에</button>
-        <button type="button" data-quick-prompt="에어컨 설치와 세척 가격을 비교해줘">에어컨</button>
-        <button type="button" data-quick-prompt="3박 4일 여행 항공과 숙박, 공항 이동을 비교해줘">여행 계획</button>
-        <button type="button" data-quick-prompt="우리 집에 필요한 생활 서비스를 예산 중심으로 추천해줘">생활 추천</button>`;
-      const foot=heroCopy.querySelector('.new-hero-foot');
-      if(foot) heroCopy.insertBefore(quick,foot);
-      else heroCopy.appendChild(quick);
-
-      quick.addEventListener('click',(e)=>{
-        const btn=e.target.closest('[data-quick-prompt]');
-        if(!btn)return;
-        const prompt=btn.dataset.quickPrompt;
-        const open=document.querySelector('[data-open-screen="match"]');
-        if(open) open.click(); else location.hash='#match';
-        requestAnimationFrame(()=>{
-          const input=document.querySelector('#matchInput');
-          if(input){input.value=prompt;input.focus();input.dispatchEvent(new Event('input',{bubbles:true}))}
-        });
-      });
-    }
 
     // Decorative 3D brand object. CSS only; hidden from assistive tech.
     if(!hero.querySelector('.korual-hero-visual')){
