@@ -41,7 +41,7 @@
         }
         localStorage.setItem("korual_user", JSON.stringify(res.data.user));
         localStorage.setItem("korual_token", res.data.token);
-        location.href = "dashboard.html";
+        location.href = "/cc/dashboard.html";
       })
       .catch(function (err) {
         btn.disabled = false;

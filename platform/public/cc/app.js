@@ -7,7 +7,7 @@
   var user = null;
   try { user = JSON.parse(localStorage.getItem("korual_user") || "null"); } catch (e) { user = null; }
 
-  if (!token || !user) { location.replace("index.html"); return; }
+  if (!token || !user) { location.replace("/cc/"); return; }
 
   var $ = function (s) { return document.querySelector(s); };
   var won = function (n) { return (n || 0).toLocaleString("ko-KR") + "원"; };
@@ -39,7 +39,7 @@
         body: JSON.stringify({ target: "logout", token: t })
       }).catch(function () {});
     }
-    location.replace("index.html");
+    location.replace("/cc/");
   });
 
   function rowCells(values) {

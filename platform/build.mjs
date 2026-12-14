@@ -1,4 +1,4 @@
-import { rm, mkdir, copyFile, readFile, writeFile } from 'node:fs/promises';
+import { rm, mkdir, cp, copyFile, readFile, writeFile } from 'node:fs/promises';
 import { toBrowserModule } from '../shared/quote-trust-build.mjs';
 
 const base = new URL('./', import.meta.url);
@@ -70,9 +70,13 @@ for (const file of assets) {
   await copyFile(new URL(file, base), new URL(file, dist));
 }
 
+// The control center app (login + dashboard on the ops sheet v2). Served at
+// /cc by the rewrite in vercel.json; the files stay plain so no bundler runs.
+await cp(new URL('./public/cc/', base), new URL('./dist/cc/', base), { recursive: true });
+
 // The quote source/fee/expiry engine is shared with the Node tests and the edge
 // function; the browser gets a generated classic script (see shared/quote-trust.mjs).
 const trust = await readFile(new URL('../shared/quote-trust.mjs', import.meta.url), 'utf8');
 await writeFile(new URL('./dist/quote-trust.js', base), toBrowserModule(trust));
 
-console.log(`KORUAL production build complete: ${files.length} assets + quote-trust.js + ${assets.length} images`); // success-flow-2026-10-02
+console.log(`KORUAL production build complete: ${files.length} assets + cc app + quote-trust.js + ${assets.length} images`); // success-flow-2026-10-02

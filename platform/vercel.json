@@ -44,6 +44,14 @@
       "destination": "/product.html"
     },
     {
+      "source": "/cc",
+      "destination": "/cc/index.html"
+    },
+    {
+      "source": "/cc/",
+      "destination": "/cc/index.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

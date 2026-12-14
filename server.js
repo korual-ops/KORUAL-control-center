@@ -9,6 +9,7 @@ import { createOperatorRouter } from './platform/lib/operator/operator-router.mj
 import { createOperatorService } from './platform/lib/operator/operator-service.mjs';
 import { publicCatalog } from './platform/lib/catalog.mjs';
 import { createB2BQuoteHandler } from './platform/api/b2b-quote.js';
+import quoteEndpoint from './platform/api/quote.js';
 import { createMemoryIdempotencyStore, createSupabaseIdempotencyStore } from './platform/lib/idempotency-store.mjs';
 import { idempotency } from './platform/lib/idempotency-middleware.mjs';
 
@@ -17,6 +18,10 @@ app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use(express.static('public'));
 app.use('/travel', express.static('korual-travel-mvp'));
+// 컨트롤센터 앱(로그인·대시보드). Vercel 프로젝트는 rootDirectory가 platform이라
+// platform/build.mjs가 public/cc를 dist/cc로 내보내고, 이 저장소에서 Node로 직접
+// 띄울 때는 이 마운트가 같은 파일을 서비스한다.
+app.use('/cc', express.static('platform/public/cc'));
 
 const PORT = process.env.PORT || 8080;
 const SUPABASE_URL = process.env.SUPABASE_URL;
@@ -276,6 +281,9 @@ app.get('/api/catalog', (_req, res) => {
 // Vercel 함수(platform/api/b2b-quote.js)와 같은 핸들러를 쓴다.
 const b2bQuoteEndpoint = createB2BQuoteHandler({ env: process.env });
 app.all('/api/b2b-quote', (req, res) => b2bQuoteEndpoint.handle(req, res));
+
+// 견적 조회(동일 출처). platform/api/quote.js가 Vercel 함수이자 이 라우트의 본체다.
+app.all('/api/quote', (req, res) => quoteEndpoint(req, res));
 
 // 초안 06의 두 화면. 정적 파일이 platform/에 있고 이 호스트는 그 디렉터리를
 // 서비스하지 않으므로, 페이지만 직접 내보낸다. /operator/api는 아래 BFF가 맡는다.
