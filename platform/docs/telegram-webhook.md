@@ -40,6 +40,11 @@ work/telegram_inbox.py worker → 기존 라우팅(work/korual.py)으로 답 →
 `work/` 두 파일은 저장소 밖 운영 스크립트다(`work/korual.py`와 같은 자리). 이 PR은
 그 내용을 바꾸지 않는다 — 아래 전환 단계에서 대표 승인 뒤에 쓴다.
 
+초안의 검증(이 PR을 만든 환경): `python3 work/test_platform.py` 52 통과·0 실패,
+`node platform/test/telegram-webhook.test.js` 15 통과·0 실패, 그리고 SQL을 적용하지 않은
+상태에서 `work/telegram_inbox.py check`와 웹훅 모드 `check.sh`가 조용히 1이 아니라
+2(확인 실패)로 끝나는 것을 확인했다 — 테이블이 없을 때 침묵하지 않는다.
+
 ## 배포 순서
 
 아래는 전부 **대표 승인 뒤**에 한다. 1~6은 순서를 바꾸지 않는다.
@@ -63,6 +68,11 @@ work/telegram_inbox.py worker → 기존 라우팅(work/korual.py)으로 답 →
    - `scheduled-actions/🔔-주문-견적-알림/action.md`의 `python3 work/korual.py tg worker`를
      `python3 work/telegram_inbox.py worker`로 바꾼다(1곳).
    - `state/telegram_transport.json`에 `{"mode": "webhook"}`을 쓴다.
+   - check.sh는 예약 작업 폴더를 cwd로 실행되므로, 초안은 `$0` 기준으로 작업 루트를 찾아
+     `work/telegram_inbox.py`를 부른다(경로가 어긋나면 모드가 비어 폴링으로 떨어진다 —
+     실행 뒤 `TELEGRAM_TRANSPORT=webhook sh check.sh; echo $?`로 2가 나오는지 먼저 확인).
+   - 작업 루트에서 `python3 work/telegram_inbox.py worker`를 한 번 손으로 돌려
+     "없으면 0, 있으면 답"인지 확인한다(이 시점에는 대기 행이 없어 조용해야 한다).
    - 이 시점부터 check.sh는 getUpdates를 부르지 않는다(웹훅 등록 전 메시지는 텔레그램이
      보관하다가 등록 순간 웹훅으로 밀어 준다 — `drop_pending_updates`는 쓰지 않는다).
 5. **웹훅 등록**
