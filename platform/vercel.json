@@ -65,6 +65,10 @@
       "destination": "/cc/index.html"
     },
     {
+      "source": "/simulator",
+      "destination": "/simulator.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
