@@ -21,7 +21,8 @@
       trustTitle:'파트너 신뢰 정보',trustReason:'추천 근거를 확인할 수 있습니다.',identityVerify:'본인/업체 검증',userRating:'이용자 평점',reviewCount:'리뷰 수',avgResponse:'평균 응답',completedJobs:'완료 건수',expectedPrice:'예상 가격',recommendRule:'추천 원칙',recommendRuleDesc:'Trust Score는 검증 상태·평점·리뷰·응답성과 운영 데이터를 바탕으로 비교용으로 표시합니다. 베타 파트너 데이터이며, 결제나 예약을 자동 승인하지 않습니다.',confirm:'확인',
       bookingInfo:'예약 정보 입력',selectedService:'선택 서비스',selectedQuote:'선택 견적',name:'이름',namePlaceholder:'예약자 이름',phone:'연락처',region:'서비스 지역',regionPlaceholder:'예: 인천 영종도',desiredDate:'희망일',bookingNote:'베타 예약 정보는 KORUAL Supabase에 저장됩니다. 결제는 아직 발생하지 않습니다.',saveBooking:'예약 요청 저장',
       home:'홈',aiMatch:'AI매칭',quote:'견적',profile:'내정보',
-      metaConnect:'서비스가 하나의 공간에서 연결됩니다.',tapNode:'노드를 눌러 바로 이동'
+      metaConnect:'서비스가 하나의 공간에서 연결됩니다.',tapNode:'노드를 눌러 바로 이동',
+      partner:'파트너'
     },
     en:{
       languageTitle:'Choose language',languageNote:'Your language choice is saved on this device.',
@@ -40,7 +41,8 @@
       trustTitle:'Partner Trust Passport',trustReason:'Review why this partner was recommended.',identityVerify:'Identity / business verification',userRating:'User rating',reviewCount:'Reviews',avgResponse:'Average response',completedJobs:'Completed jobs',expectedPrice:'Estimated price',recommendRule:'Recommendation rules',recommendRuleDesc:'Trust Score is shown for comparison using verification, ratings, reviews, response time, and operating data. This is beta partner data and does not auto-approve payment or booking.',confirm:'Done',
       bookingInfo:'Booking details',selectedService:'Selected service',selectedQuote:'Selected quote',name:'Name',namePlaceholder:'Booking name',phone:'Phone',region:'Service area',regionPlaceholder:'e.g. Incheon, Yeongjong',desiredDate:'Preferred date',bookingNote:'Beta booking information is stored in KORUAL Supabase. No payment is charged yet.',saveBooking:'Save booking request',
       home:'Home',aiMatch:'AI Match',quote:'Quotes',profile:'Profile',
-      metaConnect:'Services connect in one shared space.',tapNode:'Tap a node to enter'
+      metaConnect:'Services connect in one shared space.',tapNode:'Tap a node to enter',
+      partner:'Partner'
     },
     ja:{
       languageTitle:'言語を選択',languageNote:'選択した言語はこの端末に保存されます。',
@@ -59,7 +61,8 @@
       trustTitle:'パートナー信頼情報',trustReason:'おすすめ理由を確認できます。',identityVerify:'本人/事業者認証',userRating:'利用者評価',reviewCount:'レビュー数',avgResponse:'平均応答',completedJobs:'完了件数',expectedPrice:'見積価格',recommendRule:'おすすめ基準',recommendRuleDesc:'Trust Scoreは認証状態、評価、レビュー、応答性、運用データをもとに比較用として表示します。ベータ用データで、決済や予約を自動承認しません。',confirm:'確認',
       bookingInfo:'予約情報入力',selectedService:'選択サービス',selectedQuote:'選択見積',name:'名前',namePlaceholder:'予約者名',phone:'連絡先',region:'サービス地域',regionPlaceholder:'例：仁川 永宗島',desiredDate:'希望日',bookingNote:'ベータ予約情報はKORUAL Supabaseに保存されます。まだ決済は発生しません。',saveBooking:'予約依頼を保存',
       home:'ホーム',aiMatch:'AIマッチ',quote:'見積',profile:'マイページ',
-      metaConnect:'サービスが一つの空間でつながります。',tapNode:'ノードをタップして移動'
+      metaConnect:'サービスが一つの空間でつながります。',tapNode:'ノードをタップして移動',
+      partner:'パートナー'
     },
     zh:{
       languageTitle:'选择语言',languageNote:'所选语言将保存在此设备上。',
@@ -78,7 +81,8 @@
       trustTitle:'伙伴信任信息',trustReason:'查看此伙伴被推荐的原因。',identityVerify:'身份/商家认证',userRating:'用户评分',reviewCount:'评价数量',avgResponse:'平均响应',completedJobs:'完成订单',expectedPrice:'预计价格',recommendRule:'推荐原则',recommendRuleDesc:'Trust Score基于认证状态、评分、评价、响应速度和运营数据用于比较。当前为Beta伙伴数据，不会自动批准支付或预约。',confirm:'确认',
       bookingInfo:'填写预约信息',selectedService:'已选服务',selectedQuote:'已选报价',name:'姓名',namePlaceholder:'预约人姓名',phone:'联系电话',region:'服务地区',regionPlaceholder:'例如：仁川 永宗岛',desiredDate:'期望日期',bookingNote:'Beta预约信息将保存至KORUAL Supabase，目前不会产生付款。',saveBooking:'保存预约请求',
       home:'首页',aiMatch:'AI匹配',quote:'报价',profile:'我的',
-      metaConnect:'所有服务在同一空间连接。',tapNode:'点击节点进入'
+      metaConnect:'所有服务在同一空间连接。',tapNode:'点击节点进入',
+      partner:'伙伴'
     },
     vi:{
       languageTitle:'Chọn ngôn ngữ',languageNote:'Ngôn ngữ đã chọn sẽ được lưu trên thiết bị này.',
@@ -97,7 +101,8 @@
       trustTitle:'Hồ sơ uy tín đối tác',trustReason:'Xem lý do đối tác này được đề xuất.',identityVerify:'Xác minh danh tính/doanh nghiệp',userRating:'Điểm người dùng',reviewCount:'Số đánh giá',avgResponse:'Phản hồi trung bình',completedJobs:'Đơn đã hoàn tất',expectedPrice:'Giá dự kiến',recommendRule:'Nguyên tắc đề xuất',recommendRuleDesc:'Trust Score dùng trạng thái xác minh, điểm đánh giá, review, tốc độ phản hồi và dữ liệu vận hành để so sánh. Đây là dữ liệu đối tác Beta và không tự động phê duyệt thanh toán hoặc đặt lịch.',confirm:'Xác nhận',
       bookingInfo:'Nhập thông tin đặt lịch',selectedService:'Dịch vụ đã chọn',selectedQuote:'Báo giá đã chọn',name:'Họ tên',namePlaceholder:'Tên người đặt',phone:'Điện thoại',region:'Khu vực dịch vụ',regionPlaceholder:'Ví dụ: Incheon, Yeongjong',desiredDate:'Ngày mong muốn',bookingNote:'Thông tin đặt lịch Beta được lưu trong KORUAL Supabase. Chưa phát sinh thanh toán.',saveBooking:'Lưu yêu cầu đặt lịch',
       home:'Trang chủ',aiMatch:'AI Match',quote:'Báo giá',profile:'Cá nhân',
-      metaConnect:'Các dịch vụ kết nối trong cùng một không gian.',tapNode:'Chạm vào nút để mở'
+      metaConnect:'Các dịch vụ kết nối trong cùng một không gian.',tapNode:'Chạm vào nút để mở',
+      partner:'Đối tác'
     }
   };
 
@@ -183,14 +188,17 @@
     '예약 요청 저장':'saveBooking','취소':'cancel','검증':'verified','홈':'home','서비스':'service','AI 매칭':'aiMatch','AI매칭':'aiMatch','견적':'quote','예약':'booking','내정보':'profile'
   };
 
+  /* Korean is the language of the page. Only the sentences listed below are in
+   * the dictionary while the rest of the copy is Korean only, so following the
+   * browser locale translated a handful of sentences and left the page in two
+   * languages at once: on 2026-12-15 an English-locale browser showed the home
+   * recommendation card as "No request yet / Tell us what service you need."
+   * under Korean copy. A visitor's own choice in the language sheet is the one
+   * thing that changes the language; a browser setting is not. */
   let lang='ko';
   try{
     const saved=localStorage.getItem(STORAGE_KEY);
     if(supported.includes(saved)) lang=saved;
-    else {
-      const browser=(navigator.language||'ko').toLowerCase();
-      if(browser.startsWith('en'))lang='en'; else if(browser.startsWith('ja'))lang='ja'; else if(browser.startsWith('zh'))lang='zh'; else if(browser.startsWith('vi'))lang='vi';
-    }
   }catch(_){}
 
   function setText(el,value,mode){

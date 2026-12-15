@@ -2505,10 +2505,10 @@
       const recovery=state.booking.confirmation?.recovery_status==='action_required'||state.booking.confirmation?.action_required===true;
       card.innerHTML=recovery
         ?'<div class="recommend-badge">!</div><div><small>확인 필요</small><strong>'+escapeHtml(state.booking.service)+' 예약의 대안을 확인하세요.</strong><p>업체 확인 지연 또는 거절 상태입니다. 기존 조건으로 다시 비교할 수 있습니다.</p></div><button type="button" data-open-screen="bookings">→</button>'
-        :'<div class="recommend-badge">B</div><div><small>예약 진행 중</small><strong>'+escapeHtml(state.booking.service)+' 예약을 확인하세요.</strong><p>'+escapeHtml(state.booking.quote?.name||'Partner')+' · '+escapeHtml(state.booking.id)+'</p></div><button type="button" data-open-screen="bookings">→</button>';
+        :'<div class="recommend-badge">B</div><div><small>예약 진행 중</small><strong>'+escapeHtml(state.booking.service)+' 예약을 확인하세요.</strong><p>'+escapeHtml(state.booking.quote?.name||uiText('partner','파트너'))+' · '+escapeHtml(state.booking.id)+'</p></div><button type="button" data-open-screen="bookings">→</button>';
     }else if(state.currentRequest){
       const request=state.currentRequest;
-      const summary=[request.region||uiText('areaMissing','지역 미입력'),request.desiredDate||uiText('dateMissing','일정 미지정'),state.preferences.budgetCap?Number(state.preferences.budgetCap).toLocaleString('ko-KR')+' KRW':uiText('budgetMissing','예산 미지정')];
+      const summary=[request.region||uiText('areaMissing','지역 미입력'),request.desiredDate||uiText('dateMissing','일정 미지정'),state.preferences.budgetCap?Number(state.preferences.budgetCap).toLocaleString('ko-KR')+uiText('won','원'):uiText('budgetMissing','예산 미지정')];
       card.innerHTML='<div class="recommend-badge">↻</div><div><small>이어서 비교</small><strong>'+escapeHtml(uiText('resumeSentence','{service} 조건을 이어서 사용하세요.').replace('{service}',request.service))+'</strong><p>'+summary.map(escapeHtml).join(' · ')+'</p><small>원문은 장기 저장하지 않습니다. 새로고침 후에는 상세 조건을 확인해주세요.</small></div><button type="button" id="resumeRequest">조건 수정</button>';
     }else{
       card.innerHTML='<div class="recommend-badge">AI</div><div><small>아직 요청이 없어요</small><strong>필요한 서비스를 입력해보세요.</strong><p>최근 요청을 기반으로 다음 행동을 여기에 추천합니다.</p></div><button type="button" data-open-screen="match">→</button>';
