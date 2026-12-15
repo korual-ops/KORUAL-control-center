@@ -11,6 +11,11 @@
 const MAX_EXCLUDES = 8;
 const MAX_BUNDLE = 8;
 const PRIORITY = new Set(['balanced', 'price', 'trust', 'speed']);
+/** The quote statuses a customer may be shown. Keep in step with the CHECK on
+ * public.provider_quotes (INVITED, SUBMITTED, SHORTLISTED, ACCEPTED, REJECTED,
+ * EXPIRED): a submitted or shortlisted quote is one the customer can compare,
+ * while INVITED/ACCEPTED/REJECTED/EXPIRED are not for comparison. */
+export const QUOTABLE_STATUSES = Object.freeze(['SUBMITTED', 'SHORTLISTED']);
 
 function cfg() {
   const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
@@ -88,10 +93,15 @@ async function handleQuotes(body) {
   }
 
   // 2) 유효한 견적
+  // provider_quotes.status는 INVITED/SUBMITTED/SHORTLISTED/ACCEPTED/REJECTED/EXPIRED만
+  // 허용된다(platform/db/marketplace-schema.sql). 예전 필터는 'available'을 요구했는데,
+  // 그 값은 CHECK 제약에 없으므로 저장될 수조차 없고 어떤 행과도 일치하지 않았다
+  // (2026-12-15 실측: 조건을 채운 업체가 있어도 항상 NO_ELIGIBLE_PROVIDER).
+  // 고객이 비교할 수 있는 견적 = 업체가 제출했거나 우리가 후보로 올린 견적이다.
   const quotesRows = await rest('provider_quotes', {
     select: '*',
     provider_id: `in.(${ids.join(',')})`,
-    status: 'eq.available',
+    status: `in.(${QUOTABLE_STATUSES.join(',')})`,
     quote_expires_at: `gt.${new Date().toISOString()}`,
     limit: '100',
   });
