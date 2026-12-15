@@ -26,6 +26,7 @@
   <link rel="stylesheet" href="/ui-v7.css" />
   <link rel="stylesheet" href="/success-layer.css?v=1.0.1" />
   <link rel="stylesheet" href="/premium.css?v=20261213" />
+  <link rel="stylesheet" href="/experience.css" />
 </head>
 <body>
   <div class="app-frame">
@@ -60,11 +61,25 @@
     <main class="mobile-main">
       <section class="screen screen-home is-active" data-screen="home" aria-label="홈">
 
-        <section class="new-home-hero" aria-label="코루알 서비스 시작">
-          <div class="new-hero-copy">
-            <p class="new-hero-line">KORUAL · WELLNESS · LIFESTYLE · TRAVEL</p>
+        <section class="new-home-hero experience-hero" aria-label="코루알 서비스 시작">
+          <div class="new-hero-copy experience-visual">
+            <img id="experienceImage" class="experience-image" src="/category-life-v2.webp" alt="햇살이 들어오는 거실" width="1536" height="1024" fetchpriority="high" decoding="async" />
+            <div class="experience-intro">
             <h1>필요한 서비스,<br><em>조건부터 맞추세요.</em></h1>
             <p class="new-hero-description">지역과 일정, 예산을 정하고 가능한 견적을 비교하세요.</p>
+              <div id="experienceScenes" class="experience-scenes" role="group" aria-label="장면 선택">
+                <button type="button" data-experience-scene="life" aria-pressed="true">생활</button>
+                <button type="button" data-experience-scene="travel" aria-pressed="false">여행</button>
+                <button type="button" data-experience-scene="wellness" aria-pressed="false">웰니스</button>
+              </div>
+            </div>
+            <div class="experience-caption">
+              <div><h2 id="experienceTitle">새로운 공간, 가벼운 시작</h2><p id="experienceAvailability">실제 가능 여부는 견적에서 확인</p></div>
+              <button id="applyExperience" type="button"><span>이 장면으로 요청 채우기</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-6-6 6 6-6 6" /></svg></button>
+            </div>
+            <small id="experienceImageNote" class="experience-image-note">이미지는 서비스 이해를 돕기 위한 예시입니다.</small>
+          </div>
+          <div class="experience-workspace">
             <form id="homeRequestForm" class="request-workspace">
               <label class="request-main"><span>어떤 도움이 필요하세요?</span><textarea id="homeRequestInput" rows="2" maxlength="240" required placeholder="예: 20평 집 청소, 주방과 욕실을 중심으로 부탁해요."></textarea></label>
               <fieldset id="requestScope" class="request-scope" hidden><legend>작업 범위 · 선택</legend><p>포함할 항목을 선택하세요. 실제 제공 범위와 추가 비용은 업체 확인이 필요합니다.</p><div id="requestScopeOptions"></div></fieldset>
@@ -73,12 +88,21 @@
                 <label><span>희망일 · 선택</span><input id="homeRequestDate" type="date" /></label>
                 <label><span>예산 상한 · 선택</span><input id="homeRequestBudget" type="number" min="1" max="100000000" step="1" inputmode="numeric" placeholder="원 단위" /></label>
               </div>
+              <section id="experienceSummary" class="experience-summary" aria-labelledby="experiencePreparation">
+                <div class="experience-summary-head"><strong id="experiencePreparation">입력 준비 <span id="experienceReadyCount">0 / 2</span></strong><span id="experienceOptionalNote">일정과 예산은 선택</span></div>
+                <dl>
+                  <div data-experience-required="request"><dt><i aria-hidden="true"></i><span data-experience-text="requestLabel">서비스 요청</span></dt><dd id="experienceRequestValue">미입력</dd></div>
+                  <div data-experience-required="region"><dt><i aria-hidden="true"></i><span data-experience-text="regionLabel">서비스 지역</span></dt><dd id="experienceRegionValue">미입력</dd></div>
+                  <div><dt data-experience-text="dateLabel">희망일</dt><dd id="experienceDateValue">일정 미지정</dd></div>
+                  <div><dt data-experience-text="budgetLabel">예산 상한</dt><dd id="experienceBudgetValue">제한 없음</dd></div>
+                </dl>
+                <p id="experienceReadiness" role="status" aria-live="polite">요청과 지역을 입력해주세요.</p>
+              </section>
               <div class="request-footer"><p>연락처·상세주소·비밀번호는 입력하지 마세요.<br>예약자 정보는 예약 단계에서만 입력합니다.</p><button type="submit">조건 정리하고 비교</button></div>
               <p id="homeRequestError" class="request-error" role="alert" hidden></p>
             </form>
-            <div class="request-presets" role="group" aria-label="요청 예시"><button type="button" data-home-example="20평 집 청소, 주방과 욕실을 중심으로 비교해줘">집 청소</button><button type="button" data-home-example="에어컨 세척 가격과 작업 범위를 비교해줘">에어컨 세척</button><button type="button" data-home-example="이사와 입주청소를 같은 일정으로 비교해줘">이사 준비</button><button type="button" data-home-example="여행 항공과 숙박을 예산에 맞춰 비교해줘">여행 준비</button></div>
+            <p id="experienceSelectionStatus" class="experience-selection-status" role="status" aria-live="polite"></p>
           </div>
-          <div class="new-hero-index" aria-hidden="true"><span>01 / 03</span><i></i><span>IN THAT MOMENT</span></div>
         </section>
 
         <section class="new-discover" aria-label="서비스 둘러보기">
@@ -507,5 +531,8 @@
   <script src="/ui-v6.js" defer></script>
   <script src="/ui-v7.js" defer></script>
   <script src="/success-layer.js?v=1.0.1" defer></script>
+  <script src="/experience-planner.js" defer></script>
+  <script src="/experience-i18n.js" defer></script>
+  <script src="/experience-ui.js" defer></script>
 </body>
 </html>
