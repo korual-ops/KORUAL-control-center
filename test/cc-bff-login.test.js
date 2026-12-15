@@ -146,7 +146,11 @@ test('sign in, read the dashboard, sign out — through the paths /cc calls', as
     assert.equal(body.user.role, 'ADMIN');
     assert.equal(body.user.display_name, 'korual');
     // JS가 읽을 수 있는 것은 CSRF 값 하나뿐이다(더블 서브밋).
-    assert.deepEqual(Object.keys(body).sort(), ['csrf_token', 'expires_at', 'ok', 'user']);
+    // capabilities는 이 호출자 자신의 역할·엔티티 목록일 뿐 비밀값이 아니며,
+    // 콘솔의 ADMIN 전용 폼이 권한을 판단하는 근거라 함께 내려준다(2026-12-15).
+    assert.deepEqual(Object.keys(body).sort(), ['capabilities', 'csrf_token', 'expires_at', 'ok', 'user']);
+    assert.deepEqual(body.capabilities.entities.orders, ['read', 'write', 'delete']);
+    assert.equal(JSON.stringify(body).includes('admin-pass'), false);
 
     const cookies = login.headers.getSetCookie();
     const sessionCookie = cookies.find((cookie) => cookie.startsWith('korual_op_dev='));

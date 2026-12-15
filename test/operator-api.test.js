@@ -142,6 +142,10 @@ test('a valid login issues an HttpOnly session cookie and a CSRF cookie, never a
   assert.equal(response.body.ok, true);
   assert.equal(response.body.user.role, 'ADMIN');
   assert.deepEqual(response.body.user.capabilities, ['summary', 'listRecords', 'createRecord', 'updateRecord', 'deleteRecord', 'syncProducts', 'syncOrders', 'syncShipping', 'dailyReport']);
+  // The console gates the ADMIN-only sales form on the entity list, so the login
+  // answer has to carry the same object GET /session returns (2026-12-15).
+  assert.deepEqual(response.body.capabilities.entities.orders, ['read', 'write', 'delete']);
+  assert.equal(response.body.capabilities.role, 'ADMIN');
   assert.ok(jar.korual_op_dev);
   assert.ok(jar.korual_csrf_dev);
 

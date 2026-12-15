@@ -58,6 +58,10 @@ const files = [
   'category-business-v1.webp',
   'manifest.webmanifest',
   'icon.svg',
+  // Crawler files. Served by the same catch-all as the pages, so without these
+  // two a request for /robots.txt answered with index.html (2026-12-15).
+  'robots.txt',
+  'sitemap.xml',
 ];
 
 for (const file of files) {

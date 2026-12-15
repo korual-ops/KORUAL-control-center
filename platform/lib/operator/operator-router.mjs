@@ -311,6 +311,10 @@ export function createOperatorRouter(options) {
       ok: true,
       user: Object.assign(publicUser(profile), { capabilities: capabilities.actions }),
       csrf_token: issued.csrf,
+      // The same object GET /session reads. Without it a login answer says which
+      // actions a role has but not which entities, and the console cannot tell
+      // an ADMIN from a role that may only read (2026-12-15).
+      capabilities: capabilities,
       expires_at: new Date(clock() + issued.idleSeconds * 1000).toISOString()
     });
   });
