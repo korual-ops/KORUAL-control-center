@@ -7,27 +7,23 @@
  * serverless adapter". This module is that adapter and adds nothing of its own,
  * so a rule cannot hold on one host and not the other.
  *
- * Routing: Vercel gives a non-Next project **one function per file** and a Hobby
- * deployment may hold at most 12 functions, so the operator routes share two
- * entry files instead of one per route:
+ * Routing: Vercel gives a non-Next project **one function per file**, a Hobby
+ * deployment may hold at most 12 functions, and this project's dynamic file
+ * names did not resolve at all — `/api/operator/session` answered the SPA page
+ * (`200 text/html`) with the Next-only catch-all `[...path].js` and again with
+ * `[path].js` (dpl_8QRj88otYoRdMmjrZGMYG9rUALFy, dpl_8Wz4djmrTLKBC3hMgXBfywwwSPm5).
+ * So there is exactly one static entry, `platform/api/operator.js`, which is
+ * matched for certain; platform/vercel.json rewrites the sub-path into the query
+ * (`/api/operator/session` → `/api/operator?route=session`) and the entry puts it
+ * back before this app sees the request. Vercel passes the original URL on some
+ * plans and the destination on others, and both cases work.
  *
- *   api/operator/[path].js          → session, capabilities, catalog, b2b-quotes, orders
- *   api/operator/[path]/[tail].js   → records/:entity, automation/:action
- *
- * A single dynamic segment is supported outside Next.js (`req.query.path`); the
- * catch-all form (`api/operator/[...path].js`) belongs to Next.js only and Vercel
- * silently ignores it — while that was the only entry file, every
- * /api/operator/* call fell through to the SPA rewrite and answered HTTP 200 with
- * index.html (measured on dpl_8QRj88otYoRdMmjrZGMYG9rUALFy, 2026-12-15). Vercel
- * passes the original URL to the function, so both mounts below keep working and
- * the `/operator/api/*` rewrite in platform/vercel.json still reaches them.
- *
- * The catch-all rewrite to index.html must stay after the `/operator/api` one,
- * or a failed operator call would answer HTTP 200 with an HTML page (the bug
+ * The catch-all rewrite to index.html must stay after those rewrites, or a
+ * failed operator call would answer HTTP 200 with an HTML page (the bug
  * PR #37 fixed in the client).
  *
  * Tests import this module directly; nothing lives in `api/` that is not a
- * function, because a bracket-named file there is a function or an error.
+ * function.
  *
  * Environment: SUPABASE_URL, SUPABASE_SECRET_KEY, JWT_SECRET,
  * KORUAL_OPERATOR_BFF_ENABLED, KORUAL_OPERATOR_RATE_LIMIT (postgres on Vercel),

@@ -33,7 +33,15 @@
   "rewrites": [
     {
       "source": "/operator/api/(.*)",
-      "destination": "/api/operator/$1"
+      "destination": "/api/operator?route=$1"
+    },
+    {
+      "source": "/operator/api",
+      "destination": "/api/operator?route="
+    },
+    {
+      "source": "/api/operator/(.*)",
+      "destination": "/api/operator?route=$1"
     },
     {
       "source": "/operator",

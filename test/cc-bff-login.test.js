@@ -22,10 +22,6 @@ import { createOperatorApp } from '../platform/lib/operator/serverless.mjs';
 const CC = new URL('../platform/public/cc/', import.meta.url);
 const read = (name) => readFile(new URL(name, CC), 'utf8');
 
-const ENTRY_FILES = [
-  '[path].js',
-  '[path]/[tail].js'
-];
 
 test('the login page posts to the same-origin operator BFF and stores no token', async () => {
   const config = await read('config.js');
@@ -52,16 +48,48 @@ test('the dashboard asks the server for its session instead of trusting a stored
   assert.match(app, /var dash = "—"/);
 });
 
-test('the operator routes are reachable through Vercel entry files, and no catch-all depends on Next.js', async () => {
-  for (const name of ENTRY_FILES) {
-    const url = pathToFileURL(new URL('../platform/api/operator/' + name, import.meta.url).pathname).href;
-    const loaded = await import(url);
-    assert.equal(typeof loaded.default, 'function', `${name} exports a handler`);
+test('the operator API is one static Vercel function, and the rewrite restores the route', async () => {
+  const entryUrl = pathToFileURL(new URL('../platform/api/operator.js', import.meta.url).pathname).href;
+  const entry = await import(entryUrl);
+  assert.equal(typeof entry.default, 'function', 'the entry file exports a handler');
+  assert.equal(entry.createOperatorApp, undefined, 'the adapter stays in lib/, out of api/');
+
+  const cases = [
+    ['/api/operator?route=session', '/api/operator/session'],
+    ['/api/operator?route=b2b-quotes&status=REQUESTED&limit=20', '/api/operator/b2b-quotes?status=REQUESTED&limit=20'],
+    ['/api/operator?route=records/orders', '/api/operator/records/orders'],
+    ['/api/operator?route=', '/api/operator/'],
+    // Vercel may hand the function the original path instead of the rewrite
+    // destination; that call must come through untouched.
+    ['/api/operator/session', '/api/operator/session']
+  ];
+  for (const [input, expected] of cases) {
+    assert.equal(entry.restoreRoute({ url: input }), expected, input);
   }
-  // Vercel ignores a catch-all filename outside Next.js. Keep such a file out of
-  // `api/` entirely: it would either be dead or eat one of the 12 function slots.
-  const entries = await readdir(new URL('../platform/api/operator/', import.meta.url), { recursive: true });
-  assert.equal(entries.some((entry) => entry.includes('[...')), false, 'no catch-all file under api/operator');
+
+  // Nothing under api/ may carry a bracket name: Vercel's catch-all form is
+  // Next.js only and a dynamic file name did not resolve for this project.
+  const apiEntries = await readdir(new URL('../platform/api/', import.meta.url), { recursive: true });
+  assert.equal(apiEntries.some((entryName) => entryName.includes('[')), false, 'no dynamic file names under api/');
+});
+
+test('a rewritten operator call answers JSON, never the marketing page', async () => {
+  const env = { NODE_ENV: 'test', KORUAL_OPERATOR_BFF_ENABLED: 'true', ALLOWED_ORIGINS: 'https://admin.example' };
+  const server = await listen(createOperatorApp({ service: fakeService(), env }).app);
+  try {
+    const entryUrl = pathToFileURL(new URL('../platform/api/operator.js', import.meta.url).pathname).href;
+    const entry = await import(entryUrl);
+    const response = await fetch(server.base + '/api/operator/capabilities', {
+      headers: { 'x-korual-operator': '1', origin: 'https://admin.example' }
+    });
+    // The router refuses before it routes: 401 JSON, not index.html.
+    assert.equal(response.status, 401);
+    assert.match(response.headers.get('content-type') || '', /application\/json/);
+    assert.equal((await response.json()).error, 'UNAUTHENTICATED');
+    assert.equal(typeof entry.default, 'function');
+  } finally {
+    await server.close();
+  }
 });
 
 /* ---- the browser's actual calls, against the serverless adapter ---------- */

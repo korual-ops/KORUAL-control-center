@@ -128,18 +128,20 @@ BFF 라우터는 호스트에 독립적이지만 모듈이 `platform/` 밖에 �
 SPA rewrite로 떨어졌고, `index.html` + HTTP 200을 돌려줬다(운영 `dpl_8QRj88otYoRdMmjrZGMYG9rUALFy`,
 `GET /api/operator/session` → `200 text/html`).
 
-Hobby 플랜은 배포당 서버리스 함수가 **12개**까지다. 라우트마다 파일을 두면 14개가 되어 배포가
-거부된다(`No more than 12 Serverless Functions can be added to a Deployment on the Hobby plan`,
-`dpl_3ctL5rywUx8FKfMUj6DE3JLBzJrW`). 그래서 진입 파일은 둘이다 — 단일 동적 세그먼트까지는
-Next.js 없이도 지원되고 `req.url`이 원형 그대로 전달된다:
+Hobby 플랜은 배포당 서버리스 함수가 **12개**까지이고, 이 프로젝트에서는 동적 파일명(`[path].js`)도
+라우팅되지 않았다(둘 다 `200 text/html`로 실측, `dpl_8Wz4djmrTLKBC3hMgXBfywwwSPm5`). 그래서 진입점은
+**정적 파일 하나**다.
 
-| 파일 | 받는 경로 |
+| 파일 | 역할 |
 | --- | --- |
-| `platform/api/operator/[path].js` | `/api/operator/{session,capabilities,catalog,b2b-quotes,orders}` |
-| `platform/api/operator/[path]/[tail].js` | `/api/operator/{records,automation}/:값` |
+| `platform/api/operator.js` | 하나뿐인 Vercel 함수. `restoreRoute()`로 리라이트된 하위 경로를 되돌린다 |
+| `platform/lib/operator/serverless.mjs` | 실제 어댑터(Express·서버리스 공통, 테스트가 직접 import) |
 
-`api/` 안에는 함수가 아닌 파일을 두지 않는다(브래킷 이름은 함수로 해석되거나 오류가 된다).
-`test/cc-bff-login.test.js`가 두 진입 파일의 기본 핸들러와 catch-all 파일 부재를 검사한다.
+`platform/vercel.json`이 `/api/operator/<route>`를 `/api/operator?route=<route>`로 리라이트하고
+(문서상 별칭 `/operator/api/*`도 같은 곳으로), 함수가 `/api/operator/<route>`로 되돌려 Express 마운트에
+넘긴다. 호출자의 쿼리(`?status=…&limit=…`)는 그대로 보존된다. `api/` 안에는 함수가 아닌 파일을 두지 않는다.
+`test/cc-bff-login.test.js`가 `restoreRoute()`의 다섯 경우, `api/` 아래 브래킷 파일 부재, 리라이트된
+호출이 JSON 401을 돌려주는 것을 검사한다.
 
 로그인·프로필·로그인 감사는 `platform/lib/operator/operator-service.mjs` 한 곳에서 나오므로
 Express 호스트와 서버리스가 서로 다른 판정을 할 수 없다.

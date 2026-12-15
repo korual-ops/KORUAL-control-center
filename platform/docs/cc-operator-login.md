@@ -102,12 +102,23 @@ catch-all 파일명(`api/operator/[...path].js`)은 Next.js 전용이라 무시�
 그래서 그 파일만 있던 동안 `/api/operator/session`은 SPA rewrite로 떨어져
 `index.html` + HTTP 200으로 돌아왔다(운영 배포 `dpl_8QRj88otYoRdMmjrZGMYG9rUALFy`에서 실측).
 
-Hobby 플랜은 배포당 함수가 **12개**까지라 라우트마다 파일을 둘 수 없다. 진입 파일은 둘이다.
+Hobby 플랜은 배포당 서버리스 함수가 **12개**까지다. 라우트마다 파일을 두면 14개가 되어 배포가
+거부된다(`No more than 12 Serverless Functions can be added to a Deployment on the Hobby plan`,
+`dpl_3ctL5rywUx8FKfMUj6DE3JLBzJrW`). 동적 파일명(`[path].js`)도 이 프로젝트에서는 라우팅되지
+않았다(`dpl_8Wz4djmrTLKBC3hMgXBfywwwSPm5`에서 `200 text/html`). 그래서 진입점은 **정적 파일 하나**다.
 
-| 파일 | 받는 경로 |
-| --- | --- |
-| `platform/api/operator/[path].js` | `/api/operator/{session,capabilities,catalog,b2b-quotes,orders}` |
-| `platform/api/operator/[path]/[tail].js` | `/api/operator/{records,automation}/:값` |
+```
+platform/api/operator.js              하나뿐인 함수(정적 이름이라 매칭이 확실하다)
+platform/lib/operator/serverless.mjs  실제 어댑터(테스트가 직접 import)
+```
 
-둘 다 `platform/lib/operator/serverless.mjs`의 같은 앱을 만든다. `api/` 안에는 함수가 아닌 파일을
-두지 않는다(브래킷 이름은 함수로 해석되거나 배포 오류가 된다).
+`platform/vercel.json`이 하위 경로를 쿼리로 옮기고, 진입 파일의 `restoreRoute()`가 되돌린다.
+
+| 요청 | 리라이트 | 함수가 보는 URL |
+| --- | --- | --- |
+| `/api/operator/session` | `/api/operator?route=session` | `/api/operator/session` |
+| `/api/operator/b2b-quotes?status=REQUESTED` | `/api/operator?route=b2b-quotes&status=REQUESTED` | `/api/operator/b2b-quotes?status=REQUESTED` |
+| `/operator/api/capabilities` (문서상 별칭) | `/api/operator?route=capabilities` | 같음 |
+
+`api/` 안에는 함수가 아닌 파일을 두지 않는다. `test/cc-bff-login.test.js`가 `restoreRoute()`의
+다섯 가지 경우, `api/` 아래 브래킷 파일 부재, 리라이트된 호출이 JSON 401을 돌려주는 것을 검사한다.
