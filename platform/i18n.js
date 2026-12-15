@@ -241,20 +241,47 @@
     if(sub && sub.textContent!==subtitle)sub.textContent=subtitle;
   }
 
+  /* A remembered source is only good while the element still shows what this
+   * file last wrote into it. The app rewrites the same nodes with its own copy
+   * ("불러오는 중…", then an empty state with the real status), and re-applying
+   * the remembered sentence would put the old one back — the screen then says
+   * two different things at once. So both what was written and the sentence it
+   * came from are kept, and the cache is dropped as soon as the text differs. */
+  function sourceOf(el){
+    const remembered=el.dataset?el.dataset.i18nSource:undefined;
+    const written=el.dataset?el.dataset.i18nState:undefined;
+    const current=el.textContent.trim();
+    if(remembered&&(written===undefined||written===current))return remembered;
+    return current;
+  }
+  function rememberSource(el,source,translated){
+    if(!el.dataset)return;
+    el.dataset.i18nSource=source;
+    el.dataset.i18nState=translated;
+  }
+  function forgetSource(el){
+    if(!el.dataset)return;
+    delete el.dataset.i18nSource;
+    delete el.dataset.i18nState;
+  }
+  function translateLeaf(el){
+    const source=sourceOf(el);
+    const dynamic=(DYNAMIC[lang]||{})[source];
+    if(!exact[source]&&!dynamic){
+      if(el.dataset&&el.dataset.i18nSource)forgetSource(el);
+      return false;
+    }
+    const translated=dynamic||(T[lang]||T.ko)[exact[source]]||source;
+    rememberSource(el,source,translated);
+    if(el.textContent!==translated)el.textContent=translated;
+    return true;
+  }
+
   function applyExact(root){
-    const dict=T[lang]||T.ko;
     const walker=document.createTreeWalker(root,NodeFilter.SHOW_ELEMENT);
     let el=root.nodeType===1?root:null;
     while(el){
-      if(el.children.length===0){
-        const source=el.dataset?.i18nSource||el.textContent.trim();
-        const dynamic=(DYNAMIC[lang]||{})[source];
-        if(exact[source]||dynamic){
-          if(el.dataset)el.dataset.i18nSource=source;
-          const translated=dynamic||dict[exact[source]]||source;
-          if(el.textContent!==translated)el.textContent=translated;
-        }
-      }
+      if(el.children.length===0)translateLeaf(el);
       el=walker.nextNode();
     }
   }
@@ -282,15 +309,7 @@
       }
       if(record.type==='characterData'||record.type==='childList'){
         const parent=record.target.nodeType===3?record.target.parentElement:record.target;
-        if(parent&&parent.children.length===0){
-          const src=parent.textContent.trim();
-          const dynamic=(DYNAMIC[lang]||{})[src];
-          if(exact[src]||dynamic){
-            parent.dataset.i18nSource=src;
-            const translated=dynamic||(T[lang]||T.ko)[exact[src]]||src;
-            if(parent.textContent!==translated)parent.textContent=translated;
-          }
-        }
+        if(parent&&parent.children.length===0)translateLeaf(parent);
       }
     }
     if(needsHeader)translateHeader();
