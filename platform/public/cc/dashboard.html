@@ -6,8 +6,9 @@
 <meta name="robots" content="noindex,nofollow">
 <title>KORUAL CONTROL CENTER</title>
 <link rel="stylesheet" href="/cc/style.css">
+<link rel="stylesheet" href="/cc/pipeline.css">
 </head>
-<body>
+<body class="wide">
 <header class="top">
   <div class="brand">KORUAL<small>CONTROL CENTER</small></div>
   <div class="top-right">
@@ -27,6 +28,35 @@
     <dl class="kpi"><dt>공헌이익</dt><dd><span id="kpiTodayMargin">0원</span></dd></dl>
     <dl class="kpi"><dt>이번 달 매출</dt><dd><span id="kpiMonthSales">0원</span></dd></dl>
   </div>
+</section>
+
+<section id="pipeline" aria-labelledby="pipelineTitle">
+  <div class="pipe-head">
+    <h2 id="pipelineTitle">주문 파이프라인</h2>
+    <div class="pipe-head-right">
+      <span class="pipe-scope" id="pipelineScope"></span>
+      <span class="badge" id="pipelineState">불러오는 중…</span>
+    </div>
+  </div>
+  <div class="pipe-board" id="pipelineBoard" aria-live="polite"></div>
+  <div class="pipe-foot">
+    <div class="pipe-todo-head">대표님이 할 일<b id="pipelineTodoCount">—</b></div>
+    <ul class="pipe-todo" id="pipelineTodo"></ul>
+  </div>
+  <div class="panel pipe-invoice" id="invoicePanel" hidden>
+    <div class="pipe-invoice-head">
+      <h3>송장 미등록 <span id="invoiceCount">—</span>건</h3>
+      <p>운영시트 Orders의 배송상태가 ‘출고준비’인데 송장번호가 비어 있는 주문입니다. 번호를 넣고 등록하면 그 행의 송장번호만 바뀝니다(ADMIN 전용, 운영자 BFF 경유).</p>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>주문일</th><th>채널</th><th>주문번호</th><th>SKU</th><th>수량</th><th>배송상태</th><th>송장번호 등록</th></tr></thead>
+        <tbody id="invoiceRows"></tbody>
+      </table>
+    </div>
+    <p id="invoiceStatus" role="status" aria-live="polite"></p>
+  </div>
+  <p class="pipe-note" id="pipelineNote"></p>
 </section>
 
 <section class="grid2">
@@ -77,5 +107,6 @@
 
 <script src="/cc/config.js"></script>
 <script src="/cc/app.js"></script>
+<script type="module" src="/cc/pipeline.js"></script>
 </body>
 </html>
