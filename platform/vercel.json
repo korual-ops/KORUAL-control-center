@@ -57,6 +57,10 @@
       "destination": "/product.html"
     },
     {
+      "source": "/lab",
+      "destination": "/lab.html"
+    },
+    {
       "source": "/cc",
       "destination": "/cc/index.html"
     },
