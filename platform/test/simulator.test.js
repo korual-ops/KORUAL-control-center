@@ -132,20 +132,29 @@ test('프리셋 값은 슬라이더 범위·간격 안에 있다', () => {
   }
 });
 
-test('화면이 참조하는 id는 모두 simulator.html에 있다(죽은 컨트롤 방지)', async () => {
+test('화면이 참조하는 id는 모두 simulator.html에 있다(죽은 컨트롤 방지)', () => {
   assert.match(html, /<script type="module" src="\/simulator\.js">/, '시뮬레이터 스크립트가 모듈로 로드된다');
   const ids = new Set([...script.matchAll(/\$\('([a-zA-Z0-9_-]+)'\)/g)].map((m) => m[1]));
   for (const id of ids) {
     assert.ok(html.includes(`id="${id}"`), `simulator.html has no id="${id}"`);
   }
-  // buildFields가 만드는 슬라이더·출력 id 규칙이 HTML의 label[for]와 맞물린다.
-  assert.match(script, /input\.id = 'input-' \+ key/);
-  assert.match(script, /out\.id = 'output-' \+ key/);
-  assert.match(script, /l\.htmlFor = 'input-' \+ key/);
-  for (const key of fields.map(([key]) => key)) {
-    assert.ok(html.includes('id="fields"'), '슬라이더 컨테이너가 있다');
-  }
   assert.ok(!html.includes('disabled id="next"'), '다음 단계 버튼은 HTML에서 비활성으로 굳어 있지 않다');
+});
+
+test('슬라이더 마크업이 모델 정의와 같다(HTML·모델 이중 정의 어긋남 방지)', () => {
+  for (const [key, label, min, max, step] of fields) {
+    const m = html.match(new RegExp(`<input id="input-${key}" type="range" min="(\\d+)" max="(\\d+)" step="(\\d+)" value="(\\d+)"`));
+    assert.ok(m, `${key} 슬라이더가 HTML에 없다`);
+    assert.deepEqual(m.slice(1, 4).map(Number), [min, max, step], `${key} 범위·간격`);
+    assert.equal(Number(m[4]), presets.life[key], `${key} 기본값은 life 프리셋`);
+    assert.ok(
+      html.includes(`<label for="input-${key}">${label}<output id="output-${key}" for="input-${key}">`),
+      `${key} 레이블·출력이 짝을 이룬다`,
+    );
+  }
+  // 화면이 로드 뒤에 슬라이더를 새로 만들면 첫 페인트 뒤 레이아웃이 밀린다(CLS).
+  assert.doesNotMatch(script, /createElement\('input'\)/, '슬라이더는 HTML에 있고 JS는 값만 동기화한다');
+  assert.match(script, /function syncFields\(\)/);
 });
 
 test('모델은 화면 없이도 돈다(DOM 의존 없음)', () => {

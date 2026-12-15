@@ -21,34 +21,11 @@ function fieldText(key, unit) {
   return number(values[key]) + unit;
 }
 
-function buildFields() {
-  $('fields').replaceChildren();
-  for (const [key, label, min, max, step, unit] of fields) {
-    const wrap = document.createElement('div');
-    wrap.className = 'field';
-    const l = document.createElement('label');
-    l.htmlFor = 'input-' + key;
-    l.append(document.createTextNode(label));
-    const out = document.createElement('output');
-    out.id = 'output-' + key;
-    out.htmlFor = 'input-' + key;
-    l.append(out);
-    const input = document.createElement('input');
-    input.id = 'input-' + key;
-    input.type = 'range';
-    input.min = min;
-    input.max = max;
-    input.step = step;
+function syncFields() {
+  for (const [key, , , , , unit] of fields) {
+    const input = $('input-' + key);
     input.value = values[key];
     input.setAttribute('aria-valuetext', fieldText(key, unit));
-    input.addEventListener('input', () => {
-      values[key] = Number(input.value);
-      stop();
-      stage = 0;
-      render();
-    });
-    wrap.append(l, input);
-    $('fields').append(wrap);
   }
 }
 
@@ -136,11 +113,20 @@ function render() {
   }
 }
 
+for (const [key] of fields) {
+  $('input-' + key).addEventListener('input', (e) => {
+    values[key] = Number(e.target.value);
+    stop();
+    stage = 0;
+    render();
+  });
+}
+
 $('scenario').addEventListener('change', () => {
   stop();
   stage = 0;
   values = { ...presets[$('scenario').value] };
-  buildFields();
+  syncFields();
   render();
 });
 $('next').addEventListener('click', advance);
@@ -153,9 +139,9 @@ $('reset').addEventListener('click', () => {
   stop();
   stage = 0;
   values = { ...presets[$('scenario').value] };
-  buildFields();
+  syncFields();
   render();
 });
 
-buildFields();
+syncFields();
 render();
