@@ -117,10 +117,20 @@ UI 버튼 노출은 편의일 뿐이며 최종 판정은 서버가 한다. 시�
 ### 9.1 `/operator/api`를 Vercel에서
 
 BFF 라우터는 호스트에 독립적이지만 모듈이 `platform/` 밖에 있으면 Vercel 함수 번들에 들어가지 않는다.
-그래서 `lib/operator-*.mjs`를 `platform/lib/operator/`로 옮기고, `platform/api/operator/[...path].js`가
-같은 라우터를 감싼다(마운트: `/operator/api`와 `/api/operator`). `platform/vercel.json`의
-`/operator/api/(.*) → /api/operator/$1` 리라이트가 catch-all보다 **앞**에 있어야 한다. 뒤로 가면
-실패한 호출이 `index.html`과 HTTP 200으로 돌아온다(PR #37이 클라이언트에서 고친 그 문제).
+그래서 `lib/operator-*.mjs`를 `platform/lib/operator/`로 옮기고, 같은 라우터를
+`platform/lib/operator/serverless.mjs`가 감싼다(마운트: `/operator/api`와 `/api/operator`).
+`platform/vercel.json`의 `/operator/api/(.*) → /api/operator/$1` 리라이트가 catch-all보다 **앞**에 있어야 한다.
+뒤로 가면 실패한 호출이 `index.html`과 HTTP 200으로 돌아온다(PR #37이 클라이언트에서 고친 그 문제).
+
+**2026-12-15 정정 — 진입 파일은 라우트마다 하나씩.** Next.js가 아닌 프로젝트에서 `api/` 디렉터리는
+파일 하나가 함수 하나이고, catch-all 파일명(`api/operator/[...path].js`)은 Next.js 전용 기능이라
+**무시된다**. 그 파일이 유일한 진입점이던 동안 `/api/operator/*`는 파일시스템에서 매칭되지 않아
+SPA rewrite로 떨어졌고, `index.html` + HTTP 200을 돌려줬다(운영 `dpl_8QRj88otYoRdMmjrZGMYG9rUALFy`,
+`GET /api/operator/session` → `200 text/html`). 지금은 라우트별 얇은 파일이 있다:
+`session.js`·`capabilities.js`·`catalog.js`·`b2b-quotes.js`·`orders.js`·`records/[entity].js`·
+`automation/[action].js`(단일 동적 세그먼트까지는 지원). `[...path].js`는 테스트·문서 호환용
+재수출로만 남는다. `test/cc-bff-login.test.js`가 진입 파일마다 기본 핸들러가 있는지 검사한다.
+
 로그인·프로필·로그인 감사는 `platform/lib/operator/operator-service.mjs` 한 곳에서 나오므로
 Express 호스트와 서버리스가 서로 다른 판정을 할 수 없다.
 

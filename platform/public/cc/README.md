@@ -1,54 +1,47 @@
-# KORUAL CONTROL CENTER — 필수 프로그램
+# KORUAL CONTROL CENTER (`/cc`)
 
-예시 파일(`[연동성공] KORUAL 컨트롤 센터`)의 구조(HTML + CSS + app.js + Apps Script) 그대로,
-데이터 원천만 **운영시트 v2**(`1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s`)로 바꾼 버전입니다.
+운영자 로그인 + 대시보드. 운영 주소는 `https://korual-control-center.vercel.app/cc/`이고,
+화면은 `platform/build.mjs`가 `platform/public/cc/`를 그대로 `dist/cc/`로 내보내 서비스된다.
 
 ```
 index.html      로그인 화면
-dashboard.html  대시보드 (KPI · 견적 · 주문 · 업로드)
-style.css       블랙·골드 프리미엄 스타일 (라이트/다크 자동)
-app.js          대시보드 로직 + 2분 자동 갱신
-auth.js         로그인 처리
-config.js       ★ API 주소 넣는 곳
-code.gs         Apps Script API 서버
+dashboard.html  대시보드 (KPI · 대기 견적 · 최근 주문 · 최근 업로드)
+style.css       블랙·골드 스타일
+auth.js         로그인 (POST /api/operator/session)
+app.js          대시보드 (세션 확인 → 견적 조회 → 2분 자동 갱신, 로그아웃)
+config.js       ★ API 주소(apiBase = /api/operator)
+code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않는다
 ```
 
-## 설치 순서
+## 인증 방식 (2026-12-15부터)
 
-### 1. Apps Script (서버)
-1. <https://script.google.com> → 새 프로젝트 → 이름 `KORUAL Control API`
-2. `code.gs` 내용 전체를 붙여넣기
-3. 편집기에서 `setupAdmin('korual', '원하는비밀번호')` 를 **한 번 실행** → 권한 승인
-   - 스크립트 속성에 `ADMIN_USER`, `ADMIN_HASH` 가 저장됩니다(비밀번호 원문은 저장되지 않음)
-4. 배포 → **웹 앱** → 실행 계정: 나 / 액세스: **모든 사용자** → 배포
-5. 나오는 `https://script.google.com/macros/s/…/exec` 주소를 복사
+브라우저는 운영자 BFF(`/api/operator`)만 호출한다.
 
-확인: 브라우저에서 `<주소>?target=ping` → `{"ok":true,...}` 가 보이면 성공.
+- 로그인: `POST /api/operator/session` → httpOnly 세션 쿠키 `__Host-korual_op` + CSRF 쿠키 `__Host-korual_csrf`.
+- 세션 확인: 화면을 열 때마다 `GET /api/operator/session`.
+- 로그아웃: `DELETE /api/operator/session`(서버측 폐기) + 쿠키 삭제.
+- localStorage/sessionStorage에 토큰을 저장하지 않는다. 저장소에 남는 것은 없다.
 
-### 2. 프런트 (GitHub Pages 또는 로컬)
-1. `config.js` 의 `apiBase` 에 위 주소를 넣기
-2. 파일 6개(`index.html`, `dashboard.html`, `style.css`, `app.js`, `auth.js`, `config.js`)를 같은 폴더에 두고 열기
-   - GitHub Pages: 저장소 `Settings → Pages → Source: main /(root)` 후 `https://korual-ops.github.io/KORUAL-control-center/`
-3. `index.html` → 로그인 → `dashboard.html`
+예전 방식(Apps Script `/exec` + localStorage 토큰)은 저장소 보안 시험이 실패로 잡는 구조라
+은퇴시켰다. `code.gs.txt`는 기록용으로만 남아 있고 어디에서도 호출하지 않는다.
 
-## API
+계정·세션·감사·되돌리기는 [`platform/docs/cc-operator-login.md`](../docs/cc-operator-login.md) 참고.
 
-| 메서드 | 호출 | 결과 |
+## 화면이 보여 주는 데이터
+
+| 패널 | 원천 | 현재 |
 | --- | --- | --- |
-| GET | `?target=ping` | 헬스 체크 |
-| GET | `?target=dashboard&token=…` | 오늘/이번달 KPI, 주문·견적·업로드 |
-| GET | `?target=sheet&name=Orders&token=…` | 탭 원본(headers, rows) |
-| POST | `{target:"login", username, password}` | `{user, token}` (8시간) |
-| POST | `{target:"logout", token}` | 세션 종료 |
+| 대기 견적, 대기 견적 KPI | `public.b2b_quote_requests` (`GET /api/operator/b2b-quotes`) | 실제 값 |
+| 오늘·이번 달 매출/주문/공헌이익, 품절 SKU, 최근 주문·업로드 | 운영시트 요약(`summary`) 게이트웨이 | 미연결 → `—`와 안내 문구 |
 
-토큰은 Apps Script `CacheService`에 8시간 보관되고, 만료되면 다시 로그인하면 됩니다.
+## 로컬에서 확인
 
-## 보안
-- 비밀번호는 **SHA-256 해시**로만 저장(스크립트 속성). 평문을 코드·시트에 두지 않습니다.
-- `secret` 값을 프런트에 두지 않습니다(예시 파일의 `KORUAL-ONLY` 방식 대신 토큰 방식).
-- 시트 접근은 서버에서만: 브라우저는 시트 ID를 모릅니다.
+```bash
+# 1) platform 디렉터리 빌드 (dist/cc 생성)
+cd platform && npm install && npm run build
+# 2) 확인
+ls dist/cc            # index.html dashboard.html app.js auth.js config.js style.css
+```
 
-## 확장(다음 단계)
-- `updateRow` / `deleteRow` 로 시트 편집 (주문 배송상태 변경, 견적 회신)
-- `POST` 로그 기록 → `Settings` 탭에 감사 로그
-- 알림: 신규 견적·주문 시 메일/푸시
+브라우저에서 열려면 `/api/operator`가 같은 출처에 있어야 한다. 로컬 정적 서버만으로는
+로그인 API가 없으므로, 확인은 배포된 주소(`https://korual-control-center.vercel.app/cc/`)에서 한다.
