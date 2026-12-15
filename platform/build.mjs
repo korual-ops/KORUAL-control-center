@@ -14,6 +14,11 @@ const files = [
   // without a bundler.
   'product.html',
   'storefront.js',
+  // The first-order practice room (/lab.html): mock data only, no API calls.
+  // Its engine is a plain ES module so the same file is unit-tested in Node.
+  'lab.html',
+  'lab.js',
+  'lab-engine.js',
   'operator.html',
   'operator-ui.js',
   'site.css',
