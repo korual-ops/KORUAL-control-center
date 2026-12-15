@@ -1,0 +1,16 @@
+# KORUAL — robots.txt
+#
+# The two admin surfaces are for one operator: /cc takes a login and shows the
+# company's orders and margins, and /operator is the console behind it. They are
+# served the same catch-all as the marketing pages, so without this file a
+# crawler would index a login screen.
+
+User-agent: *
+Allow: /
+Disallow: /cc
+Disallow: /cc/
+Disallow: /operator
+Disallow: /operator/
+Disallow: /api/
+
+Sitemap: https://korual-control-center.vercel.app/sitemap.xml
