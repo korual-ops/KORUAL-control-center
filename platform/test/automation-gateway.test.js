@@ -163,11 +163,16 @@ test('the upstream timeout covers a cold Apps Script start and fits inside the f
 });
 
 test('health reports readiness without leaking the spreadsheet id', async () => {
+  // This test is about the upstream verdict and the spreadsheet id, not about the
+  // database. CI exports SUPABASE_URL (a placeholder host) for every job, so the
+  // health handler's DB probe would answer 503 DB_UNREACHABLE here and hide the
+  // thing being asserted. The DB verdict has its own tests (api-hardening.test.js).
   await withEnv({
     KORUAL_GAS_URL: GAS_URL,
     KORUAL_GAS_SECRET: 'gas',
     KORUAL_INTERNAL_API_TOKEN: TOKEN,
-    KORUAL_SPREADSHEET_ID: '1-XYUbU6Os5q7P_9qFnTFmkva3o0KhrgPHd-AyA6-bts'
+    KORUAL_SPREADSHEET_ID: '1-XYUbU6Os5q7P_9qFnTFmkva3o0KhrgPHd-AyA6-bts',
+    KORUAL_HEALTH_DB: 'off'
   }, async () => {
     const res = makeRes();
     await healthHandler({}, res);
@@ -178,7 +183,7 @@ test('health reports readiness without leaking the spreadsheet id', async () => 
     assert.equal(JSON.stringify(res.body).includes('spreadsheet'), false);
   });
 
-  await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: undefined }, async () => {
+  await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: undefined, KORUAL_HEALTH_DB: 'off' }, async () => {
     const res = makeRes();
     await healthHandler({}, res);
     assert.equal(res.statusCode, 503);
