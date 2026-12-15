@@ -18,6 +18,8 @@ export function createOperatorService(options) {
   const supabaseKey = env.SUPABASE_SECRET_KEY;
   const maxFail = Number.parseInt(env.MAX_FAIL || '5', 10);
   const lockMinutes = Number.parseInt(env.LOCK_MINUTES || '15', 10);
+  // Injectable so a test can watch which client signed in and which one writes.
+  const makeClient = config.createClient || createClient;
 
   const missing = [];
   if (!supabaseUrl || !supabaseKey) missing.push('SUPABASE');
@@ -25,7 +27,19 @@ export function createOperatorService(options) {
 
   const db = !supabaseUrl || !supabaseKey
     ? null
-    : createClient(supabaseUrl, supabaseKey, {
+    : makeClient(supabaseUrl, supabaseKey, {
+        auth: { autoRefreshToken: false, persistSession: false }
+      });
+
+  // supabase-js keeps the signed-in user's access token ON THE CLIENT that signed
+  // in, and every later .from() call then runs as `authenticated` instead of the
+  // service role. Measured 2026-12-15: the first successful /cc login answered
+  // 500 LOGIN_FAILED with "permission denied for table profiles" (42501) on the
+  // post-login update. Sign-in therefore gets its own client; `db` below keeps
+  // the service key for every read and write.
+  const authDb = !supabaseUrl || !supabaseKey
+    ? null
+    : makeClient(supabaseUrl, supabaseKey, {
         auth: { autoRefreshToken: false, persistSession: false }
       });
 
@@ -77,7 +91,7 @@ export function createOperatorService(options) {
       await auditLogin({ email: profile.email, userId: profile.id, success: false, ip, userAgent, reason: 'LOCKED' });
       return { ok: false, status: 423, code: 'LOCKED', extra: { locked_until: profile.locked_until } };
     }
-    const { data: authData, error: authError } = await db.auth.signInWithPassword({ email: profile.email, password });
+    const { data: authData, error: authError } = await authDb.auth.signInWithPassword({ email: profile.email, password });
     if (authError || !authData.user) {
       const newFail = (profile.fail_count || 0) + 1;
       const lockedUntil = newFail >= maxFail ? new Date(Date.now() + lockMinutes * 60 * 1000).toISOString() : null;
