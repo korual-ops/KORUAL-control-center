@@ -138,18 +138,20 @@
     });
   }
 
-  /* 운영시트 요약(오늘 주문·매출·공헌이익, 최근 주문·업로드)은 게이트웨이
-   * (`summary`)를 거쳐야 한다. 그 원천이 연결되지 않은 지금은 호출하지 않고
-   * 값이 없다는 사실을 화면에 남긴다 — 0으로 채우면 없는 매출을 있는 것처럼 보인다. */
+  /* 운영시트 요약(오늘 주문·매출·공헌이익, 이번 달 매출, 품절/부족 SKU,
+   * 최근 주문·업로드)은 게이트웨이의 `summary`가 돌려준다. 서버가 값을 주지
+   * 못하면 0으로 채우지 않고 '—'로 남겨, 없는 매출이 있는 것처럼 보이지 않게 한다. */
   /* 값이 없다는 표시는 '—' 하나로 둔다. 카드 안의 단위(<span>건</span>, <span>SKU</span>)까지
    * 그대로 두면 '—건'처럼 읽히므로 단위를 숨긴다. */
-  function setDash(sel) {
+  function setKpi(sel, text, withUnit) {
     var el = $(sel);
     if (!el) return;
-    el.textContent = dash;
+    el.textContent = text;
     var unit = el.nextElementSibling;
-    if (unit) unit.hidden = true;
+    if (unit) unit.hidden = !withUnit;
   }
+
+  function setDash(sel) { setKpi(sel, dash, false); }
 
   function markSummaryUnavailable(note) {
     setDash("#kpiTodayOrders");
@@ -158,10 +160,35 @@
     setText("#kpiMonthSales", dash);
     setDash("#kpiSoldOut");
     renderTable("#recentOrders", [], ["주문일", "채널", "주문번호", "SKU", "수량", "결제금액", "배송상태"],
-      "운영시트 요약 API가 아직 연결되지 않았습니다.");
+      "운영시트 요약을 불러오지 못했습니다.");
     renderTable("#recentContent", [], ["날짜", "카테고리", "상품명", "상태"],
-      "운영시트 요약 API가 아직 연결되지 않았습니다.");
-    fail(note || "로그인과 세션은 정상입니다. 매출·주문·재고 KPI는 운영시트 요약 API(게이트웨이 summary)가 연결된 뒤 표시됩니다.");
+      "운영시트 요약을 불러오지 못했습니다.");
+    if (note) fail(note);
+  }
+
+  function renderSummary(body) {
+    var today = body.today || {};
+    var month = body.month || {};
+    var soldOut = body.soldOut || {};
+    setKpi("#kpiTodayOrders", num(today.orders), true);
+    setText("#kpiTodaySales", won(today.sales));
+    setText("#kpiTodayMargin", won(today.margin));
+    setText("#kpiMonthSales", won(month.sales));
+    setKpi("#kpiSoldOut", num(soldOut.count), true);
+    renderTable("#recentOrders", body.recentOrders, ["주문일", "채널", "주문번호", "SKU", "수량", "결제금액", "배송상태"],
+      "아직 기록된 주문이 없습니다.");
+    renderTable("#recentContent", body.recentContent, ["날짜", "카테고리", "상품명", "상태"],
+      "등록된 상품이 없습니다.");
+  }
+
+  function loadSummary() {
+    return request("/automation/summary", { method: "POST", body: { payload: {} } }).then(function (res) {
+      var body = res.body || {};
+      if (res.status === 401) return { auth: true, code: body.error };
+      if (res.status !== 200 || !body.ok) return { ok: false, code: body.error || ("HTTP_" + res.status) };
+      renderSummary(body);
+      return { ok: true };
+    });
   }
 
   function start(user) {
@@ -181,19 +208,24 @@
     function refresh() {
       loadQuotes().then(function (result) {
         if (result.auth) return backToLogin();
-        if (result.ok) {
-          badge("견적 동기화 " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }), "ok");
-          markSummaryUnavailable();
-          return;
-        }
-        badge("일부 미연결", "bad");
-        if (result.code === "BFF_DISABLED") {
-          fail("운영자 API가 꺼져 있습니다(KORUAL_OPERATOR_BFF_ENABLED). 로그인은 되었지만 데이터는 불러올 수 없습니다.");
-          markSummaryUnavailable();
-          return;
-        }
-        fail("견적 목록을 불러오지 못했습니다 (" + (result.code || "UNKNOWN") + ").");
-        markSummaryUnavailable();
+        return loadSummary().then(function (summary) {
+          if (summary.auth) return backToLogin();
+          if (result.ok && summary.ok) {
+            badge("동기화 " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }), "ok");
+            var box = $("#errorBox");
+            if (box) box.hidden = true;
+            return;
+          }
+          badge("일부 미연결", "bad");
+          if (result.code === "BFF_DISABLED") {
+            fail("운영자 API가 꺼져 있습니다(KORUAL_OPERATOR_BFF_ENABLED). 로그인은 되었지만 데이터는 불러올 수 없습니다.");
+          } else if (!result.ok) {
+            fail("견적 목록을 불러오지 못했습니다 (" + (result.code || "UNKNOWN") + ").");
+          }
+          if (!summary.ok) {
+            markSummaryUnavailable("운영시트 요약을 불러오지 못했습니다 (" + (summary.code || "UNKNOWN") + "). 로그인·견적은 정상입니다.");
+          }
+        });
       }).catch(function () {
         badge("연결 실패", "bad");
         fail("서버에 연결하지 못했습니다. 잠시 뒤 새로고침해 주세요.");
