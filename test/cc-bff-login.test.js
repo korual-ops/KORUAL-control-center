@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
 import { createFakeSupabase } from './helpers/fake-supabase.mjs';
 import { createOperatorApp } from '../platform/lib/operator/serverless.mjs';
@@ -23,13 +23,8 @@ const CC = new URL('../platform/public/cc/', import.meta.url);
 const read = (name) => readFile(new URL(name, CC), 'utf8');
 
 const ENTRY_FILES = [
-  'session.js',
-  'capabilities.js',
-  'catalog.js',
-  'b2b-quotes.js',
-  'orders.js',
-  'records/[entity].js',
-  'automation/[action].js'
+  '[path].js',
+  '[path]/[tail].js'
 ];
 
 test('the login page posts to the same-origin operator BFF and stores no token', async () => {
@@ -57,18 +52,16 @@ test('the dashboard asks the server for its session instead of trusting a stored
   assert.match(app, /var dash = "—"/);
 });
 
-test('every operator route has its own Vercel entry file with a default handler', async () => {
+test('the operator routes are reachable through Vercel entry files, and no catch-all depends on Next.js', async () => {
   for (const name of ENTRY_FILES) {
     const url = pathToFileURL(new URL('../platform/api/operator/' + name, import.meta.url).pathname).href;
     const loaded = await import(url);
     assert.equal(typeof loaded.default, 'function', `${name} exports a handler`);
   }
-  // The historical catch-all path still re-exports the shared adapter (tests and
-  // docs import it), but it is not what Vercel serves.
-  const legacy = pathToFileURL(new URL('../platform/api/operator/[...path].js', import.meta.url).pathname).href;
-  const module = await import(legacy);
-  assert.equal(typeof module.createOperatorApp, 'function');
-  assert.equal(typeof module.default, 'function');
+  // Vercel ignores a catch-all filename outside Next.js. Keep such a file out of
+  // `api/` entirely: it would either be dead or eat one of the 12 function slots.
+  const entries = await readdir(new URL('../platform/api/operator/', import.meta.url), { recursive: true });
+  assert.equal(entries.some((entry) => entry.includes('[...')), false, 'no catch-all file under api/operator');
 });
 
 /* ---- the browser's actual calls, against the serverless adapter ---------- */

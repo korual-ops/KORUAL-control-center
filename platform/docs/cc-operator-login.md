@@ -102,7 +102,12 @@ catch-all 파일명(`api/operator/[...path].js`)은 Next.js 전용이라 무시�
 그래서 그 파일만 있던 동안 `/api/operator/session`은 SPA rewrite로 떨어져
 `index.html` + HTTP 200으로 돌아왔다(운영 배포 `dpl_8QRj88otYoRdMmjrZGMYG9rUALFy`에서 실측).
 
-지금은 라우트마다 얇은 진입 파일이 있다 — `session.js`, `capabilities.js`, `catalog.js`,
-`b2b-quotes.js`, `orders.js`, `records/[entity].js`, `automation/[action].js`.
-모두 `platform/lib/operator/serverless.mjs`의 같은 앱을 만든다. 새 라우트를 추가하면
-`platform/api/operator/`에 진입 파일도 함께 추가해야 배포에서 동작한다.
+Hobby 플랜은 배포당 함수가 **12개**까지라 라우트마다 파일을 둘 수 없다. 진입 파일은 둘이다.
+
+| 파일 | 받는 경로 |
+| --- | --- |
+| `platform/api/operator/[path].js` | `/api/operator/{session,capabilities,catalog,b2b-quotes,orders}` |
+| `platform/api/operator/[path]/[tail].js` | `/api/operator/{records,automation}/:값` |
+
+둘 다 `platform/lib/operator/serverless.mjs`의 같은 앱을 만든다. `api/` 안에는 함수가 아닌 파일을
+두지 않는다(브래킷 이름은 함수로 해석되거나 배포 오류가 된다).

@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { pathToFileURL } from 'node:url';
 import { createFakeSupabase } from './helpers/fake-supabase.mjs';
 
-// The catch-all filename has brackets, so import it through a file URL.
-const moduleUrl = pathToFileURL(new URL('../platform/api/operator/[...path].js', import.meta.url).pathname).href;
-const { createOperatorApp, createHandler } = await import(moduleUrl);
+// The adapter lives in platform/lib/operator/ so nothing but real functions sits
+// in `api/` (a Hobby deployment may hold at most 12 functions).
+const { createOperatorApp, createHandler } = await import('../platform/lib/operator/serverless.mjs');
 
 const ORIGIN = 'https://admin.example';
 

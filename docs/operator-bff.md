@@ -122,14 +122,24 @@ BFF 라우터는 호스트에 독립적이지만 모듈이 `platform/` 밖에 �
 `platform/vercel.json`의 `/operator/api/(.*) → /api/operator/$1` 리라이트가 catch-all보다 **앞**에 있어야 한다.
 뒤로 가면 실패한 호출이 `index.html`과 HTTP 200으로 돌아온다(PR #37이 클라이언트에서 고친 그 문제).
 
-**2026-12-15 정정 — 진입 파일은 라우트마다 하나씩.** Next.js가 아닌 프로젝트에서 `api/` 디렉터리는
+**2026-12-15 정정 — 함수 하나가 여러 라우트를 받는다.** Next.js가 아닌 프로젝트에서 `api/` 디렉터리는
 파일 하나가 함수 하나이고, catch-all 파일명(`api/operator/[...path].js`)은 Next.js 전용 기능이라
 **무시된다**. 그 파일이 유일한 진입점이던 동안 `/api/operator/*`는 파일시스템에서 매칭되지 않아
 SPA rewrite로 떨어졌고, `index.html` + HTTP 200을 돌려줬다(운영 `dpl_8QRj88otYoRdMmjrZGMYG9rUALFy`,
-`GET /api/operator/session` → `200 text/html`). 지금은 라우트별 얇은 파일이 있다:
-`session.js`·`capabilities.js`·`catalog.js`·`b2b-quotes.js`·`orders.js`·`records/[entity].js`·
-`automation/[action].js`(단일 동적 세그먼트까지는 지원). `[...path].js`는 테스트·문서 호환용
-재수출로만 남는다. `test/cc-bff-login.test.js`가 진입 파일마다 기본 핸들러가 있는지 검사한다.
+`GET /api/operator/session` → `200 text/html`).
+
+Hobby 플랜은 배포당 서버리스 함수가 **12개**까지다. 라우트마다 파일을 두면 14개가 되어 배포가
+거부된다(`No more than 12 Serverless Functions can be added to a Deployment on the Hobby plan`,
+`dpl_3ctL5rywUx8FKfMUj6DE3JLBzJrW`). 그래서 진입 파일은 둘이다 — 단일 동적 세그먼트까지는
+Next.js 없이도 지원되고 `req.url`이 원형 그대로 전달된다:
+
+| 파일 | 받는 경로 |
+| --- | --- |
+| `platform/api/operator/[path].js` | `/api/operator/{session,capabilities,catalog,b2b-quotes,orders}` |
+| `platform/api/operator/[path]/[tail].js` | `/api/operator/{records,automation}/:값` |
+
+`api/` 안에는 함수가 아닌 파일을 두지 않는다(브래킷 이름은 함수로 해석되거나 오류가 된다).
+`test/cc-bff-login.test.js`가 두 진입 파일의 기본 핸들러와 catch-all 파일 부재를 검사한다.
 
 로그인·프로필·로그인 감사는 `platform/lib/operator/operator-service.mjs` 한 곳에서 나오므로
 Express 호스트와 서버리스가 서로 다른 판정을 할 수 없다.

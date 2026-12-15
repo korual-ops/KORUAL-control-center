@@ -7,24 +7,27 @@
  * serverless adapter". This module is that adapter and adds nothing of its own,
  * so a rule cannot hold on one host and not the other.
  *
- * Routing: Vercel gives a non-Next project **one function per file**, and its
- * catch-all filename form (`api/operator/[...path].js`) belongs to Next.js
- * only — Vercel silently ignores it, so every /api/operator/* call used to fall
- * through to the SPA rewrite and answer HTTP 200 with index.html (measured on
- * dpl_8QRj88otYoRdMmjrZGMYG9rUALFy, 2026-12-15). Each route therefore has its
- * own thin entry file next to this module (session.js, capabilities.js,
- * b2b-quotes.js, catalog.js, orders.js, records/[entity].js,
- * automation/[action].js); each of them builds this same app. Vercel passes the
- * original path (`/api/operator/session`) to the function, so both mounts below
- * keep working, and the `/operator/api/*` rewrite in platform/vercel.json still
- * reaches them.
+ * Routing: Vercel gives a non-Next project **one function per file** and a Hobby
+ * deployment may hold at most 12 functions, so the operator routes share two
+ * entry files instead of one per route:
+ *
+ *   api/operator/[path].js          → session, capabilities, catalog, b2b-quotes, orders
+ *   api/operator/[path]/[tail].js   → records/:entity, automation/:action
+ *
+ * A single dynamic segment is supported outside Next.js (`req.query.path`); the
+ * catch-all form (`api/operator/[...path].js`) belongs to Next.js only and Vercel
+ * silently ignores it — while that was the only entry file, every
+ * /api/operator/* call fell through to the SPA rewrite and answered HTTP 200 with
+ * index.html (measured on dpl_8QRj88otYoRdMmjrZGMYG9rUALFy, 2026-12-15). Vercel
+ * passes the original URL to the function, so both mounts below keep working and
+ * the `/operator/api/*` rewrite in platform/vercel.json still reaches them.
  *
  * The catch-all rewrite to index.html must stay after the `/operator/api` one,
  * or a failed operator call would answer HTTP 200 with an HTML page (the bug
  * PR #37 fixed in the client).
  *
- * `platform/api/operator/[...path].js` re-exports this module so the tests and
- * any existing import of that path keep working.
+ * Tests import this module directly; nothing lives in `api/` that is not a
+ * function, because a bracket-named file there is a function or an error.
  *
  * Environment: SUPABASE_URL, SUPABASE_SECRET_KEY, JWT_SECRET,
  * KORUAL_OPERATOR_BFF_ENABLED, KORUAL_OPERATOR_RATE_LIMIT (postgres on Vercel),
