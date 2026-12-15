@@ -141,12 +141,22 @@
   /* 운영시트 요약(오늘 주문·매출·공헌이익, 최근 주문·업로드)은 게이트웨이
    * (`summary`)를 거쳐야 한다. 그 원천이 연결되지 않은 지금은 호출하지 않고
    * 값이 없다는 사실을 화면에 남긴다 — 0으로 채우면 없는 매출을 있는 것처럼 보인다. */
+  /* 값이 없다는 표시는 '—' 하나로 둔다. 카드 안의 단위(<span>건</span>, <span>SKU</span>)까지
+   * 그대로 두면 '—건'처럼 읽히므로 단위를 숨긴다. */
+  function setDash(sel) {
+    var el = $(sel);
+    if (!el) return;
+    el.textContent = dash;
+    var unit = el.nextElementSibling;
+    if (unit) unit.hidden = true;
+  }
+
   function markSummaryUnavailable(note) {
-    setText("#kpiTodayOrders", dash);
+    setDash("#kpiTodayOrders");
     setText("#kpiTodaySales", dash);
     setText("#kpiTodayMargin", dash);
     setText("#kpiMonthSales", dash);
-    setText("#kpiSoldOut", dash);
+    setDash("#kpiSoldOut");
     renderTable("#recentOrders", [], ["주문일", "채널", "주문번호", "SKU", "수량", "결제금액", "배송상태"],
       "운영시트 요약 API가 아직 연결되지 않았습니다.");
     renderTable("#recentContent", [], ["날짜", "카테고리", "상품명", "상태"],
