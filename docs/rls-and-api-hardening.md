@@ -3,7 +3,9 @@
 `work/플랫폼_전구간_진단_20261215.md`의 D11·D12·D15와 "3-2 보안" 항목을 코드로 닫은 작업입니다.
 브랜치 `security/rls-rate-limit-health-20261215` — PR 베이스는 `fix/platform-diagnosis-20261215`(PR #57)입니다.
 
-**운영 DB에는 아무것도 적용하지 않았습니다.** 마이그레이션은 파일로만 있고, 배포도 하지 않았습니다(둘 다 대표 승인 사항).
+> **2026-12-15 19:24 KST — RLS 마이그레이션 운영 적용 완료.** 이 문서를 쓸 때는 마이그레이션이 파일로만 있었지만, 대표 승인 뒤 같은 날 19:24 KST에 운영 DB(`oycuijyfnzsgyoisldki`)에 파일 그대로 적용했고 실측으로 확인했습니다.
+> **public 40개 테이블 전부 `relrowsecurity = true`(40/40), `verify-anon-access.mjs` 21/21 차단(`HTTP 401 / 42501`), `service_role` 회귀 없음, 행 수 변화 없음.**
+> 적용·검증 값은 1절 끝 "적용 후 실측"에 있습니다. 플랫폼 코드(레이트리밋·오류 계약·헬스)는 PR #57·#59가 `main`에 머지됐고(19:25·19:30 KST), 프로덕션 배포는 Vercel 계정 일일 한도로 2026-12-16 19:00 KST 이후로 예약된 상태입니다.
 
 ## 한 표
 
@@ -13,9 +15,9 @@
 | D12 | `/api/quote` 공개 POST 무제한 | 25회 연속 200 | 20회까지 200, 21회째 `429 RATE_LIMITED` + `Retry-After` | `platform/lib/api-rate-limit.mjs`, `api/quote.js` |
 | — | `/api/b2b-quote` 한도가 인스턴스별 | 인스턴스 수만큼 한도 증가 | `operator_rate_hit()` 공유 카운터 | `platform/lib/api-rate-limit.mjs`, `api/b2b-quote.js` |
 | D15 | `/api/health` 200인데 DB가 죽어도 200 | 200 `{ok,upstream}` | 200/503 + `db:{ok,ms,code}` | `platform/api/health.js` |
-| 3-2 | 21개 테이블 RLS 꺼짐 | GRANT 한 줄에만 의존 | RLS 전면 활성 마이그레이션(미적용) | `platform/db/migrations/20261215_enable_rls_all_tables.sql` |
+| 3-2 | 21개 테이블 RLS 꺼짐 | GRANT 한 줄에만 의존 | RLS 전면 활성 — **2026-12-15 19:24 KST 운영 적용 완료(40/40 ON, anon 21/21 차단)** | `platform/db/migrations/20261215_enable_rls_all_tables.sql`, `platform/db/verify-anon-access.mjs` |
 
-## 1. RLS 마이그레이션 — 파일만, 적용 금지
+## 1. RLS 마이그레이션 — 운영 적용 완료
 
 `platform/db/migrations/20261215_enable_rls_all_tables.sql` (+ `..._down.sql`)
 
@@ -36,12 +38,26 @@
 - 시작할 때 대상 21개 이름이 실제로 있는지 확인하고, 없으면 **예외로 중단**(`alter table if exists`가 오타를 조용히 넘기지 못하게).
 - 커밋 직전에 `relrowsecurity = false`인 테이블이 하나라도 있으면 **예외로 중단**. 목록에 없던 새 테이블이 생겼다면 적용이 멈춥니다.
 
-적용(승인 뒤):
-1. Supabase 대시보드 → SQL Editor → 파일 전체 실행. 또는 Management API `POST /v1/projects/{ref}/database/query`.
-2. `platform/db/verify-anon-access.mjs` 실행 → 21개 전부 `401/403`, RLS 칸 전부 `on`.
-3. `/api/quote`, `/api/catalog`, `/cc` 대시보드, `/api/operator`가 그대로 동작하는지 확인(서비스 롤은 영향 없음).
+적용 기록(2026-12-15 19:24 KST, 완료):
+1. Management API `POST /v1/projects/oycuijyfnzsgyoisldki/database/query`로 **파일 그대로** 실행 — HTTP 201. 파일의 4단계 가드(대상 없으면 중단, 커밋 직전 열린 테이블이 있으면 중단)를 그대로 통과했으므로, 통과 자체가 21개 전수 확인입니다.
+2. `platform/db/verify-anon-access.mjs` 실행 → 아래 "적용 후 실측".
+3. `/api/health`·`/api/catalog`·`/api/quote`·`/api/b2b-quote`·`/product`·`/cc/` 응답 확인(서비스 롤은 영향 없음).
 
 되돌리기: `20261215_enable_rls_all_tables_down.sql` (RLS만 끔, 데이터·권한 무변경).
+
+### 적용 후 실측 (2026-12-15 19:24 KST, `oycuijyfnzsgyoisldki`)
+
+| 확인한 것 | 값 |
+|---|---|
+| 적용 전 | public 테이블 40개 중 **21개 `relrowsecurity = false`** — 마이그레이션 목록과 정확히 일치, 그 21개에는 기존 정책 0개, anon·authenticated 권한 0건 |
+| 적용 후 | **40/40 `relrowsecurity = true`, 꺼진 테이블 0** |
+| anon 차단 | `verify-anon-access.mjs` → `검사 21 · 차단 21 · 노출 0 · 없음 0 · 예외 0`, 전부 `HTTP 401 / 42501`, RLS 칸 전부 `on`, exit 0 |
+| `service_role` 회귀 | 없음(읽기만) — `b2b_quote_requests` 200(0행), `providers` 200(0행), `profiles` 200(1행), `service_categories` 200, `provider_quotes`·`bookings`·`customers`·`transaction_ledger`·`settlements`·`quote_items` 200 |
+| 데이터 변화 | 없음 — 적용 전후 행 수 동일(`profiles` 1, `service_categories` 6, 나머지 0) |
+| 운영 표면 | `/api/health` 200 `{"ok":true,"service":"korual-platform","upstream":"ready"}`, `/api/catalog` 200, `/api/quote` GET 405, `/api/b2b-quote` GET 405, `/product` 200, `/cc/` 200 |
+
+2026-12-15 19:41 KST 읽기 전용 재확인(Management API `SELECT`, 쓰기 없음):
+`pg_class`에서 `public` 일반 테이블 **40개 · `relrowsecurity` ON 40 · OFF 0**, `information_schema.role_table_grants`에서 anon·authenticated의 public 테이블 권한 **0건**(fail-closed 유지).
 
 ## 2. 레이트리밋 — 인스턴스가 몇 개든 한 예산
 
@@ -113,7 +129,7 @@ Cache-Control: no-store
 
 - `node platform/build.mjs` 성공(41 assets + cc app).
 - 실제 `/api/health` 핸들러를 실제 DB로 호출: 정상 200(726ms), 잘못된 URL 503 `DB_UNREACHABLE`, 잘못된 키 503 `DB_401`, DB 미설정 200 `degraded`.
-- `platform/db/verify-anon-access.mjs`를 운영에 실행(읽기 전용): 21개 전부 `401/42501 BLOCKED`, RLS 칸 전부 `OFF` — 즉 **적용 전 상태가 맞다**는 것을 스크립트로 확인.
+- `platform/db/verify-anon-access.mjs`를 운영에 실행해 **적용 전 상태(21개 전부 차단되지만 RLS는 OFF)** 를 먼저 확인했고, 적용 뒤 같은 스크립트로 **21/21 차단 + RLS 전부 ON(40/40)** 을 다시 확인했습니다(1절 "적용 후 실측").
 - 마이그레이션 SQL 2개 파일을 libpg_query(pglast)로 파싱: 각각 21개 `ALTER TABLE`, 21개 `REVOKE`, `BEGIN/COMMIT` — 구문 오류 없음.
 - **마이그레이션을 실제 PostgreSQL 17 엔진(PGlite, WASM)에서 실행** — `platform/db/verify-rls-with-pglite.mjs`, 12/12 통과:
   - 적용 전 RLS 꺼진 테이블 21개 → 실행 → 0개
@@ -123,13 +139,12 @@ Cache-Control: no-store
   - 실행: `npm i --no-save @electric-sql/pglite && node platform/db/verify-rls-with-pglite.mjs`
 
 못 한 것 / 하지 않은 것:
-- **마이그레이션을 실제 운영 DB(Supabase)에는 실행하지 않았습니다** — 승인 사항입니다. 검증은 PGlite(PG17)의 빈 스키마에 같은 DDL을 실제로 돌리는 것까지입니다. 운영 스키마(40개 테이블·제약·트리거·뷰)를 그대로 복제한 곳에서 돌려 본 것은 아니므로, 적용은 `verify-rls-with-pglite.mjs` → SQL Editor 실행 → `verify-anon-access.mjs` 순서를 권합니다.
-- 공유 카운터(`operator_rate_hit`)를 운영 DB로 실제 호출해 보지 않았습니다 — 그 호출은 `operator_rate_windows`에 행을 씁니다. 함수 인자·권한은 읽기 전용 조회로 확인했고, 호출 경로는 스텁 테스트로 고정했습니다.
+- 레이트리밋 공유 카운터(`operator_rate_hit`)를 운영 DB로 실제 호출해 보지 않았습니다 — 그 호출은 `operator_rate_windows`에 행을 씁니다. 함수 인자·권한은 읽기 전용 조회로 확인했고, 호출 경로는 스텁 테스트로 고정했습니다. (RLS 적용 뒤 `operator_rate_windows`도 RLS가 켜졌지만 `service_role`은 `BYPASSRLS`이고 함수는 `SECURITY DEFINER`·`postgres` 소유라 경로는 그대로입니다. 실제 429 동작은 배포 뒤 확인 대상입니다.)
 - Vercel 프리뷰 배포로 실제 런타임 확인은 못 했습니다(이 저장소의 git push 트리거 배포가 `commit signature couldn't be verified`로 BLOCKED, PR #57과 같은 알려진 문제). `req.body` getter가 깨진 JSON에서 던지는 동작은 Vercel 문서 기준으로 try/catch 처리했고 테스트로 고정했습니다.
 
 ## 6. 남은 승인·다음 단계
 
-1. **RLS 마이그레이션 적용 승인** → SQL Editor 실행 → `verify-anon-access.mjs`로 확인.
-2. **PR 머지·배포 승인** → `/api/quote`·`/api/b2b-quote`·`/api/health` 새 동작이 프로덕션에 반영.
+1. ~~RLS 마이그레이션 적용 승인~~ → **2026-12-15 19:24 KST 적용·검증 완료**(1절).
+2. ~~PR 머지~~ → PR #57·#59 `main` 머지 완료(`479e3390`, `a5000ef8`). 남은 것은 **프로덕션 배포**(Vercel 일일 한도로 2026-12-16 19:00 KST 이후 예약).
 3. 배포 후 5분 점검: `curl /api/health`에 `db:{ok:true,ms:N}`이 있는지, `/api/quote` 21회째에 429가 나오는지(운영에서는 하지 말 것 — 부하), `/api/b2b-quote` 정상 1건(운영 DB 쓰기이므로 대표 승인 후).
 4. 범위 밖으로 남긴 것: D13(서비스 조건 매칭 규칙), D14(빈 표 행), CSP 도입.
