@@ -1,0 +1,135 @@
+# RLS·레이트리밋·헬스 관측성 강화 (2026-12-15)
+
+`work/플랫폼_전구간_진단_20261215.md`의 D11·D12·D15와 "3-2 보안" 항목을 코드로 닫은 작업입니다.
+브랜치 `security/rls-rate-limit-health-20261215` — PR 베이스는 `fix/platform-diagnosis-20261215`(PR #57)입니다.
+
+**운영 DB에는 아무것도 적용하지 않았습니다.** 마이그레이션은 파일로만 있고, 배포도 하지 않았습니다(둘 다 대표 승인 사항).
+
+## 한 표
+
+| # | 진단 | 전 | 후 | 파일 |
+|---|---|---|---|---|
+| D11 | 깨진 JSON → 400 빈 본문 | 빈 응답 또는 `UNSUPPORTED_ACTION` | `400 {ok:false,code:"INVALID_JSON"}` | `platform/lib/api-contract.mjs`, `api/quote.js`, `api/b2b-quote.js` |
+| D12 | `/api/quote` 공개 POST 무제한 | 25회 연속 200 | 20회까지 200, 21회째 `429 RATE_LIMITED` + `Retry-After` | `platform/lib/api-rate-limit.mjs`, `api/quote.js` |
+| — | `/api/b2b-quote` 한도가 인스턴스별 | 인스턴스 수만큼 한도 증가 | `operator_rate_hit()` 공유 카운터 | `platform/lib/api-rate-limit.mjs`, `api/b2b-quote.js` |
+| D15 | `/api/health` 200인데 DB가 죽어도 200 | 200 `{ok,upstream}` | 200/503 + `db:{ok,ms,code}` | `platform/api/health.js` |
+| 3-2 | 21개 테이블 RLS 꺼짐 | GRANT 한 줄에만 의존 | RLS 전면 활성 마이그레이션(미적용) | `platform/db/migrations/20261215_enable_rls_all_tables.sql` |
+
+## 1. RLS 마이그레이션 — 파일만, 적용 금지
+
+`platform/db/migrations/20261215_enable_rls_all_tables.sql` (+ `..._down.sql`)
+
+2026-12-15 18:20 실측(Management API, 읽기 전용)으로 근거를 고정했습니다.
+
+| 확인한 것 | 값 |
+|---|---|
+| `public` 스키마 테이블 | 40개, 그중 **21개 `relrowsecurity = false`** |
+| anon·authenticated 테이블 권한 | **0건**(40개 전부) — 지금 노출은 없음 |
+| `service_role`, `postgres` | `rolbypassrls = true` → RLS를 켜도 API·BFF·스케줄 작업은 그대로 |
+| SECURITY DEFINER 함수 21개 | 전부 `postgres` 소유 → RLS에 막히지 않음 |
+| 뷰 3개 | `security_invoker = true` → 뷰를 통한 우회 없음 |
+
+설계: 21개 테이블 `enable row level security` + **정책 없음**(기본 거부). anon·authenticated 권한을 한 번 더 명시적으로 `revoke`(멱등).
+공개 읽기가 필요한 테이블은 없습니다 — `service_categories` 6행도 브라우저가 직접 읽지 않고 `/api/catalog`가 코드에서 내려줍니다. 나중에 정말 공개 읽기가 필요하면 GRANT와 정책을 **한 쌍으로** 추가해야 하며, 마이그레이션 주석에 그 사실을 남겼습니다.
+
+안전장치 2개:
+- 시작할 때 대상 21개 이름이 실제로 있는지 확인하고, 없으면 **예외로 중단**(`alter table if exists`가 오타를 조용히 넘기지 못하게).
+- 커밋 직전에 `relrowsecurity = false`인 테이블이 하나라도 있으면 **예외로 중단**. 목록에 없던 새 테이블이 생겼다면 적용이 멈춥니다.
+
+적용(승인 뒤):
+1. Supabase 대시보드 → SQL Editor → 파일 전체 실행. 또는 Management API `POST /v1/projects/{ref}/database/query`.
+2. `platform/db/verify-anon-access.mjs` 실행 → 21개 전부 `401/403`, RLS 칸 전부 `on`.
+3. `/api/quote`, `/api/catalog`, `/cc` 대시보드, `/api/operator`가 그대로 동작하는지 확인(서비스 롤은 영향 없음).
+
+되돌리기: `20261215_enable_rls_all_tables_down.sql` (RLS만 끔, 데이터·권한 무변경).
+
+## 2. 레이트리밋 — 인스턴스가 몇 개든 한 예산
+
+`platform/lib/api-rate-limit.mjs` — 카운터는 이미 있던 `public.operator_rate_windows` + `operator_rate_hit()`(20261211 마이그레이션, 운영 적용돼 있음 — 2026-12-15 실측으로 함수 인자·service_role EXECUTE 권한 확인)를 PostgREST로 호출합니다. 플랫폼 함수는 의도적으로 Supabase SDK를 쓰지 않으므로(quote-store 참고) `fetch` 한 번으로 처리합니다.
+
+| 표면 | 창 | 한도 |
+|---|---|---|
+| `POST /api/quote` | 10분 | IP당 20회 |
+| `POST /api/b2b-quote` | 10분 | IP당 5회 (기존 값 유지) |
+
+실패 정책은 **fail-open이 아닙니다**:
+- DB 호출 실패·타임아웃·형식이 다른 응답 → 그 인스턴스의 고정 창 카운터로 내려가고 `degraded:true`. 요청은 **여전히 제한**됩니다(인스턴스 예산까지).
+- Supabase 설정이 아예 없을 때(로컬·테스트) → 프로세스 로컬 카운터(`mode:'memory'`).
+- `KORUAL_QUOTE_RATE_LIMIT=memory|postgres`로 강제 가능. **미설정이면 Supabase가 설정된 환경에서 자동으로 `postgres`** 이므로 배포 시 추가 환경변수는 필요 없습니다.
+- 같은 경고는 60초에 한 번만 로그에 남깁니다.
+
+응답:
+
+```
+HTTP/1.1 429
+Retry-After: 431
+Cache-Control: no-store
+{"ok":false,"code":"RATE_LIMITED","error":"RATE_LIMITED","retry_after":431}
+```
+
+## 3. 오류 응답 계약 — 두 엔드포인트가 같은 모양
+
+`platform/lib/api-contract.mjs`
+
+| 상황 | 상태 | 본문 |
+|---|---|---|
+| 본문이 JSON이 아님 | 400 | `{ok:false,code:"INVALID_JSON"}` |
+| 본문이 객체가 아님 / 8KB 초과 | 400 / 413 | `INVALID_BODY` / `BODY_TOO_LARGE` |
+| POST가 아님 | 405 | `METHOD_NOT_ALLOWED` + `Allow: POST` |
+| 파싱하지 않는 content-type | 415 | `UNSUPPORTED_MEDIA_TYPE` |
+| 필드 검증 실패 | 422 | `{ok:false,code:"VALIDATION_FAILED",error:"INVALID_PHONE",fields:[{field:"phone",code:"INVALID_PHONE"}]}` |
+| 한도 초과 | 429 | `RATE_LIMITED` + `Retry-After` |
+
+`error` 필드는 예전 클라이언트(`platform/storefront.js`)를 위해 그대로 두었고, 검증 실패 때는 구체 사유를 담습니다. `/api/quote`의 `GET` 응답 코드도 `POST_REQUIRED` → `METHOD_NOT_ALLOWED`로 통일했습니다(405라는 사실은 같음).
+
+## 4. `/api/health` — DB까지 본다
+
+```
+200 {"ok":true,"service":"korual-platform","upstream":"ready","db":{"ok":true,"configured":true,"ms":726}}
+503 {"ok":false,...,"db":{"ok":false,"configured":true,"ms":11,"code":"DB_UNREACHABLE"}}
+503 {"ok":false,...,"db":{"ok":false,"configured":true,"ms":20,"code":"DB_401"}}
+200 {"ok":true,...,"db":{"ok":false,"configured":false,"ms":0,"code":"SUPABASE_NOT_CONFIGURED"},"degraded":true}
+```
+
+- 프로브: `service_categories?select=id&limit=1` (서비스 롤, 3초 타임아웃). 행 수·URL·키는 응답에 넣지 않습니다.
+- **503**: upstream 설정 누락, 또는 DB가 설정돼 있는데 응답하지 않을 때.
+- **200 + `degraded:true`**: DB 설정이 아예 없는 환경(로컬·프리뷰). 여기서 503을 내면 그 환경의 기존 모니터가 전부 빨개지므로 200을 유지하되 `degraded`로 사실을 남깁니다.
+- 하위 호환: `ok`·`service`·`upstream` 필드와 200/503 규칙은 그대로. 텔레그램 워커·`automation/engine.mjs`·`platform/src/lib/korualApi.js`는 수정하지 않았습니다. 모니터를 더 엄격하게 하려면 `ok === true && body.db.ok !== false`를 보면 됩니다.
+- `KORUAL_HEALTH_DB=off`면 프로브를 건너뜁니다(`db.skipped:true`, 상태에 영향 없음).
+
+## 5. 검증한 것 / 못 한 것
+
+실행한 것:
+- `npm test` **293건 통과**(기준 273 + 신규 20). 신규 20건은 `platform/test/api-hardening.test.js`.
+- **수정 전 코드에 같은 요청을 던져 차이를 실측**(워크트리 `fff4df9`):
+
+| 요청 | 수정 전 | 수정 후 |
+|---|---|---|
+| 깨진 JSON (`not json`) | 400 `UNSUPPORTED_ACTION` | 400 `INVALID_JSON` |
+| `text/plain` 본문 | 400 `UNSUPPORTED_ACTION` | 415 `UNSUPPORTED_MEDIA_TYPE` |
+| B2B 전화번호 형식 오류 | 400 `INVALID_PHONE` | 422 `VALIDATION_FAILED` + `fields[0].field='phone'` |
+| 헬스 + DB 무응답 | 200 `ok:true` | 503 `db.code=DB_UNREACHABLE` |
+| 같은 IP로 견적 POST 25회 | 200×25 | 200×20, 429×5 |
+
+- `node platform/build.mjs` 성공(41 assets + cc app).
+- 실제 `/api/health` 핸들러를 실제 DB로 호출: 정상 200(726ms), 잘못된 URL 503 `DB_UNREACHABLE`, 잘못된 키 503 `DB_401`, DB 미설정 200 `degraded`.
+- `platform/db/verify-anon-access.mjs`를 운영에 실행(읽기 전용): 21개 전부 `401/42501 BLOCKED`, RLS 칸 전부 `OFF` — 즉 **적용 전 상태가 맞다**는 것을 스크립트로 확인.
+- 마이그레이션 SQL 2개 파일을 libpg_query(pglast)로 파싱: 각각 21개 `ALTER TABLE`, 21개 `REVOKE`, `BEGIN/COMMIT` — 구문 오류 없음.
+- **마이그레이션을 실제 PostgreSQL 17 엔진(PGlite, WASM)에서 실행** — `platform/db/verify-rls-with-pglite.mjs`, 12/12 통과:
+  - 적용 전 RLS 꺼진 테이블 21개 → 실행 → 0개
+  - anon에게 SELECT를 열어 둔 상태에서 2행을 read → 마이그레이션 후 **GRANT를 다시 열어도 0행**(RLS가 막는 것이지 권한이 없는 것만이 아님), INSERT도 차단
+  - `service_role`(BYPASSRLS)은 같은 테이블에서 2행을 그대로 read — API·BFF 경로 무영향
+  - 같은 파일 재실행 OK(멱등), 목록에 없는 열린 테이블이 있으면 `still unprotected` 예외로 롤백, 대상 테이블이 없으면 `tables not found`로 사전 중단, 되돌리기로 21개가 다시 꺼짐
+  - 실행: `npm i --no-save @electric-sql/pglite && node platform/db/verify-rls-with-pglite.mjs`
+
+못 한 것 / 하지 않은 것:
+- **마이그레이션을 실제 운영 DB(Supabase)에는 실행하지 않았습니다** — 승인 사항입니다. 검증은 PGlite(PG17)의 빈 스키마에 같은 DDL을 실제로 돌리는 것까지입니다. 운영 스키마(40개 테이블·제약·트리거·뷰)를 그대로 복제한 곳에서 돌려 본 것은 아니므로, 적용은 `verify-rls-with-pglite.mjs` → SQL Editor 실행 → `verify-anon-access.mjs` 순서를 권합니다.
+- 공유 카운터(`operator_rate_hit`)를 운영 DB로 실제 호출해 보지 않았습니다 — 그 호출은 `operator_rate_windows`에 행을 씁니다. 함수 인자·권한은 읽기 전용 조회로 확인했고, 호출 경로는 스텁 테스트로 고정했습니다.
+- Vercel 프리뷰 배포로 실제 런타임 확인은 못 했습니다(이 저장소의 git push 트리거 배포가 `commit signature couldn't be verified`로 BLOCKED, PR #57과 같은 알려진 문제). `req.body` getter가 깨진 JSON에서 던지는 동작은 Vercel 문서 기준으로 try/catch 처리했고 테스트로 고정했습니다.
+
+## 6. 남은 승인·다음 단계
+
+1. **RLS 마이그레이션 적용 승인** → SQL Editor 실행 → `verify-anon-access.mjs`로 확인.
+2. **PR 머지·배포 승인** → `/api/quote`·`/api/b2b-quote`·`/api/health` 새 동작이 프로덕션에 반영.
+3. 배포 후 5분 점검: `curl /api/health`에 `db:{ok:true,ms:N}`이 있는지, `/api/quote` 21회째에 429가 나오는지(운영에서는 하지 말 것 — 부하), `/api/b2b-quote` 정상 1건(운영 DB 쓰기이므로 대표 승인 후).
+4. 범위 밖으로 남긴 것: D13(서비스 조건 매칭 규칙), D14(빈 표 행), CSP 도입.
