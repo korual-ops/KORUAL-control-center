@@ -5,8 +5,20 @@
  * 클라이언트 계약은 work/api_quote_구현명세.md 참고.
  *
  * 응답: { ok, quotes[], intent_quality, notice? }
- * 실패: { ok:false, error }
+ * 실패: { ok:false, code, error } — 모양은 platform/lib/api-contract.mjs 하나로 정한다.
+ *   잘못된 JSON 400 INVALID_JSON, 다른 content-type 415, 형식 오류 422
+ *   VALIDATION_FAILED(fields[]), 한도 초과 429 RATE_LIMITED(+Retry-After).
  */
+
+import {
+  apiError,
+  clientIp,
+  contentTypeProblem,
+  fail,
+  readJsonBody,
+  validationFailure
+} from '../lib/api-contract.mjs';
+import { createApiRateLimiter } from '../lib/api-rate-limit.mjs';
 
 const MAX_EXCLUDES = 8;
 const MAX_BUNDLE = 8;
@@ -17,9 +29,9 @@ const PRIORITY = new Set(['balanced', 'price', 'trust', 'speed']);
  * while INVITED/ACCEPTED/REJECTED/EXPIRED are not for comparison. */
 export const QUOTABLE_STATUSES = Object.freeze(['SUBMITTED', 'SHORTLISTED']);
 
-function cfg() {
-  const url = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_KEY;
+function cfg(env) {
+  const url = env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL;
+  const key = env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_KEY;
   if (!url || !key) throw new Error('SUPABASE_NOT_CONFIGURED');
   return { url: url.replace(/\/$/, ''), key };
 }
@@ -38,10 +50,10 @@ function list(v, max = MAX_EXCLUDES) {
   return v.map((x) => str(x, 60)).filter(Boolean).slice(0, max);
 }
 
-async function rest(path, params = {}) {
-  const { url, key } = cfg();
+async function rest(env, fetchImpl, path, params = {}) {
+  const { url, key } = cfg(env);
   const q = new URLSearchParams(params);
-  const res = await fetch(`${url}/rest/v1/${path}${q.toString() ? '?' + q : ''}`, {
+  const res = await fetchImpl(`${url}/rest/v1/${path}${q.toString() ? '?' + q : ''}`, {
     headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json' },
   });
   if (!res.ok) throw new Error(`UPSTREAM_${res.status}`);
@@ -72,7 +84,7 @@ function ranked(quotes, mode) {
   return [...quotes].sort(by);
 }
 
-async function handleQuotes(body) {
+async function handleQuotes(env, fetchImpl, body) {
   const request = normalizeRequest(body);
 
   if (!request.service && !request.raw) {
@@ -82,7 +94,7 @@ async function handleQuotes(body) {
   // 1) 활성·검증 업체
   const params = { select: '*', active: 'eq.true', verified: 'eq.true', limit: '50' };
   if (request.region) params.or = `(region.ilike.*${request.region}*,regions.cs.{${request.region}})`;
-  const providers = await rest('providers', params);
+  const providers = await rest(env, fetchImpl, 'providers', params);
   if (!Array.isArray(providers) || providers.length === 0) {
     return { ok: true, quotes: [], intent_quality: 'ok', notice: 'NO_ELIGIBLE_PROVIDER' };
   }
@@ -98,7 +110,7 @@ async function handleQuotes(body) {
   // 그 값은 CHECK 제약에 없으므로 저장될 수조차 없고 어떤 행과도 일치하지 않았다
   // (2026-12-15 실측: 조건을 채운 업체가 있어도 항상 NO_ELIGIBLE_PROVIDER).
   // 고객이 비교할 수 있는 견적 = 업체가 제출했거나 우리가 후보로 올린 견적이다.
-  const quotesRows = await rest('provider_quotes', {
+  const quotesRows = await rest(env, fetchImpl, 'provider_quotes', {
     select: '*',
     provider_id: `in.(${ids.join(',')})`,
     status: `in.(${QUOTABLE_STATUSES.join(',')})`,
@@ -155,22 +167,79 @@ async function handleQuotes(body) {
   };
 }
 
-export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 'no-store');
+/**
+ * The handler, with its inputs injectable so the boundary (limits, malformed
+ * input, upstream failure) can be tested without a network or a clock.
+ *
+ * @param {object} [options] { env, fetchImpl, limiter, now }
+ */
+export function createQuoteHandler(options) {
+  const input = options || {};
+  const env = input.env || process.env;
+  const fetchImpl = input.fetchImpl || function () { return globalThis.fetch.apply(null, arguments); };
+  const limiter = input.limiter || createApiRateLimiter({
+    env: env,
+    surface: 'quote',
+    fetchImpl: input.rateFetchImpl,
+    log: input.log,
+    now: typeof input.now === 'function' ? input.now : undefined
+  });
 
-  if (req.method === 'GET' && req.query?.action === 'ping') {
-    return res.status(200).json({ ok: true, service: 'korual-quote', configured: Boolean(process.env.SUPABASE_URL) });
-  }
-  if (req.method !== 'POST') return res.status(405).json({ ok: false, error: 'POST_REQUIRED' });
+  async function handle(req, res) {
+    res.setHeader?.('Cache-Control', 'no-store');
 
-  const action = str(req.body?.action, 40);
-  try {
-    if (action === 'quotes') return res.status(200).json(await handleQuotes(req.body));
-    if (action === 'ping') return res.status(200).json({ ok: true, service: 'korual-quote' });
-    return res.status(400).json({ ok: false, error: 'UNSUPPORTED_ACTION' });
-  } catch (error) {
-    const code = String(error?.message || 'QUOTE_FAILED');
-    if (code === 'SUPABASE_NOT_CONFIGURED') return res.status(503).json({ ok: false, error: code });
-    return res.status(502).json({ ok: false, error: code.startsWith('UPSTREAM_') ? code : 'QUOTE_FAILED' });
+    if (req.method === 'GET' && req.query?.action === 'ping') {
+      return res.status(200).json({
+        ok: true,
+        service: 'korual-quote',
+        configured: Boolean(env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL),
+        rate_limit: limiter.mode,
+      });
+    }
+    if (req.method !== 'POST') {
+      return fail(res, 405, apiError('METHOD_NOT_ALLOWED'), { Allow: 'POST' });
+    }
+
+    const mediaType = contentTypeProblem(req);
+    if (mediaType) return fail(res, 415, apiError(mediaType));
+
+    // Counted before the body is parsed: a flood of broken requests should not
+    // pay for a JSON parse and an upstream call each time.
+    const verdict = await limiter.hit('quote:' + clientIp(req), 1);
+    if (!verdict.allowed) {
+      return fail(res, 429, apiError('RATE_LIMITED', { retry_after: verdict.retryAfterSeconds }), {
+        'Retry-After': verdict.retryAfterSeconds,
+      });
+    }
+
+    const body = readJsonBody(req);
+    if (body.code) return fail(res, body.code === 'BODY_TOO_LARGE' ? 413 : 400, apiError(body.code));
+
+    const action = str(body.value?.action, 40);
+    if (action !== 'quotes' && action !== 'ping') return fail(res, 400, apiError('UNSUPPORTED_ACTION'));
+
+    const wrapped = body.value?.request;
+    if (wrapped !== undefined && wrapped !== null && (typeof wrapped !== 'object' || Array.isArray(wrapped))) {
+      return fail(res, 422, validationFailure('INVALID_REQUEST', [{ field: 'request', code: 'INVALID_REQUEST' }]));
+    }
+
+    try {
+      if (action === 'quotes') return res.status(200).json(await handleQuotes(env, fetchImpl, body.value));
+      return res.status(200).json({ ok: true, service: 'korual-quote' });
+    } catch (error) {
+      const code = String(error?.message || 'QUOTE_FAILED');
+      if (code === 'SUPABASE_NOT_CONFIGURED') return fail(res, 503, apiError(code));
+      return fail(res, 502, apiError(code.startsWith('UPSTREAM_') ? code : 'QUOTE_FAILED'));
+    }
   }
+
+  return { handle: handle, limiter: limiter };
+}
+
+let defaultHandler = null;
+
+/** Built on first request so the environment is the one the process runs with. */
+export default function handler(req, res) {
+  if (!defaultHandler) defaultHandler = createQuoteHandler();
+  return defaultHandler.handle(req, res);
 }

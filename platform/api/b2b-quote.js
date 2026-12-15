@@ -7,44 +7,43 @@
  * done the endpoint says 503 and no PII is written.
  *
  * When it is on, it behaves like the rest of the platform: server-side price
- * authority (catalog.mjs), a per-IP rate limit, fail-closed storage, and a
- * response that never echoes the contact details back.
+ * authority (catalog.mjs), a per-IP rate limit shared across instances
+ * (platform/lib/api-rate-limit.mjs), fail-closed storage, and a response that
+ * never echoes the contact details back. Failure bodies follow
+ * platform/lib/api-contract.mjs — the same shape /api/quote uses.
  */
 
+import {
+  apiError,
+  clientIp,
+  contentTypeProblem,
+  fail,
+  readJsonBody,
+  validationFailure
+} from '../lib/api-contract.mjs';
+import { createApiRateLimiter } from '../lib/api-rate-limit.mjs';
 import { validateB2BQuote, buildB2BQuote, publicB2BQuote, requestCode } from '../lib/b2b-quote.mjs';
 import { createSupabaseQuoteStore } from '../lib/quote-store.mjs';
 
 const DEFAULT_LIMIT = 5;
 const DEFAULT_WINDOW_MS = 10 * 60 * 1000;
 
-function clientIp(req) {
-  const forwarded = req.headers?.['x-forwarded-for'];
-  if (typeof forwarded === 'string' && forwarded.length) return forwarded.split(',')[0].trim();
-  return req.socket?.remoteAddress || 'unknown';
-}
-
-function readBody(req) {
-  const body = req.body;
-  if (typeof body === 'string') {
-    if (body.length > 8 * 1024) return { error: 'BODY_TOO_LARGE' };
-    try {
-      return { value: JSON.parse(body || '{}') };
-    } catch (error) {
-      return { error: 'INVALID_JSON' };
-    }
-  }
-  if (body === undefined || body === null) return { value: {} };
-  if (typeof body !== 'object' || Array.isArray(body)) return { error: 'INVALID_BODY' };
-  try {
-    if (JSON.stringify(body).length > 8 * 1024) return { error: 'BODY_TOO_LARGE' };
-  } catch (error) {
-    return { error: 'INVALID_BODY' };
-  }
-  return { value: body };
-}
+/** Which form field each validation rule is about — the 422 body names it. */
+const FIELD_OF = Object.freeze({
+  INVALID_COMPANY: 'company',
+  INVALID_CONTACT_NAME: 'contact_name',
+  INVALID_PHONE: 'phone',
+  INVALID_REGION: 'region',
+  INVALID_QUANTITY: 'quantity',
+  QUANTITY_NOT_PRICED: 'quantity',
+  QUANTITY_NOT_B2B: 'quantity',
+  INVALID_DESIRED_DATE: 'desired_date',
+  DESIRED_DATE_IN_PAST: 'desired_date',
+  CONSENT_REQUIRED: 'consent'
+});
 
 /**
- * @param {object} [options] { env, store, now, limit, windowMs, random }
+ * @param {object} [options] { env, store, now, limit, windowMs, random, limiter, rateLimitMode, fetchImpl, log }
  */
 export function createB2BQuoteHandler(options) {
   const input = options || {};
@@ -53,45 +52,50 @@ export function createB2BQuoteHandler(options) {
   const clock = typeof input.now === 'function' ? input.now : function () { return new Date(); };
   const limit = Number.isSafeInteger(input.limit) ? input.limit : DEFAULT_LIMIT;
   const windowMs = Number.isSafeInteger(input.windowMs) ? input.windowMs : DEFAULT_WINDOW_MS;
-  const buckets = new Map();
   const random = input.random;
-
-  function rateLimited(ip) {
-    const now = clock().getTime();
-    const bucket = buckets.get(ip);
-    if (!bucket || now - bucket.started >= windowMs) {
-      buckets.set(ip, { started: now, count: 1 });
-      return false;
-    }
-    bucket.count += 1;
-    return bucket.count > limit;
-  }
+  const limiter = input.limiter || createApiRateLimiter({
+    env: env,
+    surface: 'b2b',
+    mode: input.rateLimitMode,
+    max: limit,
+    windowMs: windowMs,
+    fetchImpl: input.rateFetchImpl,
+    log: input.log,
+    now: function () { return clock().getTime(); }
+  });
 
   async function handle(req, res) {
     res.setHeader?.('Cache-Control', 'no-store');
 
     if (!String(env.KORUAL_B2B_QUOTE_ENABLED || '').toLowerCase().startsWith('true')) {
-      return res.status(503).json({ ok: false, error: 'FEATURE_DISABLED' });
+      return fail(res, 503, apiError('FEATURE_DISABLED'));
     }
     if (req.method !== 'POST') {
-      return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
+      return fail(res, 405, apiError('METHOD_NOT_ALLOWED'), { Allow: 'POST' });
     }
     if (!store.configured) {
-      return res.status(503).json({ ok: false, error: 'QUOTE_STORE_NOT_CONFIGURED' });
-    }
-    if (rateLimited(clientIp(req))) {
-      return res.status(429).json({ ok: false, error: 'RATE_LIMITED' });
+      return fail(res, 503, apiError('QUOTE_STORE_NOT_CONFIGURED'));
     }
 
-    const body = readBody(req);
-    if (body.error) return res.status(400).json({ ok: false, error: body.error });
+    const mediaType = contentTypeProblem(req);
+    if (mediaType) return fail(res, 415, apiError(mediaType));
+
+    const verdict = await limiter.hit('b2b:' + clientIp(req), 1);
+    if (!verdict.allowed) {
+      return fail(res, 429, apiError('RATE_LIMITED', { retry_after: verdict.retryAfterSeconds }), {
+        'Retry-After': verdict.retryAfterSeconds,
+      });
+    }
+
+    const body = readJsonBody(req);
+    if (body.code) return fail(res, body.code === 'BODY_TOO_LARGE' ? 413 : 400, apiError(body.code));
 
     const now = clock();
     const validated = validateB2BQuote(body.value, { now: now });
     if (validated.error) {
-      const payload = { ok: false, error: validated.error };
-      if (validated.accepted) payload.accepted = validated.accepted;
-      return res.status(400).json(payload);
+      const extra = validated.accepted ? { accepted: validated.accepted } : undefined;
+      const field = FIELD_OF[validated.error] || 'request';
+      return fail(res, 422, validationFailure(validated.error, [{ field: field, code: validated.error }], extra));
     }
 
     // A collision is astronomically unlikely but a duplicate code would merge two
@@ -104,14 +108,18 @@ export function createB2BQuoteHandler(options) {
     }
 
     // Never hand out a quote that was not recorded: the operator could not honour it.
-    if (!stored.ok) return res.status(503).json({ ok: false, error: stored.code });
+    if (!stored.ok) return fail(res, 503, apiError(stored.code || 'QUOTE_STORE_UNAVAILABLE'));
 
     return res.status(201).json(publicB2BQuote(built.quote));
   }
 
-  return { handle: handle, store: store };
+  return { handle: handle, store: store, limiter: limiter };
 }
 
+let defaultHandler = null;
+
+/** Built on first request: one limiter per instance, built with the live env. */
 export default function handler(req, res) {
-  return createB2BQuoteHandler().handle(req, res);
+  if (!defaultHandler) defaultHandler = createB2BQuoteHandler();
+  return defaultHandler.handle(req, res);
 }
