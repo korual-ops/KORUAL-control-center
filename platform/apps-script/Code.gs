@@ -5,6 +5,11 @@
  * 사람에게 시크릿이 그대로 넘어가기 때문이다. 속성이 비어 있으면 요청은
  * 401 unauthorized로 끝나고, 게이트웨이는 그 사실을 502로 감싸 돌려준다.
  *
+ * 이 파일이 **유일한 doPost**다. Apps Script는 같은 이름의 함수가 여러 파일에
+ * 있으면 파일 순서상 마지막 정의를 쓰기 때문에, 2026-12-15 이전에는 CRUD.gs와
+ * ZZZ_API.gs에도 doPost가 있어 어느 것이 실행되는지 파일 순서에 달려 있었다.
+ * 지금은 라우팅 표 하나(doPost)에 시트 쓰기 함수(CRUD.gs의 crud*)를 연결한다.
+ *
  * summary는 대시보드 KPI(오늘 주문·매출·공헌이익, 이번 달 매출, 품절/부족 SKU,
  * 최근 주문, 최근 업로드)를 한 번에 돌려준다. 값이 없는 칸은 0이 아니라 빈
  * 배열/0으로 두고, 화면이 "—"로 판단한다.
@@ -30,16 +35,16 @@ function doPost(e) {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     if (!CONFIG.secret || body.secret !== CONFIG.secret) return json_({ ok: false, error: 'unauthorized' }, 401);
     const actions = {
-      ping: () => ({ ok: true, message: 'KORUAL API online' }),
+      ping: function () { return { ok: true, message: 'KORUAL API online' }; },
       summary: summary_,
-      syncProducts: () => syncSheet_('Products'),
-      syncOrders: () => syncSheet_('Orders'),
+      syncProducts: function () { return syncSheet_('Products'); },
+      syncOrders: function () { return syncSheet_('Orders'); },
       syncShipping: shipping_,
       dailyReport: dailyReport_,
-      listRecords: () => listRecords_(body.payload),
-      createRecord: () => createRecord_(body.payload),
-      updateRecord: () => updateRecord_(body.payload),
-      deleteRecord: () => deleteRecord_(body.payload)
+      listRecords: function () { return crudList_(body.payload); },
+      createRecord: function () { return crudCreate_(body.payload); },
+      updateRecord: function () { return crudUpdate_(body.payload); },
+      deleteRecord: function () { return crudDelete_(body.payload); }
     };
     if (!actions[body.action]) return json_({ ok: false, error: 'unsupported_action' }, 400);
     return json_(actions[body.action]());
@@ -53,65 +58,35 @@ function book_() {
   return SpreadsheetApp.openById(CONFIG.spreadsheetId);
 }
 
-/* 한 탭의 머리글과 데이터 값을 그대로 읽는다(수식은 계산된 값). */
-function tab_(name) {
-  const sheet = book_().getSheetByName(name);
-  if (!sheet) return { sheet: null, headers: [], rows: [] };
-  const width = Math.max(sheet.getLastColumn(), 1);
-  const headers = sheet.getRange(1, 1, 1, width).getDisplayValues()[0].map(String);
-  const rows = sheet.getLastRow() < 2 ? [] : sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues();
-  return { sheet: sheet, headers: headers, rows: rows };
-}
-
-function cell_(headers, row, name) {
-  const index = headers.indexOf(name);
-  return index < 0 ? '' : row[index];
-}
-
-/* 시트의 날짜 셀은 Date이거나 문자열이다. 표시 형식에 기대지 않고 KST 기준
- * yyyy-MM-dd로 맞춘다. */
-function isoDate_(value) {
-  if (value instanceof Date && !isNaN(value.getTime())) {
-    const kst = new Date(value.getTime() + 9 * 3600 * 1000);
-    const pad = (n) => (n < 10 ? '0' : '') + n;
-    return kst.getUTCFullYear() + '-' + pad(kst.getUTCMonth() + 1) + '-' + pad(kst.getUTCDate());
-  }
-  return String(value === undefined || value === null ? '' : value).slice(0, 10).replace(/[./]/g, '-');
-}
-
-function money_(value) {
-  const number = Number(String(value === undefined || value === null ? '' : value).replace(/[^0-9.-]/g, ''));
-  return isFinite(number) ? number : 0;
-}
-
-function todayKst_() {
-  return isoDate_(new Date());
+function sheetCount_(name) {
+  const sh = book_().getSheetByName(name);
+  return sh ? Math.max(0, sh.getLastRow() - 1) : 0;
 }
 
 function summary_() {
-  const today = todayKst_();
+  const today = kstDate_(new Date());
   const month = today.slice(0, 7);
 
-  const orders = tab_('Orders');
+  const orders = readTab_('Orders');
   let todayOrders = 0;
   let todaySales = 0;
   let todayMargin = 0;
   let monthSales = 0;
   const recent = [];
   orders.rows.forEach(function (row) {
-    const id = String(cell_(orders.headers, row, '주문번호') || cell_(orders.headers, row, '주문ID') || '').trim();
+    const id = String(pick_(orders.headers, row, '주문번호') || pick_(orders.headers, row, '주문ID') || '').trim();
     if (!id) return;
-    const date = isoDate_(cell_(orders.headers, row, '주문일'));
-    const amount = money_(cell_(orders.headers, row, '결제금액'));
-    const margin = money_(cell_(orders.headers, row, '공헌이익'));
+    const date = kstDate_(pick_(orders.headers, row, '주문일'));
+    const amount = number_(pick_(orders.headers, row, '결제금액'));
+    const margin = number_(pick_(orders.headers, row, '공헌이익'));
     recent.push({
       '주문일': date,
-      '채널': String(cell_(orders.headers, row, '채널') || ''),
+      '채널': String(pick_(orders.headers, row, '채널') || ''),
       '주문번호': id,
-      'SKU': String(cell_(orders.headers, row, 'SKU') || ''),
-      '수량': money_(cell_(orders.headers, row, '수량')),
+      'SKU': String(pick_(orders.headers, row, 'SKU') || ''),
+      '수량': number_(pick_(orders.headers, row, '수량')),
       '결제금액': amount,
-      '배송상태': String(cell_(orders.headers, row, '배송상태') || '')
+      '배송상태': String(pick_(orders.headers, row, '배송상태') || '')
     });
     if (date === today) {
       todayOrders += 1;
@@ -121,30 +96,30 @@ function summary_() {
     if (date.slice(0, 7) === month) monthSales += amount;
   });
 
-  const inventory = tab_('Inventory');
+  const inventory = readTab_('Inventory');
   const soldOut = [];
   inventory.rows.forEach(function (row) {
-    const status = String(cell_(inventory.headers, row, '상태') || '').trim();
-    const sku = String(cell_(inventory.headers, row, 'SKU') || '').trim();
+    const status = String(pick_(inventory.headers, row, '상태') || '').trim();
+    const sku = String(pick_(inventory.headers, row, 'SKU') || '').trim();
     if (!sku || (status !== '품절' && status !== '부족')) return;
     soldOut.push({
       'SKU': sku,
-      '상품명': String(cell_(inventory.headers, row, '상품명') || ''),
-      '재고': money_(cell_(inventory.headers, row, '재고')),
+      '상품명': String(pick_(inventory.headers, row, '상품명') || ''),
+      '재고': number_(pick_(inventory.headers, row, '재고')),
       '상태': status
     });
   });
 
-  const products = tab_('Products');
+  const products = readTab_('Products');
   const uploads = [];
   products.rows.forEach(function (row) {
-    const sku = String(cell_(products.headers, row, 'SKU') || '').trim();
+    const sku = String(pick_(products.headers, row, 'SKU') || '').trim();
     if (!sku) return;
     uploads.push({
-      '날짜': isoDate_(cell_(products.headers, row, '수정일')),
-      '카테고리': String(cell_(products.headers, row, '카테고리') || cell_(products.headers, row, '채널') || ''),
-      '상품명': String(cell_(products.headers, row, '상품명') || ''),
-      '상태': String(cell_(products.headers, row, '상태') || '')
+      '날짜': kstDate_(pick_(products.headers, row, '수정일')),
+      '카테고리': String(pick_(products.headers, row, '카테고리') || pick_(products.headers, row, '채널') || ''),
+      '상품명': String(pick_(products.headers, row, '상품명') || ''),
+      '상태': String(pick_(products.headers, row, '상태') || '')
     });
   });
 
@@ -160,40 +135,73 @@ function summary_() {
   };
 }
 
-function sheetCount_(name) {
-  const tab = tab_(name);
-  return tab.rows.filter(function (row) { return String(row[0] || '').trim(); }).length;
+/* 한 탭의 머리글과 데이터 값을 그대로 읽는다(수식은 계산된 값). */
+function readTab_(name) {
+  const sheet = book_().getSheetByName(name);
+  if (!sheet) return { headers: [], rows: [] };
+  const width = Math.max(sheet.getLastColumn(), 1);
+  return {
+    headers: sheet.getRange(1, 1, 1, width).getDisplayValues()[0].map(String),
+    rows: sheet.getLastRow() < 2 ? [] : sheet.getRange(2, 1, sheet.getLastRow() - 1, width).getValues()
+  };
+}
+
+function pick_(headers, row, name) {
+  const index = headers.indexOf(name);
+  return index < 0 ? '' : row[index];
+}
+
+/* 시트의 날짜 셀은 Date이거나 문자열이다. 표시 형식에 기대지 않고 KST 기준
+ * yyyy-MM-dd로 맞춘다. */
+function kstDate_(value) {
+  if (value instanceof Date && !isNaN(value.getTime())) {
+    const kst = new Date(value.getTime() + 9 * 3600 * 1000);
+    const pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    return kst.getUTCFullYear() + '-' + pad(kst.getUTCMonth() + 1) + '-' + pad(kst.getUTCDate());
+  }
+  return String(value === undefined || value === null ? '' : value).slice(0, 10).replace(/[./]/g, '-');
+}
+
+function number_(value) {
+  const n = Number(String(value === undefined || value === null ? '' : value).replace(/[^0-9.-]/g, ''));
+  return isFinite(n) ? n : 0;
 }
 
 function syncSheet_(name) {
-  const rows = sheetCount_(name);
+  const sh = book_().getSheetByName(name);
+  if (!sh) throw new Error(name + ' sheet not found');
+  const rows = Math.max(0, sh.getLastRow() - 1);
   log_('sync' + name, 'success', rows + ' rows checked');
   return { ok: true, action: 'sync' + name, rows: rows, checkedAt: new Date().toISOString() };
 }
 
 function shipping_() {
-  const orders = tab_('Orders');
-  let delayed = 0;
-  orders.rows.forEach(function (row) {
-    if (/지연|delay/i.test(String(cell_(orders.headers, row, '배송상태') || ''))) delayed += 1;
-  });
+  const sh = book_().getSheetByName('Orders');
+  if (!sh || sh.getLastRow() < 2) return { ok: true, delayed: 0, rows: 0 };
+  const values = sh.getDataRange().getDisplayValues();
+  const headers = values.shift().map(function (v) { return String(v).trim().toLowerCase(); });
+  const idx = headers.findIndex(function (h) { return /status|상태|배송/.test(h); });
+  const delayed = idx < 0 ? 0 : values.filter(function (r) { return /지연|delay/i.test(r[idx]); }).length;
   log_('syncShipping', 'success', delayed + ' delayed orders');
-  return { ok: true, delayed: delayed, rows: orders.rows.length, checkedAt: new Date().toISOString() };
+  return { ok: true, delayed: delayed, rows: values.length, checkedAt: new Date().toISOString() };
 }
 
 function dailyReport_() {
   const report = summary_();
+  const dashboard = book_().getSheetByName('Dashboard');
+  if (dashboard) dashboard.getRange('A1').setNote('Last automated report: ' + new Date().toISOString());
   log_('dailyReport', 'success', JSON.stringify({ today: report.today, month: report.month }));
-  return Object.assign({}, report, { action: 'dailyReport' });
+  report.action = 'dailyReport';
+  return report;
 }
 
 function log_(action, status, detail) {
-  const book = book_();
-  let sheet = book.getSheetByName('Automation Log');
-  if (!sheet) {
-    sheet = book.insertSheet('Automation Log');
-    sheet.appendRow(['Timestamp', 'Action', 'Status', 'Detail']);
-    sheet.setFrozenRows(1);
+  const ss = book_();
+  let sh = ss.getSheetByName('Automation Log');
+  if (!sh) {
+    sh = ss.insertSheet('Automation Log');
+    sh.appendRow(['Timestamp', 'Action', 'Status', 'Detail']);
+    sh.setFrozenRows(1);
   }
-  sheet.appendRow([new Date(), action, status, detail]);
+  sh.appendRow([new Date(), action, status, detail]);
 }

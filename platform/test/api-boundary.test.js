@@ -22,5 +22,5 @@ test('versioned Apps Script source uses Script Properties and filters blank IDs'
   const crud = await readFile(new URL('../apps-script/CRUD.gs', import.meta.url), 'utf8');
   assert.equal(code.includes('getScriptProperties'), true);
   assert.equal(code.includes('secret: \'9722'), false);
-  assert.equal(crud.includes("String(row[idIndex]||'').trim()"), true);
+  assert.match(crud, /String\(row\[idIndex\]\s*\|\|\s*''\)\.trim\(\)/, 'the list must drop rows with a blank id');
 });

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ALLOWED_ACTIONS, authorizedInternalRequest, normalizeAction } from '../api/korual.js';
+import { readFile } from 'node:fs/promises';
+import { ALLOWED_ACTIONS, UPSTREAM_TIMEOUT_MS, authorizedInternalRequest, normalizeAction } from '../api/korual.js';
 import healthHandler from '../api/health.js';
 
 const TOKEN = 'i'.repeat(40);
@@ -147,6 +148,18 @@ test('oversized payloads and a non-Google upstream are refused', async () => {
     assert.equal(res.statusCode, 502);
     assert.equal(res.body.error, 'KORUAL_UPSTREAM_INVALID');
   });
+});
+
+test('the upstream timeout covers a cold Apps Script start and fits inside the function limit', async () => {
+  // A cold `listRecords` took 14s on 2026-12-15; the old 15s ceiling aborted it
+  // and the gateway answered 502 on the first call of a cold deployment.
+  assert.equal(UPSTREAM_TIMEOUT_MS, 28_000);
+  const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
+  const limit = config.functions?.['api/korual.js']?.maxDuration;
+  assert.equal(typeof limit, 'number', 'platform/vercel.json must bound the gateway function explicitly');
+  assert.ok(limit * 1000 > UPSTREAM_TIMEOUT_MS, 'the function must outlive its own upstream timeout');
+  // Vercel Hobby caps a function at 300s with fluid compute.
+  assert.ok(limit <= 300, 'a duration above the plan limit would fail the build');
 });
 
 test('health reports readiness without leaking the spreadsheet id', async () => {

@@ -1,6 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 
-const UPSTREAM_TIMEOUT_MS = 15_000;
+/* Apps Script answers a cold `listRecords` in about 14s (measured 2026-12-15),
+ * so a 15s ceiling aborted the first call of a cold deployment and the gateway
+ * answered 502 UPSTREAM_REQUEST_FAILED while the retry succeeded. 28s leaves
+ * that cold start room; `functions["api/korual.js"].maxDuration` in
+ * platform/vercel.json must stay above it or Vercel kills the function first. */
+const UPSTREAM_TIMEOUT_MS = 28_000;
 const MAX_PAYLOAD_BYTES = 32 * 1024;
 const MIN_INTERNAL_TOKEN_BYTES = 32;
 const ALLOWED_ACTIONS = new Set([
@@ -90,4 +95,4 @@ export default async function handler(req, res) {
   }
 }
 
-export { ALLOWED_ACTIONS, normalizeAction, authorizedInternalRequest };
+export { ALLOWED_ACTIONS, UPSTREAM_TIMEOUT_MS, normalizeAction, authorizedInternalRequest };
