@@ -131,6 +131,15 @@
     return { ok: true, role: user.role, actions: Array.isArray(caps) ? caps : [], entities: {} };
   }
 
+  /** The session answer may carry the capability object beside `user` (GET) or
+   * only the action list inside it. Prefer the object: an ADMIN whose answer
+   * has no entity list was shown the sales form as if it were someone else's
+   * ("조회 없음 · 쓰기 가능" above a disabled ADMIN 전용 form, 2026-12-15). */
+  function withCapabilities(user, sessionCapabilities) {
+    if (!sessionCapabilities || typeof sessionCapabilities !== 'object' || Array.isArray(sessionCapabilities)) return user;
+    return Object.assign({}, user || {}, { capabilities: sessionCapabilities });
+  }
+
   /** What a role may do, in a sentence an operator can act on. */
   function capabilityText(capabilities) {
     if (!capabilities || capabilities.ok === false) return '권한 정보를 확인하지 못했습니다.';
@@ -537,10 +546,10 @@
       });
     }
 
-    function signedIn(user) {
+    function signedIn(user, sessionCapabilities) {
       if (loginPanel) loginPanel.hidden = true;
       if (consolePanel) consolePanel.hidden = false;
-      capabilities = normalizeCapabilities(user);
+      capabilities = normalizeCapabilities(withCapabilities(user, sessionCapabilities));
       if (sessionLine) sessionLine.textContent = '로그인 ' + (user && user.username ? user.username : '') + ' · ' + capabilityText(capabilities);
       applySaleGate();
       loadAll();
@@ -741,7 +750,7 @@
 
     function restoreSession() {
       return request(ENDPOINTS.session).then(function (result) {
-        if (result.status === 200 && result.body && result.body.ok) return signedIn(result.body.user);
+        if (result.status === 200 && result.body && result.body.ok) return signedIn(result.body.user, result.body.capabilities);
         setStatus(loginStatus, 'info', errorText(result.status, result.body));
         if (loginPanel) loginPanel.hidden = false;
         return null;
@@ -760,7 +769,7 @@
           csrf = String(result.body.csrf_token || '');
           if (loginForm.elements.password) loginForm.elements.password.value = '';
           setStatus(loginStatus, 'info', '로그인했습니다.');
-          return signedIn(result.body.user);
+          return signedIn(result.body.user, result.body.capabilities);
         }).catch(function () {
           setStatus(loginStatus, 'error', '네트워크 오류로 로그인하지 못했습니다.');
         });
@@ -794,6 +803,8 @@
     orderRows: orderRows,
     capabilityText: capabilityText,
     normalizeCapabilities: normalizeCapabilities,
+    withCapabilities: withCapabilities,
+    canRecordSale: canRecordSale,
     errorText: errorText,
     summary: summary,
     orderOptions: orderOptions,

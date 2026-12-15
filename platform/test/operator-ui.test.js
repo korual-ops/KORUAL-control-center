@@ -121,6 +121,30 @@ test('the role line says what the role may actually do', () => {
   assert.equal(plain(ui.normalizeCapabilities({ role: 'MANAGER', capabilities: { ok: true, role: 'MANAGER', actions: [], entities: {} } })).ok, true);
 });
 
+test('an ADMIN session opens the sales form, whether or not the answer repeats the entity list', () => {
+  const serverCaps = {
+    ok: true,
+    role: 'ADMIN',
+    actions: ['summary', 'createRecord'],
+    entities: { products: ['read', 'write', 'delete'], orders: ['read', 'write', 'delete'], suppliers: ['read', 'write', 'delete'] }
+  };
+  // What the console used to do: read only user.capabilities (an action array),
+  // lose the entity list, and lock the ADMIN 전용 form for an ADMIN.
+  const fromArray = ui.normalizeCapabilities({ role: 'ADMIN', capabilities: serverCaps.actions });
+  assert.equal(ui.canRecordSale(fromArray), false);
+
+  // The session object the server puts beside `user` is what the gate reads.
+  const merged = ui.normalizeCapabilities(ui.withCapabilities({ role: 'ADMIN', capabilities: serverCaps.actions }, serverCaps));
+  assert.equal(ui.canRecordSale(merged), true);
+  assert.match(ui.capabilityText(merged), /ADMIN/);
+  assert.match(ui.capabilityText(merged), /쓰기 가능/);
+  assert.doesNotMatch(ui.capabilityText(merged), /조회 없음/);
+
+  // A role that may only read stays locked, and an object of the wrong shape is ignored.
+  assert.equal(ui.canRecordSale(ui.normalizeCapabilities(ui.withCapabilities({ role: 'GUEST', capabilities: ['summary'] }, { ok: true, role: 'GUEST', actions: ['summary'], entities: { products: ['read'] } }))), false);
+  assert.equal(plain(ui.withCapabilities({ role: 'ADMIN' }, ['createRecord'])).capabilities, undefined);
+});
+
 test('every element the console looks up exists in the page', () => {
   const ids = [...source.matchAll(/getElementById\('([^']+)'\)/g)].map((match) => match[1]);
   assert.ok(ids.length >= 10, `expected the console to look up its panels, saw ${ids.length}`);
