@@ -85,6 +85,23 @@ test('the consent block matches the version the server stores with the quote', (
   assert.match(html, /수집 항목/);
   assert.match(html, /동의/);
   assert.match(html, new RegExp(CONSENT_VERSION.replace(/\./g, '\\.')));
+  // Every line the code carries is on the page. The script only fills the table
+  // when the page has none, so a line missing from the HTML never appears
+  // (문의처 was missing until 2026-12-15).
+  for (const line of block.lines) {
+    assert.ok(
+      html.includes('<th scope="row">' + line.label + '</th>'),
+      `개인정보 수집·이용 안내에 '${line.label}' 행이 없습니다`
+    );
+  }
+});
+
+test('the consent checkbox has a name a screen reader can read', () => {
+  const box = html.match(/<input[^>]*id="quoteConsent"[^>]*>/);
+  assert.ok(box, '체크박스가 페이지에 있어야 합니다');
+  const labelled = /aria-labelledby="([^"]+)"/.exec(box[0]);
+  assert.ok(labelled, '동의 체크박스에는 aria-labelledby가 필요합니다');
+  assert.ok(html.includes('id="' + labelled[1] + '"'), 'aria-labelledby가 가리키는 문장이 페이지에 있어야 합니다');
 });
 
 const FORM = {
