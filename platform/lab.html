@@ -1,0 +1,304 @@
+<!doctype html>
+<html lang="ko" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B0B0C" />
+  <title>첫 주문 연습실 · KORUAL</title>
+  <meta name="description" content="코루알 첫 주문 연습실. 모의 데이터로 주문 → 재고 예약 → 출고 → 정산을 눌러보는 연습 화면이며 실제 결제·재고·정산과 연결되지 않습니다." />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <link rel="preload" href="/assets/fonts/nanum-myeongjo-regular.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="/premium.css" />
+  <style>
+    /* 첫 주문 연습실 — 페이지 전용 레이어. 브랜드 토큰은 premium.css에서 온다. */
+    .lab-page{min-height:100vh;background:var(--bg);color:var(--text)}
+    .lab-shell{max-width:1180px;margin:0 auto;padding:0 clamp(16px,4vw,40px) 72px}
+
+    .lab-head{
+      margin:0 calc(-1 * clamp(16px,4vw,40px)) clamp(20px,3vw,32px);
+      padding:clamp(22px,4vw,40px) clamp(16px,4vw,40px) clamp(26px,4vw,40px);
+      background:linear-gradient(180deg,rgba(11,11,12,.96),rgba(11,11,12,.99)),radial-gradient(80% 120% at 88% 0%,rgba(200,169,106,.16),transparent 60%),var(--ink);
+      border-bottom:1px solid color-mix(in srgb,var(--gold) 32%,transparent);
+      color:var(--paper);
+    }
+    .lab-back{
+      display:inline-flex;align-items:center;min-height:44px;padding:0 2px;
+      color:color-mix(in srgb,var(--paper) 74%,transparent);
+      font-size:12px;letter-spacing:.12em;text-transform:uppercase;
+    }
+    .lab-back:hover{color:var(--gold-soft)}
+    .lab-eyebrow{margin:8px 0 0;color:var(--gold);font-size:10px;font-weight:600;letter-spacing:.28em;text-transform:uppercase}
+    .lab-head h1{
+      margin:14px 0 0;font-family:var(--font-display);font-weight:400;
+      font-size:clamp(30px,5.4vw,52px);line-height:1.16;letter-spacing:-.02em;color:var(--paper);
+    }
+    .lab-head h1 em{font-style:normal;color:var(--gold-soft)}
+    .lab-lede{margin:16px 0 0;max-width:46rem;color:color-mix(in srgb,var(--paper) 76%,transparent);font-size:14px;line-height:1.8}
+    .lab-mock{
+      margin:20px 0 0;max-width:46rem;padding:12px 14px;
+      border:1px solid color-mix(in srgb,var(--gold) 52%,transparent);border-radius:var(--r);
+      background:color-mix(in srgb,var(--gold) 12%,transparent);
+      color:var(--paper);font-size:12.5px;line-height:1.75;
+    }
+    .lab-mock strong{color:var(--gold-soft);letter-spacing:.06em}
+
+    .lab-paths{display:flex;gap:8px;margin:0 0 clamp(14px,2vw,20px);flex-wrap:wrap}
+    .lab-paths button{
+      flex:1 1 220px;min-height:56px;padding:10px 16px;
+      border:1px solid var(--hair-gold);border-radius:var(--r);background:var(--surface);
+      color:var(--muted);font-size:13px;font-weight:500;letter-spacing:.02em;text-align:left;cursor:pointer;
+      transition:border-color var(--dur) var(--ease),color var(--dur) var(--ease),background var(--dur) var(--ease);
+    }
+    .lab-paths button span{display:block;margin-top:3px;color:var(--muted2);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase}
+    .lab-paths button[aria-selected="true"]{background:var(--ink);color:var(--paper);border-color:color-mix(in srgb,var(--gold) 62%,transparent)}
+    .lab-paths button[aria-selected="true"] span{color:var(--gold-soft)}
+    .lab-paths button:hover{border-color:var(--gold)}
+
+    .lab-pipeline{
+      display:grid;grid-template-columns:repeat(4,1fr);gap:1px;margin:0 0 clamp(16px,2vw,24px);
+      padding:0;list-style:none;border:var(--hair-gold);border-radius:var(--r);overflow:hidden;background:var(--line-soft);
+    }
+    .lab-pipeline li{
+      position:relative;padding:14px 12px;background:var(--surface);color:var(--muted2);
+      transition:background var(--dur) var(--ease),color var(--dur) var(--ease);
+    }
+    .lab-pipeline li span{display:block;font-family:var(--font-display);font-size:11px;letter-spacing:.18em;color:var(--muted2)}
+    .lab-pipeline li strong{display:block;margin-top:4px;font-size:13px;font-weight:600;color:var(--muted);letter-spacing:-.01em}
+    .lab-pipeline li em{display:block;margin-top:2px;font-style:normal;font-size:10.5px;color:var(--muted2)}
+    .lab-pipeline li.is-current{background:var(--ink);color:var(--paper)}
+    .lab-pipeline li.is-current span,.lab-pipeline li.is-current em{color:var(--gold-soft)}
+    .lab-pipeline li.is-current strong{color:var(--paper)}
+    .lab-pipeline li.is-current::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--gold)}
+    .lab-pipeline li.is-done strong{color:var(--accent)}
+    .lab-pipeline li.is-done span{color:var(--accent2)}
+    .lab-pipeline li.is-done::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:color-mix(in srgb,var(--accent2) 55%,transparent)}
+    .lab-pipeline li.is-blocked{background:color-mix(in srgb,var(--danger) 9%,var(--surface))}
+    .lab-pipeline li.is-blocked strong{color:var(--danger)}
+    .lab-pipeline li.is-void strong{color:var(--muted2);text-decoration:line-through}
+    .lab-pipeline li.is-void::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--line)}
+
+    .lab-grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:clamp(14px,2vw,22px);align-items:start}
+    .lab-card{border:1px solid var(--line);border-radius:var(--r-lg);background:var(--surface);padding:clamp(18px,2.4vw,26px)}
+    .lab-card-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:var(--hair)}
+    .lab-card-head h2{margin:0;font-family:var(--font-display);font-size:19px;font-weight:400;letter-spacing:-.01em}
+    .lab-badge{
+      flex:none;padding:3px 8px;border:1px solid color-mix(in srgb,var(--gold) 60%,transparent);border-radius:2px;
+      color:var(--accent);font-size:10px;font-weight:600;letter-spacing:.12em;white-space:nowrap;
+    }
+    .lab-line{margin:14px 0 0;color:var(--muted);font-size:13px;line-height:1.7}
+    .lab-line strong{color:var(--text);font-weight:600}
+    .lab-line span{display:block;margin:6px 0 0;color:var(--muted2);font-size:11.5px;line-height:1.6}
+
+    .lab-qty{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:16px 0 0}
+    .lab-qty>span:first-child{font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted2)}
+    .lab-stepper{display:flex;align-items:center;border:1px solid var(--line);border-radius:var(--r);overflow:hidden;background:var(--bg)}
+    .lab-stepper button{
+      width:44px;height:44px;border:0;background:transparent;color:var(--text);font-size:17px;line-height:1;cursor:pointer;
+      transition:background var(--dur) var(--ease),color var(--dur) var(--ease);
+    }
+    .lab-stepper button:hover{background:var(--ink);color:var(--gold-soft)}
+    .lab-stepper output{min-width:46px;text-align:center;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
+    .lab-stock{margin-left:auto;font-size:12px;color:var(--muted)}
+    .lab-stock b{color:var(--text);font-size:15px;font-variant-numeric:tabular-nums}
+
+    .lab-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:18px 0 0}
+    .lab-actions .lab-btn-primary{grid-column:1 / -1}
+    .lab-btn{
+      min-height:48px;padding:0 14px;border:1px solid var(--hair-gold);border-radius:var(--r);
+      background:var(--surface);color:var(--text);font-size:13px;font-weight:500;letter-spacing:.01em;cursor:pointer;
+      transition:background var(--dur) var(--ease),color var(--dur) var(--ease),border-color var(--dur) var(--ease),opacity var(--dur) var(--ease);
+    }
+    .lab-btn:hover{border-color:var(--gold);background:var(--surface2)}
+    .lab-btn-primary{background:var(--ink);border-color:var(--ink);color:var(--paper)}
+    .lab-btn-primary:hover{background:var(--ink-2);border-color:var(--gold);color:var(--gold-soft)}
+    .lab-btn-quiet{border-color:var(--line);color:var(--muted)}
+    .lab-btn[aria-disabled="true"]{opacity:.52;border-style:dashed}
+    .lab-btn[aria-disabled="true"]:hover{background:var(--surface);border-color:var(--line);color:var(--muted)}
+    .lab-actions .lab-btn-primary[aria-disabled="true"]:hover{background:var(--ink);color:var(--paper);border-color:var(--ink)}
+
+    .lab-reason{
+      margin:16px 0 0;padding:12px 14px;border-left:2px solid var(--gold);border-radius:0 var(--r) var(--r) 0;
+      background:var(--surface2);color:var(--text);font-size:12.5px;line-height:1.75;min-height:44px;
+    }
+    .lab-reason[data-tone="ok"]{border-left-color:var(--success)}
+    .lab-reason[data-tone="warn"]{border-left-color:var(--danger);background:color-mix(in srgb,var(--danger) 7%,var(--surface))}
+    .lab-reason.is-fresh #labReasonText{animation:lab-in 260ms var(--ease)}
+    @keyframes lab-in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}
+
+    .lab-log{margin:14px 0 0;padding:0;list-style:none;max-height:220px;overflow:auto;border-top:var(--hair)}
+    .lab-log:empty{display:none}
+    .lab-log li{display:flex;gap:10px;padding:9px 0;border-bottom:1px solid var(--line-soft);font-size:12px;line-height:1.6;color:var(--muted)}
+    .lab-log li time{flex:none;color:var(--muted2);font-variant-numeric:tabular-nums;font-size:11px;padding-top:1px}
+    .lab-log li.is-ok span{color:var(--text)}
+    .lab-log li.is-warn span{color:var(--danger)}
+
+    .lab-reset{
+      margin-top:14px;min-height:40px;padding:0 12px;border:0;border-bottom:1px solid var(--line);
+      background:transparent;color:var(--muted2);font-size:11.5px;letter-spacing:.08em;cursor:pointer;
+    }
+    .lab-reset:hover{color:var(--accent);border-color:var(--gold)}
+
+    .lab-settle .lab-rows{margin:6px 0 0}
+    .lab-rows>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;padding:12px 0;border-bottom:1px solid var(--line-soft)}
+    .lab-rows dt{color:var(--muted);font-size:12.5px}
+    .lab-rows dt span{color:var(--muted2);font-size:11px}
+    .lab-rows dd{margin:0;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+    .lab-rows>div.is-total{border-bottom:0;padding-top:14px}
+    .lab-rows>div.is-total dt{color:var(--text);font-size:13px}
+    .lab-rows>div.is-total dd{font-size:20px;color:var(--accent)}
+    .lab-state{
+      display:inline-block;padding:3px 9px;border-radius:2px;border:1px solid var(--line);
+      font-size:11.5px;font-weight:600;letter-spacing:.08em;color:var(--muted);
+    }
+    .lab-state[data-state="pending"]{border-color:color-mix(in srgb,var(--accent2) 60%,transparent);color:var(--accent);background:color-mix(in srgb,var(--gold) 12%,transparent)}
+    .lab-state[data-state="ok"]{border-color:color-mix(in srgb,var(--success) 55%,transparent);color:var(--success);background:color-mix(in srgb,var(--success) 9%,transparent)}
+    .lab-state[data-state="void"]{border-color:var(--line);color:var(--muted2);text-decoration:line-through}
+    .lab-note{margin:14px 0 0;color:var(--muted2);font-size:11.5px;line-height:1.75}
+    .lab-note b{color:var(--muted);font-variant-numeric:tabular-nums}
+
+    .lab-quote-form{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin:16px 0 0}
+    .lab-quote-form label{display:block;flex:0 1 200px;color:var(--muted2);font-size:11.5px;letter-spacing:.1em;text-transform:uppercase}
+    .lab-quote-form input{
+      display:block;width:100%;min-height:48px;margin-top:6px;padding:0 12px;
+      border:1px solid var(--line);border-radius:var(--r);background:var(--bg);color:var(--text);
+      font-size:15px;font-variant-numeric:tabular-nums;
+    }
+    .lab-quote-form input:focus{outline:2px solid var(--gold);outline-offset:1px}
+    .lab-quote-form .lab-btn{flex:0 1 280px}
+    .lab-quotes{display:grid;gap:8px;margin:14px 0 0;padding:0;list-style:none}
+    .lab-quotes li{
+      display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+      padding:10px 12px;border:1px solid var(--line-soft);border-radius:var(--r);background:var(--bg);font-size:12.5px;
+    }
+    .lab-quotes li b{color:var(--text);font-variant-numeric:tabular-nums}
+    .lab-quotes li span{color:var(--muted2);font-size:11.5px}
+
+    @media (max-width:760px){
+      .lab-grid{grid-template-columns:minmax(0,1fr)}
+      .lab-pipeline li{padding:11px 8px}
+      .lab-pipeline li em{display:none}
+      .lab-pipeline li strong{font-size:12px}
+      .lab-quote-form label,.lab-quote-form .lab-btn{flex:1 1 100%}
+    }
+    @media (prefers-reduced-motion:reduce){
+      .lab-reason.is-fresh #labReasonText{animation:none}
+      *{transition-duration:1ms!important}
+    }
+  </style>
+</head>
+<body class="lab-page">
+  <div class="lab-shell">
+    <header class="lab-head">
+      <a class="lab-back" href="/">← KORUAL 홈</a>
+      <p class="lab-eyebrow">PRACTICE ROOM · FIRST ORDER</p>
+      <h1>첫 주문 <em>연습실</em></h1>
+      <p class="lab-lede">
+        주문 → 재고 예약 → 출고 → 정산을 직접 눌러보세요. 버튼을 누르면 화면과 숫자가 바로 바뀌고,
+        지금 할 수 없는 동작은 이유가 바로 아래에 남습니다.
+      </p>
+      <p class="lab-mock" role="note">
+        <strong>모의 데이터</strong> — 이 화면은 실제 주문·결제·재고·정산 시스템과 연결되어 있지 않습니다.
+        금액과 수량은 전부 연습용이며, 어디에도 저장되거나 전송되지 않습니다.
+      </p>
+    </header>
+
+    <div class="lab-paths" role="tablist" aria-label="구매 경로">
+      <button type="button" role="tab" id="tabGift" aria-selected="true" aria-controls="panelGift" data-path="gift">
+        개인 선물 구매 <span>고객 결제 · 재고 예약</span>
+      </button>
+      <button type="button" role="tab" id="tabStay" aria-selected="false" aria-controls="panelStay" data-path="stay">
+        숙소 납품 <span>견적 전용 · 매출 집계 제외</span>
+      </button>
+    </div>
+
+    <section class="lab-panel" id="panelGift" role="tabpanel" aria-labelledby="tabGift" data-panel="gift">
+      <ol class="lab-pipeline" id="labPipeline" aria-label="진행 단계">
+        <li data-step="order"><span>01</span><strong>주문</strong><em>결제 접수</em></li>
+        <li data-step="reserve"><span>02</span><strong>재고 예약</strong><em>수량 −1</em></li>
+        <li data-step="ship"><span>03</span><strong>출고</strong><em>매출 집계</em></li>
+        <li data-step="settle"><span>04</span><strong>정산</strong><em>입금 확인</em></li>
+      </ol>
+
+      <div class="lab-grid">
+        <section class="lab-card" aria-labelledby="orderTitle">
+          <div class="lab-card-head">
+            <h2 id="orderTitle">주문과 재고</h2>
+            <span class="lab-badge">모의 데이터</span>
+          </div>
+          <p class="lab-line"><strong>상품 13 · 호텔 타월</strong><span>1세트 = 1케이스 · 연습용 고정 단가 ₩44,500 (실제 판매가와 다름)</span></p>
+
+          <div class="lab-qty">
+            <span>수량</span>
+            <div class="lab-stepper">
+              <button type="button" id="labQtyMinus" aria-label="수량 줄이기">−</button>
+              <output id="labQty" for="labQtyMinus labQtyPlus">1</output>
+              <button type="button" id="labQtyPlus" aria-label="수량 늘리기">+</button>
+            </div>
+            <span class="lab-stock">케이스 재고 <b id="labStock">1</b> 세트</span>
+          </div>
+
+          <div class="lab-actions">
+            <button type="button" class="lab-btn lab-btn-primary" id="labOrderBtn" aria-describedby="labReason">주문하고 결제하기</button>
+            <button type="button" class="lab-btn" id="labShipBtn" aria-describedby="labReason" aria-disabled="true">출고 처리</button>
+            <button type="button" class="lab-btn" id="labConfirmBtn" aria-describedby="labReason" aria-disabled="true">입금 확인</button>
+            <button type="button" class="lab-btn lab-btn-quiet" id="labRefundBtn" aria-describedby="labReason" aria-disabled="true">출고 전 환불</button>
+          </div>
+
+          <p class="lab-reason" id="labReason" data-tone="idle" role="status" aria-live="polite">
+            <span id="labReasonText">아직 주문이 없습니다. 수량을 정하고 <b>주문하고 결제하기</b>를 눌러 시작하세요.</span>
+          </p>
+
+          <ol class="lab-log" id="labLog" aria-label="진행 기록"></ol>
+          <button type="button" class="lab-reset" id="labResetBtn">연습실 초기화</button>
+        </section>
+
+        <aside class="lab-card lab-settle" aria-labelledby="settleTitle">
+          <div class="lab-card-head">
+            <h2 id="settleTitle">정산</h2>
+            <span class="lab-badge">모의 데이터</span>
+          </div>
+          <dl class="lab-rows">
+            <div><dt>예시 결제 금액</dt><dd id="settleCharged">₩0</dd></div>
+            <div><dt>수수료 <span>(3% 가정)</span></dt><dd id="settleFee">₩0</dd></div>
+            <div><dt>예시 입금 금액</dt><dd id="settlePayout">₩0</dd></div>
+            <div id="settleRefundRow" hidden><dt>환불 금액</dt><dd id="settleRefund">₩0</dd></div>
+            <div><dt>입금 확인</dt><dd><span class="lab-state" id="settlePayoutState" data-state="none">해당 없음</span></dd></div>
+            <div class="is-total"><dt>순결제액</dt><dd id="settleNet">₩0</dd></div>
+            <div><dt>매출 집계 <span>(출고 후)</span></dt><dd id="settleRevenue">₩0</dd></div>
+          </dl>
+          <p class="lab-note">
+            결제 금액과 입금 금액은 끝까지 따로 보여줍니다. <strong>입금 확인</strong>을 누르기 전에는 '미확인'이고,
+            숙소 납품 견적은 이 정산과 매출 집계에 들어오지 않습니다.
+          </p>
+        </aside>
+      </div>
+    </section>
+
+    <section class="lab-panel" id="panelStay" role="tabpanel" aria-labelledby="tabStay" data-panel="stay" hidden>
+      <section class="lab-card" aria-labelledby="stayTitle">
+        <div class="lab-card-head">
+          <h2 id="stayTitle">숙소 납품 · 견적 경로</h2>
+          <span class="lab-badge">모의 데이터</span>
+        </div>
+        <p class="lab-line">
+          숙소·호텔 납품은 고객 결제가 아니라 <strong>견적</strong>으로 진행합니다.
+          이 경로에서는 재고가 예약되지 않고, 견적은 매출 집계에 포함되지 않습니다.
+        </p>
+        <div class="lab-quote-form">
+          <label for="quoteCases">케이스 수
+            <input id="quoteCases" type="number" min="1" max="200" step="1" inputmode="numeric" value="10" />
+          </label>
+          <button type="button" class="lab-btn lab-btn-primary" id="quoteSubmit">견적 요청 접수(모의)</button>
+        </div>
+        <p class="lab-reason" id="quoteReason" data-tone="idle" role="status" aria-live="polite">
+          <span id="quoteReasonText">견적 요청은 아래 목록에만 쌓이고, 개인 선물 구매 정산에는 영향을 주지 않습니다.</span>
+        </p>
+        <p class="lab-note">숙소 납품 견적 <b id="quoteCount">0</b>건 · 매출 집계 제외</p>
+        <ul class="lab-quotes" id="quoteList" aria-label="숙소 납품 견적 요청 목록"></ul>
+      </section>
+    </section>
+  </div>
+
+  <script type="module" src="/lab.js"></script>
+</body>
+</html>

@@ -1704,3 +1704,31 @@ html[data-theme="dark"] .booking-confirmation-notice[data-state="declined"]{back
   .app-header,.tabbar,.ai-concierge,.sticky-action,.success-funnel-chip{display:none!important}
   .app-frame{background:#fff;border:0}
 }
+
+/* 17. First-order practice room card (2026-12-15) -------------------------- */
+
+.lab-entry{grid-template-columns:1.2fr .8fr}
+.lab-entry-visual{
+  position:relative;z-index:2;align-self:center;display:grid;gap:14px;
+  padding-left:clamp(0px,2vw,20px);
+  border-left:1px solid color-mix(in srgb,var(--gold) 26%,transparent);
+}
+.lab-entry-visual ol{display:grid;gap:2px;margin:0;padding:0;list-style:none}
+.lab-entry-visual li{
+  display:flex;align-items:baseline;gap:14px;padding:7px 0;
+  border-bottom:1px solid color-mix(in srgb,var(--paper) 12%,transparent);
+  color:color-mix(in srgb,var(--paper) 78%,transparent);
+  font-size:13px;letter-spacing:.02em;
+}
+.lab-entry-visual li span{
+  font-family:var(--font-display);font-size:11px;letter-spacing:.2em;color:var(--gold);
+}
+.lab-entry-visual p{
+  margin:0;max-width:none;
+  color:color-mix(in srgb,var(--paper) 52%,transparent);
+  font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;
+}
+@media (max-width:760px){
+  .lab-entry{grid-template-columns:minmax(0,1fr)}
+  .lab-entry-visual{border-left:0;padding-left:0;margin-top:4px}
+}
