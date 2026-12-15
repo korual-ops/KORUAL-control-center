@@ -5,8 +5,11 @@
 
 ```
 index.html      로그인 화면
-dashboard.html  대시보드 (KPI · 대기 견적 · 최근 주문 · 최근 업로드)
+dashboard.html  대시보드 (KPI · 4단계 주문 파이프라인 · 대기 견적 · 최근 주문 · 최근 업로드)
 style.css       블랙·골드 스타일
+pipeline.css    주문 파이프라인 보드 배치(데스크톱 4열 → 900px 이하 2열 → 600px 이하 1열)
+pipeline.js     보드 그리기·자료 조회·송장번호 등록 (모듈 스크립트)
+pipeline-model.js  단계 판정·집계 순수 함수 (DOM·네트워크 없음, Node 테스트가 같이 읽는다)
 auth.js         로그인 (POST /api/operator/session)
 app.js          대시보드 (세션 확인 → 견적 조회 → 2분 자동 갱신, 로그아웃)
 config.js       ★ API 주소(apiBase = /api/operator)
@@ -33,6 +36,26 @@ code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않�
 | --- | --- | --- |
 | 대기 견적, 대기 견적 KPI | `public.b2b_quote_requests` (`GET /api/operator/b2b-quotes`) | 실제 값 |
 | 오늘·이번 달 매출/주문/공헌이익, 품절 SKU, 최근 주문·업로드 | 운영시트 요약(`summary`) 게이트웨이 | 미연결 → `—`와 안내 문구 |
+| 4단계 주문 파이프라인 | 운영시트 `Orders`(`GET /api/operator/records/orders`) + `summary`의 `Inventory` 품절·부족 표시 | 실제 값(아래 규칙) |
+
+## 4단계 주문 파이프라인 보드 (2026-12-15)
+
+`1단계 주문 수집 → 2단계 재고 확인·발주 넘김 → 3단계 송장 출력·등록 → 4단계 판매처 배송 상태`를
+채널별로 한 화면에 보여 준다. 판정은 시트 값만 쓴다.
+
+| 단계 | 무엇을 세는가 | 시트의 근거 |
+| --- | --- | --- |
+| 1 주문 수집 | 그 채널의 주문 행 수 | `Orders` 행 |
+| 2 재고 확인·발주 | `배송상태=결제완료`(그 밖의 시트 밖 값 포함) | `Inventory`의 품절·부족 표시 |
+| 3 송장 출력·등록 | `배송상태=출고준비`인데 `송장번호`가 빈 행 | `Orders` |
+| 4 판매처 배송 상태 | `배송중`·`배송완료`, 또는 송장번호가 있는 행 | `Orders` |
+
+- **없는 숫자를 만들지 않는다.** 채널의 주문이 시트에 없으면 `미연동`, 자료를 못 받으면 `—`다.
+  채널 API(쿠팡·스마트스토어 등)를 직접 읽지 않으므로 자동 수집 건수를 표시하지 않는다.
+- **취소·반품·견적**은 파이프라인에서 빼고, 몇 건을 뺐는지 화면 아래에 적는다.
+- 3단계의 입력칸은 새 API를 만들지 않는다. `POST /api/operator/automation/updateRecord`로
+  `orders` 행의 `송장번호` 한 칸만 쓴다(ADMIN 전용, CSRF 쿠키 + `Idempotency-Key`).
+  재고 수량 전량은 아직 API에 없어, 재고 판정은 요약 API가 주는 품절·부족 표시(최대 5건)까지다.
 
 ## 로컬에서 확인
 
@@ -40,7 +63,7 @@ code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않�
 # 1) platform 디렉터리 빌드 (dist/cc 생성)
 cd platform && npm install && npm run build
 # 2) 확인
-ls dist/cc            # index.html dashboard.html app.js auth.js config.js style.css
+ls dist/cc            # index.html dashboard.html pipeline.* app.js auth.js config.js style.css
 ```
 
 브라우저에서 열려면 `/api/operator`가 같은 출처에 있어야 한다. 로컬 정적 서버만으로는
