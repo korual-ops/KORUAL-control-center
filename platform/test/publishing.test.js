@@ -19,6 +19,7 @@ const build = await read('build.mjs');
 const index = await read('index.html');
 const product = await read('product.html');
 const cc = await read('public/cc/index.html');
+const dashboard = await read('public/cc/dashboard.html');
 const uiV7 = await read('ui-v7.js');
 
 test('robots.txt keeps crawlers out of the two admin screens and points at the sitemap', () => {
@@ -52,8 +53,11 @@ test('the pages describe themselves to a link preview', () => {
   }
 });
 
-test('the login screen is not indexed', () => {
+test('the login screen and the dashboard shell are not indexed', () => {
   assert.match(cc, /<meta name="robots" content="noindex,nofollow">/);
+  // The dashboard HTML is static and public (its data needs a session, the shell
+  // does not), so it says noindex itself instead of relying on robots.txt alone.
+  assert.match(dashboard, /<meta name="robots" content="noindex,nofollow">/);
 });
 
 test('the success layer is loaded once, not once by the page and once by its loader', () => {
