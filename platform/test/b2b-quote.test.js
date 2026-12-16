@@ -89,6 +89,40 @@ test('each field is validated before anything is priced', () => {
   assert.deepEqual(validateB2BQuote(Object.assign({}, validBody, { quantity: 25 }), { now: NOW }).accepted, [10, 30, 50, 100]);
 });
 
+test('control characters and HTML tags are removed from every text field', () => {
+  const result = validateB2BQuote(Object.assign({}, validBody, {
+    company: '호\u0000텔오라\u001f 인천 <script>alert(1)</script>',
+    contact_name: '김\u0000지\u007f배',
+    region: '인천 <b>중구</b>\n공항대로 1',
+    memo: '객실 88실 <img src=x onerror=alert(1)> 주 1회\r\n교체'
+  }), { now: NOW });
+  assert.equal(result.error, undefined);
+  assert.equal(result.value.company, '호텔오라 인천');
+  assert.equal(result.value.contactName, '김지배');
+  assert.equal(result.value.region, '인천 중구 공항대로 1');
+  assert.equal(result.value.memo, '객실 88실 주 1회 교체');
+  for (const value of [result.value.company, result.value.contactName, result.value.region, result.value.memo]) {
+    assert.equal(/[\u0000-\u001f\u007f<>]/.test(value), false, `unsafe character survived: ${JSON.stringify(value)}`);
+  }
+});
+
+test('ordinary business punctuation is kept as written', () => {
+  const result = validateB2BQuote(Object.assign({}, validBody, {
+    company: '(주)호텔&오라-인천. 2호점',
+    region: '인천 중구 공항대로 1, 3층',
+    memo: '조건 A < B > C'
+  }), { now: NOW });
+  assert.equal(result.error, undefined);
+  assert.equal(result.value.company, '(주)호텔&오라-인천. 2호점');
+  assert.equal(result.value.region, '인천 중구 공항대로 1, 3층');
+  assert.equal(result.value.memo, '조건 A B C', 'stray angle brackets are removed, not treated as a tag that eats text between them');
+});
+
+test('a field that is only markup becomes empty and still gets its 422', () => {
+  const result = validateB2BQuote(Object.assign({}, validBody, { company: '<script></script>' }), { now: NOW });
+  assert.equal(result.error, 'INVALID_COMPANY');
+});
+
 test('the quote carries the terms a hotel needs in writing', () => {
   const value = validateB2BQuote(validBody, { now: NOW }).value;
   const built = buildB2BQuote(value, { now: NOW, code: 'BQ-20261212-ABC123' });

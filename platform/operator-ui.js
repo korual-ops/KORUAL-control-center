@@ -775,21 +775,29 @@
 
     /* ---- B2B 견적 회신 ----------------------------------------------------- */
 
-    /** The quote table. With 0 rows it keeps a '요청이 없습니다.' row (D14), and
-     *  only an ADMIN gets the status select, memo input and save button. */
+    /** One row spanning all 11 columns of the quote table, so a table with no
+     *  data never looks like a broken header-only table (D14). */
+    function renderQuoteEmpty(message) {
+      if (!quoteBody) return;
+      quoteBody.innerHTML = '';
+      const columnCount = 11;
+      const line = document.createElement('tr');
+      const empty = document.createElement('td');
+      empty.colSpan = columnCount;
+      empty.className = 'empty';
+      empty.textContent = message;
+      line.appendChild(empty);
+      quoteBody.appendChild(line);
+    }
+
+    /** The quote table. With 0 rows it keeps an explicit empty-state row (D14),
+     *  and only an ADMIN gets the status select, memo input and save button. */
     function renderQuoteTable(payload) {
       if (!quoteBody) return;
       quoteBody.innerHTML = '';
       const rows = quoteRows(payload);
-      const columnCount = 11;
       if (!rows.length) {
-        const line = document.createElement('tr');
-        const empty = document.createElement('td');
-        empty.colSpan = columnCount;
-        empty.className = 'empty';
-        empty.textContent = '요청이 없습니다.';
-        line.appendChild(empty);
-        quoteBody.appendChild(line);
+        renderQuoteEmpty('접수된 B2B 견적 요청이 없습니다.');
         return;
       }
       const editable = canUpdateQuote(capabilities);
@@ -1070,7 +1078,7 @@
       const quotePromise = request(ENDPOINTS.quotes + '?limit=50').then(function (result) {
         if (result.status !== 200 || !result.body) {
           setStatus(quoteStatus, 'error', errorText(result.status, result.body));
-          fillTable(quoteBody, [], []);
+          renderQuoteEmpty('견적 요청을 불러오지 못했습니다. 위 오류를 확인하세요.');
           return;
         }
         const rows = quoteRows(result.body);

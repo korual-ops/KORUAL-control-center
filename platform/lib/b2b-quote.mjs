@@ -31,10 +31,22 @@ const PHONE = /^[0-9+()\-\s]{7,20}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function text(value, max) {
-  const raw = String(value === undefined || value === null ? '' : value).trim();
-  if (!raw) return '';
-  // Control characters (and anything that would break a CSV cell) never enter a record.
-  return raw.replace(/[\u0000-\u001f\u007f]/g, ' ').slice(0, max);
+  // Control characters never enter a record: line breaks and tabs become a
+  // space so words stay apart, every other control character is dropped.
+  // Markup is removed rather than stored as text — a company name like
+  // "(주)호텔&오라-인천." keeps its punctuation, while <script> and stray
+  // angle brackets are stripped before the length check and truncation.
+  const cleaned = String(value === undefined || value === null ? '' : value)
+    .replace(/[\t\n\v\f\r]/g, ' ')
+    .replace(/[\u0000-\u0008\u000e-\u001f\u007f]/g, '')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<\s*(script|style)\b[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, ' ')
+    .replace(/<\/?[a-zA-Z][a-zA-Z0-9:-]*(?:\s[^<>]*)?\/?>/g, ' ')
+    .replace(/[<>]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  return cleaned.slice(0, max).trim();
 }
 
 /**

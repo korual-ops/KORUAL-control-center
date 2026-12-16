@@ -144,6 +144,7 @@ async function openConsole(options) {
       return response(503, { ok: false, error: 'CATALOG_TEST_OFF' });
     }
     if (path.startsWith('/operator/api/b2b-quotes?') && method === 'GET') {
+      if (config.quoteFailure) return response(503, { ok: false, error: 'B2B_QUOTES_UNAVAILABLE' });
       return response(200, { ok: true, count: quotes.length, limit: 50, status: 'ALL', quotes: quotes });
     }
     if (path.startsWith('/operator/api/b2b-quotes/') && method === 'PATCH') {
@@ -189,16 +190,27 @@ function buttonsOf(node, attr) {
   return node.querySelectorAll('button[' + attr + ']');
 }
 
-test('D14: with no quote requests the table keeps a \"요청이 없습니다.\" row', async () => {
+test('D14: with no quote requests the table says so in a row spanning all 11 columns', async () => {
   const { doc } = await openConsole({ quotes: [] });
   const rows = quoteRowsOf(doc);
   assert.equal(rows.length, 1);
   const cellNode = rows[0].children[0];
   assert.equal(cellNode.tagName, 'TD');
-  assert.equal(cellNode.textContent, '요청이 없습니다.');
+  assert.equal(cellNode.textContent, '접수된 B2B 견적 요청이 없습니다.');
   assert.equal(cellNode.colSpan, 11, 'the empty row spans all 11 columns of the quote table');
   assert.equal(cellNode.className, 'empty');
   assert.match(doc.getElementById('quoteStatus').textContent, /최근 0건/);
+});
+
+test('D14: a failed quote load is not left as a blank header-only table either', async () => {
+  const { doc } = await openConsole({ quoteFailure: true });
+  const rows = quoteRowsOf(doc);
+  assert.equal(rows.length, 1);
+  const cellNode = rows[0].children[0];
+  assert.equal(cellNode.colSpan, 11);
+  assert.equal(cellNode.className, 'empty');
+  assert.match(cellNode.textContent, /불러오지 못했습니다/);
+  assert.equal(doc.getElementById('quoteStatus').attrs['data-state'], 'error');
 });
 
 test('ADMIN gets a status select, memo input, save and copy button per row', async () => {
