@@ -147,4 +147,15 @@ Cache-Control: no-store
 1. ~~RLS 마이그레이션 적용 승인~~ → **2026-12-15 19:24 KST 적용·검증 완료**(1절).
 2. ~~PR 머지~~ → PR #57·#59 `main` 머지 완료(`479e3390`, `a5000ef8`). 남은 것은 **프로덕션 배포**(Vercel 일일 한도로 2026-12-16 19:00 KST 이후 예약).
 3. 배포 후 5분 점검: `curl /api/health`에 `db:{ok:true,ms:N}`이 있는지, `/api/quote` 21회째에 429가 나오는지(운영에서는 하지 말 것 — 부하), `/api/b2b-quote` 정상 1건(운영 DB 쓰기이므로 대표 승인 후).
-4. 범위 밖으로 남긴 것: D13(서비스 조건 매칭 규칙), D14(빈 표 행), CSP 도입.
+4. 범위 밖으로 남긴 것: ~~D13(서비스 조건 매칭 규칙)~~ → **2026-12-17 구현·PR**(아래 7절), D14(빈 표 행), CSP 도입.
+
+## 7. `/api/quote` 서비스 매칭 (D13, 2026-12-17)
+
+진단 D13: 견적 조회가 `active`·`verified`·지역만 보고 업체를 골랐고 `request.service`는 응답에 쓰이지 않았다. 업체가 등록되는 순간 "입주청소" 요청에 이사 업체나 타월 B2B 업체가 비교 후보가 될 수 있었다.
+
+- 규칙은 `platform/lib/service-matching.mjs` 한 곳에 있다. 정규화(NFKC·소문자·공백/구두점 제거) → 카테고리 이름·슬러그·동의어 표 대조 → 가장 구체적인 별칭 채택 → 오탐 차단(`청소기`·`공기청정기`·`자동차`·`이사회`).
+- 조회는 `service_categories`(활성 6건)에서 요청 서비스의 카테고리를 먼저 정하고, `providers?service_category_ids=cs.{<uuid>}`로 그 서비스를 맡는 업체만 가져온다. 서버 필터가 먹지 않는 경우를 대비해 결과를 JS에서 한 번 더 거르고, `service_category_ids`가 빈 업체는 제외한다.
+- 매칭되는 서비스가 없으면 **업체를 조회하지 않고** `notice: SERVICE_NOT_COVERED` + `supported_services`를 돌려준다. 화면은 "아직 지원하지 않는 서비스"로 말하고 지원 목록을 보여준다(`platform/site.js`). 지역만 맞는 무관 업체를 "조건을 조정하라"고 안내하며 보여주던 경로가 사라졌다.
+- 업체가 등록돼 있지 않은 서비스는 예전과 같이 `NO_ELIGIBLE_PROVIDER`다.
+- 시험: `platform/test/quote-service-matching.test.js` 12건(규칙 7 + 배선 5), 기존 `quote-api.test.js`는 고정 업체에 `service_category_ids`를 넣어 갱신. `npm test` 366건 통과.
+- **한계**: 업체가 `service_category_ids`를 채워야 후보가 된다(`service_categories` 텍스트 열만 채운 행은 제외 — 브리프 지정). `'인터넷 강의'`처럼 서비스가 아닌 문장에 `'인터넷'`이 들어 있으면 인터넷/TV로 걸린다(동의어 표로는 막지 못하는 일반어 오탐 — 실제 요청에서는 지역·견적 조건이 함께 걸린다).

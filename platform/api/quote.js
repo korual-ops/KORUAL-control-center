@@ -5,6 +5,9 @@
  * 클라이언트 계약은 work/api_quote_구현명세.md 참고.
  *
  * 응답: { ok, quotes[], intent_quality, notice? }
+ *   notice: NEEDS_SERVICE_CLARIFICATION(서비스 문구 없음) · SERVICE_NOT_COVERED(지원하지 않는
+ *   서비스 — quotes 없이 supported_services) · NO_ELIGIBLE_PROVIDER(서비스는 맞지만 조건을
+ *   채우는 업체가 없음).
  * 실패: { ok:false, code, error } — 모양은 platform/lib/api-contract.mjs 하나로 정한다.
  *   잘못된 JSON 400 INVALID_JSON, 다른 content-type 415, 형식 오류 422
  *   VALIDATION_FAILED(fields[]), 한도 초과 429 RATE_LIMITED(+Retry-After).
@@ -19,6 +22,12 @@ import {
   validationFailure
 } from '../lib/api-contract.mjs';
 import { createApiRateLimiter } from '../lib/api-rate-limit.mjs';
+import {
+  providerOffersCategory,
+  resolveServiceCategory,
+  serviceCategoryFilter,
+  supportedServiceNames
+} from '../lib/service-matching.mjs';
 
 const MAX_EXCLUDES = 8;
 const MAX_BUNDLE = 8;
@@ -91,11 +100,44 @@ async function handleQuotes(env, fetchImpl, body) {
     return { ok: true, quotes: [], intent_quality: 'needs_info', notice: 'NEEDS_SERVICE_CLARIFICATION' };
   }
 
-  // 1) 활성·검증 업체
-  const params = { select: '*', active: 'eq.true', verified: 'eq.true', limit: '50' };
+  // 1) 요청이 가리키는 서비스 카테고리 (D13)
+  // 예전에는 지역만 보고 업체를 골랐다 — request.service는 응답에 쓰이지 않아서
+  // "입주청소" 요청에 어떤 업체든(타월 B2B 업체까지) 비교 후보가 될 수 있었다.
+  // 카테고리를 먼저 정하고, 정해지지 않으면 업체를 조회하지 않는다.
+  const categories = await rest(env, fetchImpl, 'service_categories', {
+    select: 'id,slug,name,active',
+    active: 'eq.true',
+    limit: '50',
+  });
+  // 자유 문장(raw)만 온 경우("20평 아파트 입주청소 견적")에도 서비스를 찾는다.
+  const category =
+    resolveServiceCategory(request.service, categories) ||
+    (request.raw ? resolveServiceCategory(request.raw, categories) : null);
+  if (!category) {
+    // 지역만 맞는 무관 업체를 보여주지 않는다. 문구 매핑은 platform/site.js의
+    // SERVICE_NOT_COVERED 분기 — "아직 지원하지 않는 서비스"로 말한다.
+    return {
+      ok: true,
+      quotes: [],
+      intent_quality: 'needs_info',
+      notice: 'SERVICE_NOT_COVERED',
+      supported_services: supportedServiceNames(categories),
+    };
+  }
+
+  // 2) 활성·검증 + 이 서비스를 맡는 업체
+  const params = {
+    select: '*',
+    active: 'eq.true',
+    verified: 'eq.true',
+    service_category_ids: serviceCategoryFilter(category.id),
+    limit: '50',
+  };
   if (request.region) params.or = `(region.ilike.*${request.region}*,regions.cs.{${request.region}})`;
-  const providers = await rest(env, fetchImpl, 'providers', params);
-  if (!Array.isArray(providers) || providers.length === 0) {
+  const rows = await rest(env, fetchImpl, 'providers', params);
+  // 서버 필터가 그대로 먹지 않는 경우(연산자·인코딩)에도 무관 업체가 새지 않도록 한 번 더 거른다.
+  const providers = (Array.isArray(rows) ? rows : []).filter((p) => providerOffersCategory(p, category.id));
+  if (providers.length === 0) {
     return { ok: true, quotes: [], intent_quality: 'ok', notice: 'NO_ELIGIBLE_PROVIDER' };
   }
 
@@ -104,7 +146,7 @@ async function handleQuotes(env, fetchImpl, body) {
     return { ok: true, quotes: [], intent_quality: 'ok', notice: 'NO_ELIGIBLE_PROVIDER' };
   }
 
-  // 2) 유효한 견적
+  // 3) 유효한 견적
   // provider_quotes.status는 INVITED/SUBMITTED/SHORTLISTED/ACCEPTED/REJECTED/EXPIRED만
   // 허용된다(platform/db/marketplace-schema.sql). 예전 필터는 'available'을 요구했는데,
   // 그 값은 CHECK 제약에 없으므로 저장될 수조차 없고 어떤 행과도 일치하지 않았다

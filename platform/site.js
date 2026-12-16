@@ -31,6 +31,7 @@
   };
   let quoteCatalog={...sampleQuotes};
   let quoteMode='sample';
+  let supportedServices=[];
   let liveQuoteKeys=new Set();
   let quoteRequestVersion=0;
   let quoteAbortController=null;
@@ -511,6 +512,11 @@
           if(analysisNext)analysisNext.textContent='시간 선택 후 전체 확보';
           if(goQuotes)goQuotes.disabled=false;
           queueMicrotask(()=>loadBundlePlan());
+        }else if(notice==='SERVICE_NOT_COVERED'){
+          // 서버가 요청한 서비스를 지원 목록에서 찾지 못한 경우. 지역만 맞는 무관 업체는
+          // 애초에 오지 않으므로, 없는 업체를 "조건 조정"으로 돌리지 않고 지원 범위를 말한다.
+          quoteMode='service-unsupported';
+          supportedServices=Array.isArray(data.supported_services)?data.supported_services.filter(name=>typeof name==='string'&&name).slice(0,8):[];
         }else if(notice==='NO_ELIGIBLE_PROVIDER'){
           quoteMode=requestForApi.exclude_provider_keys.length?'recovery-empty':'no-provider';
         }else{
@@ -889,7 +895,7 @@
       const overBudget=state.preferences.budgetCap && q && Number(q.price)>state.preferences.budgetCap;
       const unverified=state.preferences.verifiedOnly && q && !q.verified;
       const unavailable=(quoteMode==='live'&&!liveQuoteKeys.has(card.dataset.quoteCard))||
-        ['sample','loading','clarification','bundle-plan','no-provider','date-empty','recovery-empty','error'].includes(quoteMode);
+        ['sample','loading','clarification','bundle-plan','no-provider','service-unsupported','date-empty','recovery-empty','error'].includes(quoteMode);
       card.classList.toggle('is-filtered',Boolean(overBudget||unverified||unavailable));
       card.hidden=Boolean(overBudget||unverified||unavailable);
       const select=$('[data-quote]',card);
@@ -960,9 +966,11 @@
                 ?'대체 가능한 다른 업체 없음'
                 :quoteMode==='no-provider'
                   ?'현재 지원 업체 없음'
-                  :quoteMode==='error'
-                    ?'서버 연결 확인 필요'
-                    :'견적 없음';
+                  :quoteMode==='service-unsupported'
+                    ?'지원하지 않는 서비스'
+                    :quoteMode==='error'
+                      ?'서버 연결 확인 필요'
+                      :'견적 없음';
       const date=state.currentRequest.desiredDate?' · '+state.currentRequest.desiredDate:'';
       quoteContext.textContent=state.currentRequest.service+' · '+mode+' · '+preferenceLabel()+' 우선'+cap+date;
     }
@@ -990,9 +998,11 @@
                 ?'현재 조건에서 기존 업체를 제외한 대체 후보가 없습니다. 기존 예약 상태를 유지하거나 조건을 수정해주세요.'
                 :quoteMode==='no-provider'
                   ?'서비스는 이해했지만 현재 조건을 모두 충족하는 검증 업체가 없습니다.'
-                  :quoteMode==='error'
-                    ?'서버 응답을 확인하지 못했습니다. 예시 견적 대신 실제 연결 상태를 그대로 표시합니다.'
-                    :'현재 표시할 실제 견적이 없습니다.';
+                  :quoteMode==='service-unsupported'
+                    ?'아직 지원하지 않는 서비스입니다.'+(supportedServices.length?' 현재 지원: '+supportedServices.join(', ')+'.':'')
+                    :quoteMode==='error'
+                      ?'서버 응답을 확인하지 못했습니다. 예시 견적 대신 실제 연결 상태를 그대로 표시합니다.'
+                      :'현재 표시할 실제 견적이 없습니다.';
       }
     }
 
@@ -1002,6 +1012,7 @@
         'bundle-plan':['한 업체가 모든 서비스를 처리할 수 없습니다.','서비스별로 검증 업체를 나눠 연결할 수 있습니다. 요청 조건은 유지한 채 조합 예약 구조로 처리합니다.'],
         'date-empty':['선택한 날짜에 예약 가능한 업체가 없습니다.','희망일을 바꾸면 실제 가용시간을 기준으로 다시 비교합니다.'],
         'no-provider':['현재 조건을 모두 충족하는 업체가 없습니다.','서비스·지역·예산 조건을 조정해 다시 확인해주세요.'],
+        'service-unsupported':['아직 지원하지 않는 서비스입니다.',supportedServices.length?'현재 지원 서비스는 '+supportedServices.join(', ')+'입니다. 다른 서비스를 골라 다시 요청해주세요.':'서비스 이름을 바꿔 다시 요청해주세요.'],
         'recovery-empty':['현재 대체 가능한 다른 업체가 없습니다.','기존 예약은 유지됩니다. 조건을 수정하거나 기존 예약 상태를 확인해주세요.'],
         error:['견적 서버 연결을 확인하지 못했습니다.','예시 데이터로 대체하지 않았습니다. 잠시 후 실제 견적을 다시 조회해주세요.'],
         sample:['먼저 필요한 서비스를 알려주세요.','요청을 분석한 뒤 실제 연결 가능한 업체 견적만 표시합니다.']
@@ -1015,7 +1026,7 @@
       }
       const action=$('#clearQuoteFilters');
       if(action){
-        action.textContent=quoteMode==='clarification'||quoteMode==='no-provider'
+        action.textContent=quoteMode==='clarification'||quoteMode==='no-provider'||quoteMode==='service-unsupported'
           ?'요청 수정'
           :quoteMode==='bundle-plan'
             ?'요청 확인'
@@ -2604,7 +2615,7 @@
   }
   $('#retryQuotes')?.addEventListener('click',()=>loadQuotes(state.currentRequest));
   $('#clearQuoteFilters')?.addEventListener('click',()=>{
-    if(quoteMode==='clarification'||quoteMode==='no-provider'||quoteMode==='bundle-plan'){
+    if(quoteMode==='clarification'||quoteMode==='no-provider'||quoteMode==='service-unsupported'||quoteMode==='bundle-plan'){
       showScreen('match');
       matchInput?.focus();
       return;
