@@ -35,6 +35,7 @@ code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않�
 | 패널 | 원천 | 현재 |
 | --- | --- | --- |
 | 대기 견적, 대기 견적 KPI | `public.b2b_quote_requests` (`GET /api/operator/b2b-quotes`) | 실제 값 |
+| 대기 견적 회신 (ADMIN) | `PATCH /api/operator/b2b-quotes/:request_code` | 실제 값 (상태·메모만 변경, 2026-12-16) |
 | 오늘·이번 달 매출/주문/공헌이익, 품절 SKU, 최근 주문·업로드 | 운영시트 요약(`summary`) 게이트웨이 | 미연결 → `—`와 안내 문구 |
 | 4단계 주문 파이프라인 | 운영시트 `Orders`(`GET /api/operator/records/orders`) + `summary`의 `Inventory` 품절·부족 표시 | 실제 값(아래 규칙) |
 

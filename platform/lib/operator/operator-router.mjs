@@ -21,6 +21,7 @@ import { idempotency } from '../idempotency-middleware.mjs';
 import { normalizeKey } from '../idempotency.mjs';
 import { sanitizeAutomationPayload, callAutomationGateway, whitelistResponse } from './operator-gateway.mjs';
 import { buildOrderPayload } from './order-intake.mjs';
+import { QUOTE_STATUSES, isQuoteCode, parseQuoteUpdate, planQuoteUpdate } from './quote-reply.mjs';
 import { operatorCatalog } from '../catalog.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -430,7 +431,6 @@ export function createOperatorRouter(options) {
     return res.json(operatorCatalog());
   });
 
-  const QUOTE_STATUSES = ['REQUESTED', 'CONTACTED', 'QUOTED', 'ORDERED', 'CLOSED', 'CANCELLED'];
   const QUOTE_COLUMNS = [
     'request_code', 'status', 'company', 'contact_name', 'phone', 'region', 'quantity', 'sku',
     'unit_amount', 'total_amount', 'vat', 'shipping', 'lead_time_business_days', 'desired_date',
@@ -471,6 +471,144 @@ export function createOperatorRouter(options) {
       return Object.assign({}, row, { phone: maskPhone(row.phone) });
     });
     return res.json({ ok: true, count: quotes.length, limit: limit, status: status || 'ALL', quotes: quotes });
+  });
+
+  /* ---- B2B 견적 회신 (2026-12-16) ----------------------------------------
+   * The list route above shows what came in; this is the reply the console was
+   * missing. Only two columns are editable — `status` along the transition
+   * table in quote-reply.mjs, and `memo` (≤300 chars). Phone, consent values,
+   * amounts and every other column are never read from the body and never
+   * written; a body that names them is refused with 400 FIELD_NOT_ALLOWED.
+   * ADMIN only: a manager may read the masked list but may not decide that a
+   * lead was contacted or quoted. The response is `{ok:false,error}` on every
+   * failure, and success is only claimed from the row the update returned.
+   */
+  const QUOTE_UPDATE_ACTION = 'updateB2BQuote';
+  const QUOTE_ENTITY = 'b2b_quote_requests';
+
+  router.patch('/b2b-quotes/:request_code', async function replyToB2BQuote(req, res, next) {
+    try {
+      const code = String(req.params.request_code || '');
+      const auditBase = {
+        actorUserId: req.operator.user.id,
+        actorRole: req.operator.role,
+        sessionRowId: req.operator.session.id,
+        action: QUOTE_UPDATE_ACTION,
+        entity: QUOTE_ENTITY,
+        recordId: isQuoteCode(code) ? code : null,
+        ip: clientIp(req),
+        userAgent: req.get('user-agent') || null
+      };
+
+      function deny(outcome, statusCode, payload, changedKeys) {
+        return writeAudit(db, Object.assign({}, auditBase, {
+          outcome: outcome, statusCode: statusCode, payload: payload, changedKeys: changedKeys || []
+        }));
+      }
+
+      if (String(req.operator.role) !== 'ADMIN') {
+        await deny('denied', 403, { role: req.operator.role });
+        return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+      }
+      if (!db) return res.status(503).json({ ok: false, error: 'QUOTE_STORE_NOT_CONFIGURED' });
+      if (!isQuoteCode(code)) {
+        await deny('invalid', 400, { request_code: code.slice(0, 60) });
+        return res.status(400).json({ ok: false, error: 'INVALID_REQUEST_CODE' });
+      }
+
+      const parsed = parseQuoteUpdate(req.body);
+      if (!parsed.ok) {
+        const failure = { ok: false, error: parsed.code };
+        if (parsed.accepted) failure.accepted = parsed.accepted;
+        if (parsed.allowed) failure.allowed = parsed.allowed;
+        if (parsed.fields) failure.fields = parsed.fields;
+        if (parsed.max !== undefined) failure.max = parsed.max;
+        await deny('invalid', 400, { error: parsed.code });
+        return res.status(400).json(failure);
+      }
+
+      let currentResult;
+      try {
+        currentResult = await db.from(QUOTE_ENTITY).select(QUOTE_COLUMNS).eq('request_code', code).maybeSingle();
+      } catch (error) {
+        log.error('KORUAL b2b quote reply read failed:', error && error.message ? error.message : 'unknown');
+        return res.status(503).json({ ok: false, error: 'B2B_QUOTES_UNAVAILABLE' });
+      }
+      if (currentResult.error) {
+        log.error('KORUAL b2b quote reply read failed:', currentResult.error.message || 'unknown');
+        return res.status(503).json({ ok: false, error: 'B2B_QUOTES_UNAVAILABLE' });
+      }
+      const current = currentResult.data;
+      if (!current) {
+        await deny('invalid', 404, { status: parsed.hasStatus ? parsed.status : undefined });
+        return res.status(404).json({ ok: false, error: 'QUOTE_NOT_FOUND' });
+      }
+
+      const plan = planQuoteUpdate(current, parsed);
+      if (!plan.ok) {
+        await deny('invalid', 409, { from: plan.from, to: plan.to });
+        return res.status(409).json({ ok: false, error: plan.code, from: plan.from, to: plan.to, allowed: plan.allowed });
+      }
+
+      // The audit row carries only the sha256 of {status, memo} and the changed
+      // key names (operator-audit.mjs) — the phone and the rest of the row are
+      // never handed to the audit at all.
+      const auditInput = Object.assign({}, auditBase, {
+        outcome: 'allowed',
+        statusCode: 200,
+        payload: {
+          status: plan.changedKeys.indexOf('status') !== -1 ? parsed.status : undefined,
+          memo: plan.changedKeys.indexOf('memo') !== -1 ? parsed.memo : undefined
+        },
+        changedKeys: plan.changedKeys
+      });
+
+      if (!plan.changedKeys.length) {
+        // Same status and same memo: an idempotent retry, not a second write.
+        await writeAudit(db, auditInput);
+        return res.json({ ok: true, changed: false, changed_keys: [], quote: current });
+      }
+
+      // No updated_at trigger exists on b2b_quote_requests (20261211 migration),
+      // so the route stamps it from the router clock.
+      const patch = Object.assign({}, plan.patch, { updated_at: new Date(clock()).toISOString() });
+      const audit = await writeAudit(db, auditInput);
+      const auditId = audit && audit.ok ? audit.id : null;
+
+      let updateResult;
+      try {
+        updateResult = await db.from(QUOTE_ENTITY).update(patch).eq('request_code', code).select(QUOTE_COLUMNS);
+      } catch (error) {
+        log.error('KORUAL b2b quote reply write failed:', error && error.message ? error.message : 'unknown');
+        await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
+        return res.status(503).json({ ok: false, error: 'B2B_QUOTE_UPDATE_FAILED' });
+      }
+      if (updateResult.error) {
+        log.error('KORUAL b2b quote reply write failed:', updateResult.error.message || 'unknown');
+        await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
+        return res.status(503).json({ ok: false, error: 'B2B_QUOTE_UPDATE_FAILED' });
+      }
+      const returned = Array.isArray(updateResult.data) ? updateResult.data : (updateResult.data ? [updateResult.data] : []);
+      const updated = returned[0];
+      if (!updated) {
+        await completeAudit(db, auditId, { statusCode: 404, outcome: 'invalid' });
+        return res.status(404).json({ ok: false, error: 'QUOTE_NOT_FOUND' });
+      }
+      // Claim success only for the row the database returned with the values
+      // that were asked for; a mismatch is an unconfirmed write, not a success.
+      const expectedStatus = plan.patch.status !== undefined ? plan.patch.status : String(current.status || '').toUpperCase();
+      const expectedMemo = plan.patch.memo !== undefined ? plan.patch.memo : (current.memo === undefined ? null : current.memo);
+      const returnedMemo = updated.memo === undefined ? null : updated.memo;
+      if (String(updated.status || '').toUpperCase() !== expectedStatus || returnedMemo !== expectedMemo) {
+        log.error('KORUAL b2b quote reply verification failed');
+        await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
+        return res.status(503).json({ ok: false, error: 'B2B_QUOTE_UPDATE_UNCONFIRMED' });
+      }
+      await completeAudit(db, auditId, { statusCode: 200, outcome: 'allowed' });
+      return res.json({ ok: true, changed: true, changed_keys: plan.changedKeys, quote: updated });
+    } catch (error) {
+      return next(error);
+    }
   });
 
   // 확정 판매 1건 → Orders 행 1개. The body is the sale, not a sheet record: the
