@@ -269,7 +269,8 @@ test('the quotes panel has ADMIN controls, a copy button and an empty-state row 
   assert.match(html, /id="quoteActionStatus"/);
   assert.match(html, /<th>상태<\/th><th>메모<\/th><th>유효<\/th><th>회신<\/th>/);
   assert.match(html, /\.empty\s*\{/);
-  assert.match(source, /empty\.textContent = '요청이 없습니다\.'/);
+  assert.match(source, /empty\.textContent = message/);
+  assert.match(source, /renderQuoteEmpty\('접수된 B2B 견적 요청이 없습니다\.'\)/);
   assert.match(source, /empty\.colSpan = columnCount/);
   // The write goes to the same-origin operator route with PATCH and CSRF.
   assert.match(source, /ENDPOINTS\.quotes \+ '\/' \+ encodeURIComponent\(row\.code\)/);
