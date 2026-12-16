@@ -34,6 +34,20 @@ function listFromEnv(value) {
   return String(value || '').split(',').map(function (item) { return item.trim(); }).filter(Boolean);
 }
 
+/**
+ * `https://admin.example/x?y` → `https://admin.example`. Null for anything that is
+ * not an http(s) URL, including the `null` origin a sandboxed frame sends.
+ */
+function originOf(value) {
+  try {
+    const parsed = new URL(String(value));
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null;
+    return parsed.origin;
+  } catch (error) {
+    return null;
+  }
+}
+
 function clientIp(req) {
   const forwarded = req.headers['x-forwarded-for'];
   if (typeof forwarded === 'string' && forwarded.length) return forwarded.split(',')[0].trim();
@@ -118,7 +132,13 @@ export function createOperatorRouter(options) {
   }
 
   function originAllowed(req) {
-    const allowed = listFromEnv(env.ALLOWED_ORIGINS);
+    // Compared as origins, never as string prefixes: ALLOWED_ORIGINS
+    // `https://admin.example` must not admit a Referer from
+    // `https://admin.example.evil.test`, which `referer.indexOf(item) === 0`
+    // accepted (2026-12-17). An entry with a path is reduced to its origin too.
+    const allowed = listFromEnv(env.ALLOWED_ORIGINS).map(function (item) {
+      return originOf(item) || item.replace(/\/+$/, '');
+    });
     const sameHost = function (value) {
       try {
         const parsed = new URL(value);
@@ -128,9 +148,17 @@ export function createOperatorRouter(options) {
       }
     };
     const origin = req.get('origin');
-    if (origin) return allowed.indexOf(origin) !== -1 || sameHost(origin);
+    if (origin) {
+      const resolved = originOf(origin);
+      if (!resolved) return false;
+      return allowed.indexOf(resolved) !== -1 || sameHost(origin);
+    }
     const referer = req.get('referer');
-    if (referer) return allowed.some(function (item) { return referer.indexOf(item) === 0; }) || sameHost(referer);
+    if (referer) {
+      const resolved = originOf(referer);
+      if (!resolved) return false;
+      return allowed.indexOf(resolved) !== -1 || sameHost(referer);
+    }
     // No browser origin context (server-to-server, curl, smoke test). CSRF still applies.
     return true;
   }
