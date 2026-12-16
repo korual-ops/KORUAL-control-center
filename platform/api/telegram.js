@@ -49,7 +49,8 @@ function secretMatches(provided, expected) {
 function readBody(req) {
   const body = req.body;
   if (typeof body === 'string') {
-    if (body.length > MAX_BODY) return { error: 'BODY_TOO_LARGE' };
+    // MAX_BODY is bytes; measuring characters let a 3× larger Hangul body in.
+    if (Buffer.byteLength(body, 'utf8') > MAX_BODY) return { error: 'BODY_TOO_LARGE' };
     try {
       return { value: JSON.parse(body || '{}') };
     } catch (error) {

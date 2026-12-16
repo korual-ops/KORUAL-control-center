@@ -90,7 +90,7 @@ Cache-Control: no-store
 | 상황 | 상태 | 본문 |
 |---|---|---|
 | 본문이 JSON이 아님 | 400 | `{ok:false,code:"INVALID_JSON"}` |
-| 본문이 객체가 아님 / 8KB 초과 | 400 / 413 | `INVALID_BODY` / `BODY_TOO_LARGE` |
+| 본문이 객체가 아님 / 8KB(바이트) 초과 | 400 / 413 | `INVALID_BODY` / `BODY_TOO_LARGE` |
 | POST가 아님 | 405 | `METHOD_NOT_ALLOWED` + `Allow: POST` |
 | 파싱하지 않는 content-type | 415 | `UNSUPPORTED_MEDIA_TYPE` |
 | 필드 검증 실패 | 422 | `{ok:false,code:"VALIDATION_FAILED",error:"INVALID_PHONE",fields:[{field:"phone",code:"INVALID_PHONE"}]}` |
@@ -165,3 +165,39 @@ Cache-Control: no-store
 - `/operator` B2B 견적 표: 0건일 때 11개 열 `colspan` 한 행에 "접수된 B2B 견적 요청이 없습니다."를 그린다. 목록 요청이 실패했을 때도 빈 머리글만 남기지 않고 같은 너비의 안내 행을 그린다(`platform/operator-ui.js`).
 - `/api/b2b-quote`: 회사명·담당자·연락처·지역·메모·희망일·동의 버전을 저장 전에 정규화한다 — 줄바꿈·탭은 공백, 그 밖의 제어문자는 삭제, `<script>`·`<style>` 블록과 HTML 태그·남은 `<`·`>`는 제거, 연속 공백은 하나로 합친다. `(주)`, `&`, `-`, `.`, 쉼표는 유지한다. 정리 뒤 최소 길이·형식 검증과 기존 422 코드는 그대로다(`platform/lib/b2b-quote.mjs`).
 - 시험: `platform/test/b2b-quote.test.js` 3건 추가(제어문자·태그 제거, 문장부호 유지, 태그뿐인 값은 422), `platform/test/b2b-quote-reply-ui.test.js` 읽기 실패 안내 행 1건 추가(기존 D14 시험은 새 문구로 갱신). `npm test` 370건 통과.
+
+## 9. 코드 품질 감사 — 지역 필터·본문 상한·출처 비교 (2026-12-17)
+
+새 기능이 아니라 `platform/api/*`·`platform/lib/*`를 읽고 찾은 결함 셋을 고친 회차다. 셋 다 "고객이/브라우저가 준 값이 문법으로 해석되었다"는 같은 뿌리다.
+
+**(a) `/api/quote` 지역 필터가 PostgREST 논리 트리에 그대로 들어갔다** — `platform/api/quote.js`
+
+- 증상: 지역은 고객이 직접 입력하는 자유 텍스트(`#homeRequestRegion`)인데 `or=(region.ilike.*<region>*,regions.cs.{<region>})`에 그대로 삽입되었다. `인천(중구)` → 그룹이 일찍 닫혀 PGRST100 → 엔드포인트는 502. `인천*,id.not.is.null` → `or` 그룹에 모든 행을 맞추는 조건이 추가되어 지역 필터가 사라짐. `인천, 서울` → 두 번째 **조건**으로 읽힘.
+- 수정: `regionOrFilter()`가 값을 데이터로 인용한다 — `,`·`(`·`)`·`.`·`:`·`"`·`\`가 들어 있으면 `"..."`로 감싸고 `\`·`"`는 이스케이프(PostgREST 문서의 PGRST100 회피 규칙). 쉼표는 "지역 여러 개"(최대 3)로 해석해 지역별 `or` 조건을 만들고, `regions.cs.{}` 리터럴에는 평문 지역(글자·숫자·공백·하이픈)만 넣는다. 평문 지역의 필터 문자열은 예전과 같다.
+- 시험: `platform/test/quote-region-filter.test.js` 10건(값 인용·이스케이프, 쉼표=다중 지역, 연산자 주입이 조건을 늘리지 않음, 핸들러까지 통과해 견적이 그대로 비교됨).
+
+**(b) 본문 크기 상한을 문자 수로 셌다** — `platform/lib/api-contract.mjs`(8KB), `platform/api/telegram.js`(32KB)
+
+- 증상: 상한은 바이트라고 공개했는데(413 `BODY_TOO_LARGE`) 검사는 `String.length`(UTF-16 코드 단위)였다. 한글 한 글자는 UTF-8 3바이트이므로 8KB 상한이 한글 본문 약 24KB까지 통과시켰다.
+- 수정: `Buffer.byteLength(..., 'utf8')`로 계산(없으면 `TextEncoder`). ASCII 본문의 판정은 그대로다.
+- 시험: `platform/test/api-body-size.test.js` 6건(한글 9,000바이트 → 413 / 상한 안 한글은 통과 / ASCII 경계 / `/api/quote`·`/api/b2b-quote` 413에 저장 없음 / 텔레그램 33,000바이트 → 400).
+
+**(c) 운영 BFF 출처 게이트가 Referer를 문자열 접두사로 비교했다** — `platform/lib/operator/operator-router.mjs`
+
+- 증상: `ALLOWED_ORIGINS=https://admin.example`일 때 `referer.indexOf(item) === 0`이라 `https://admin.example.evil.test/x`가 통과했다(그 이름은 누구나 자기 도메인 서브도메인으로 만들 수 있다). 반대로 목록 값에 끝 슬래시가 있으면 정상 Origin이 거부됐다.
+- 수정: `Origin`/`Referer`를 URL로 파싱해 **오리진만** 비교한다(끝 슬래시·경로·기본 포트 무시). `Origin: null`은 거부하고, 두 헤더가 모두 없는 서버 간 호출은 예전처럼 통과(CSRF 검사 그대로). `platform/docs/cc-operator-login.md` 2절 갱신.
+- 시험: `test/operator-origin.test.js` 5건(닮은 호스트 거부, 정상 Referer/Origin 통과, `null` 거부, 끝 슬래시·경로 목록 정규화, 헤더 없는 호출 유지).
+
+**검증**
+
+- 수정 전 코드(`origin/main` 5e88848 워크트리)에 같은 시험 파일 셋을 넣고 실행 → **12건 중 7건 실패**(각 결함이 실제로 재현됨).
+- 수정 후 `npm test` **391건 전부 통과**(기준 370 + 신규 21), `node platform/build.mjs` 성공(44 assets + cc app + quote-trust.js + 3 images).
+- 하지 않은 것: 운영 DB 쓰기·머지·배포·프로덕션 호출 없음. 새 시험은 네트워크를 쓰지 않는다(스텁 fetch·인메모리 store).
+
+**고치지 않고 남긴 발견**
+
+1. `platform/lib/service-matching.mjs` — 라틴 약어 별칭은 3자 이상만 부분 일치한다. 그래서 `TV 설치`·`TV 교체`가 인터넷/TV로 걸리지 않고 `SERVICE_NOT_COVERED`가 된다(`tv`가 정확 일치일 때만 2002점). 오탐과 맞바꾸는 규칙이라 판단이 필요해 손대지 않았다.
+2. `platform/api/b2b-quote.js` — 기능 플래그를 `startsWith('true')`로 본다. `truex`·`true1` 같은 값도 켜진다. 운영 BFF는 `=== 'true'`다. 실제 설정값이 `true`라 지금 동작에는 차이가 없어 결함으로 단정하지 않았다.
+3. `platform/lib/idempotency-middleware.mjs` — 핸들러가 `res.json`이 아니라 `res.send`/`res.end`로 답하면 키가 `in_progress`로 남는다(`res.on('close')`는 `writableEnded`면 정리하지 않는다). 현재 라우트는 모두 `res.json`을 쓰므로 잠재 위험이다.
+4. `platform/api/quote.js` — `quote_expires_at`이 NULL인 견적은 `gt.now` 조건에 걸리지 않아 비교 목록에서 빠진다. 컬럼은 nullable(20260929 마이그레이션)이지만 `shared/quote-gates.mjs`는 NULL 만료를 `QUOTE_STATE_INVALID`로 다뤄 "만료 없음 = 유효하지 않음"이라는 판단이 이미 있는 것으로 보여 바꾸지 않았다.
+5. `platform/api/korual.js` — 상류(GAS) 응답 상태를 200/502로만 전달한다(상류 400·429의 구분이 사라짐). 내부 게이트웨이라 클라이언트 계약에 영향이 없어 남겼다.

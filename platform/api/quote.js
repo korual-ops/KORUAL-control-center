@@ -31,7 +31,15 @@ import {
 
 const MAX_EXCLUDES = 8;
 const MAX_BUNDLE = 8;
+const MAX_REGIONS = 3;
 const PRIORITY = new Set(['balanced', 'price', 'trust', 'speed']);
+/** Characters PostgREST's `or=(...)` logic tree treats as syntax. A value that
+ * holds one has to be double-quoted (with `\` and `"` escaped) or the parser
+ * splits the group at the comma / closes it at the parenthesis — PGRST100. */
+const LOGIC_TREE_RESERVED = /[,().:"\\]/;
+/** A region that may also go into `regions.cs.{...}`: that literal has its own
+ * separators (`,` `{` `}` `"` `\`), so only plain words are put in it. */
+const ARRAY_LITERAL_SAFE = /^[\p{L}\p{N} -]+$/u;
 /** The quote statuses a customer may be shown. Keep in step with the CHECK on
  * public.provider_quotes (INVITED, SUBMITTED, SHORTLISTED, ACCEPTED, REJECTED,
  * EXPIRED): a submitted or shortlisted quote is one the customer can compare,
@@ -57,6 +65,43 @@ function num(v) {
 function list(v, max = MAX_EXCLUDES) {
   if (!Array.isArray(v)) return [];
   return v.map((x) => str(x, 60)).filter(Boolean).slice(0, max);
+}
+
+/** Quote one value for a PostgREST logic tree when it holds reserved characters. */
+function logicValue(value) {
+  const text = String(value);
+  if (!LOGIC_TREE_RESERVED.test(text)) return text;
+  return '"' + text.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
+}
+
+/**
+ * The `or=` filter for a requested region, or null when no region was asked for.
+ *
+ * The region is typed by a customer (`#homeRequestRegion`, free text), so it used
+ * to be interpolated straight into the logic tree: "인천(중구)" closed the group
+ * and PostgREST answered PGRST100 (the endpoint then said 502 for a request that
+ * was merely punctuated), while "인천*,id.not.is.null" added a condition that was
+ * true for every row and dropped the region filter altogether. Values are now
+ * quoted as data, and a comma means "these regions" instead of "one more
+ * condition": a provider in either named region is a candidate.
+ *
+ * @param {string} region
+ * @returns {string|null} e.g. `(region.ilike.*인천 중구*,regions.cs.{인천 중구})`
+ */
+export function regionOrFilter(region) {
+  const parts = String(region || '')
+    .split(',')
+    .map((part) => part.replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .slice(0, MAX_REGIONS);
+  if (parts.length === 0) return null;
+
+  const conditions = [];
+  for (const part of parts) {
+    conditions.push(`region.ilike.${logicValue('*' + part + '*')}`);
+    if (ARRAY_LITERAL_SAFE.test(part)) conditions.push(`regions.cs.{${part}}`);
+  }
+  return '(' + conditions.join(',') + ')';
 }
 
 async function rest(env, fetchImpl, path, params = {}) {
@@ -133,7 +178,8 @@ async function handleQuotes(env, fetchImpl, body) {
     service_category_ids: serviceCategoryFilter(category.id),
     limit: '50',
   };
-  if (request.region) params.or = `(region.ilike.*${request.region}*,regions.cs.{${request.region}})`;
+  const regionFilter = regionOrFilter(request.region);
+  if (regionFilter) params.or = regionFilter;
   const rows = await rest(env, fetchImpl, 'providers', params);
   // 서버 필터가 그대로 먹지 않는 경우(연산자·인코딩)에도 무관 업체가 새지 않도록 한 번 더 거른다.
   const providers = (Array.isArray(rows) ? rows : []).filter((p) => providerOffersCategory(p, category.id));

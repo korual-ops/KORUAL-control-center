@@ -31,6 +31,22 @@
 
 export const MAX_BODY_BYTES = 8 * 1024;
 
+/**
+ * The size of a body in bytes, not in UTF-16 code units. The cap is published in
+ * bytes (MAX_BODY_BYTES, and 413 BODY_TOO_LARGE when it is passed), but
+ * `String.length` counted characters: an 8 KB cap let a Korean body of ~24 KB
+ * through, because one Hangul syllable is three bytes. A caller that measures
+ * the same request the same way gets the same answer.
+ */
+function byteLength(text) {
+  const value = String(text);
+  if (typeof Buffer !== 'undefined' && typeof Buffer.byteLength === 'function') {
+    return Buffer.byteLength(value, 'utf8');
+  }
+  if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(value).length;
+  return value.length;
+}
+
 /** The caller's address. `x-forwarded-for` is set by the platform, never by us. */
 export function clientIp(req) {
   const forwarded = req?.headers?.['x-forwarded-for'];
@@ -68,7 +84,7 @@ export function readJsonBody(req, maxBytes) {
   }
 
   if (typeof body === 'string') {
-    if (body.length > cap) return { code: 'BODY_TOO_LARGE' };
+    if (byteLength(body) > cap) return { code: 'BODY_TOO_LARGE' };
     const trimmed = body.trim();
     if (!trimmed) return { value: {} };
     let parsed;
@@ -83,7 +99,7 @@ export function readJsonBody(req, maxBytes) {
   if (body === undefined || body === null) return { value: {} };
   if (typeof body !== 'object' || Array.isArray(body)) return { code: 'INVALID_BODY' };
   try {
-    if (JSON.stringify(body).length > cap) return { code: 'BODY_TOO_LARGE' };
+    if (byteLength(JSON.stringify(body)) > cap) return { code: 'BODY_TOO_LARGE' };
   } catch (error) {
     return { code: 'INVALID_BODY' };
   }

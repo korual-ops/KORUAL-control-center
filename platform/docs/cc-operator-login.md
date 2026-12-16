@@ -33,7 +33,8 @@ dashboard.html ─GET  /api/operator/session──▶ 세션 유효성(만료·�
 ## 2. 로그인 처리에서 서버가 하는 일
 
 1. `KORUAL_OPERATOR_BFF_ENABLED=true`가 아니면 503 `BFF_DISABLED`.
-2. `Origin`/`Referer`가 `ALLOWED_ORIGINS` 또는 같은 호스트가 아니면 403 `ORIGIN_NOT_ALLOWED`.
+2. `Origin`/`Referer`의 **오리진**이 `ALLOWED_ORIGINS` 항목 또는 같은 호스트가 아니면 403 `ORIGIN_NOT_ALLOWED`.
+   문자열 앞부분 비교가 아니라 URL로 파싱한 오리진 비교다(끝 슬래시·경로·기본 포트는 무시, `https://admin.example`은 `https://admin.example.evil.test`를 허용하지 않는다). `Origin: null`(샌드박스 프레임·file://)은 거부하고, 두 헤더가 모두 없는 서버 간 호출은 통과한다(CSRF 검사는 그대로 적용).
 3. `x-korual-operator: 1` 헤더가 없으면 403 `OPERATOR_HEADER_REQUIRED`(CSRF 완화가 아니라 표식).
 4. `profiles` 조회 → `active=false`면 403 `INACTIVE_USER`, `locked_until > now`면 423 `LOCKED`.
 5. Auth 비밀번호 검증 실패 → `fail_count` 증가, `MAX_FAIL`(기본 5)회에서 `locked_until = now + LOCK_MINUTES`(기본 15분), 401 `INVALID_CREDENTIALS`.
