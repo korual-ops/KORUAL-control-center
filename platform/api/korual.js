@@ -55,16 +55,19 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, service: 'korual-automation-gateway' });
   }
 
-  const action = normalizeAction(req.body?.action);
-  if (!action) return res.status(400).json({ ok: false, error: 'UNSUPPORTED_ACTION' });
-
   // Operational reads and mutations are service-to-service only. Never
   // distribute the internal token to a Vite bundle or unauthenticated browser.
+  // Authentication comes before action validation: otherwise an anonymous caller
+  // can tell a valid action (401) from an unknown one (400) and enumerate the
+  // allowed action names from the difference (diagnosis D16).
   const configuredToken = process.env.KORUAL_INTERNAL_API_TOKEN;
   if (typeof configuredToken !== 'string' || Buffer.byteLength(configuredToken, 'utf8') < MIN_INTERNAL_TOKEN_BYTES) {
     return res.status(503).json({ ok: false, error: 'INTERNAL_AUTH_NOT_CONFIGURED' });
   }
   if (!authorizedInternalRequest(req, configuredToken)) return res.status(401).json({ ok: false, error: 'UNAUTHORIZED' });
+
+  const action = normalizeAction(req.body?.action);
+  if (!action) return res.status(400).json({ ok: false, error: 'UNSUPPORTED_ACTION' });
 
   const payload = req.body?.payload ?? {};
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
