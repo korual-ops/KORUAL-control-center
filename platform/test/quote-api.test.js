@@ -25,7 +25,9 @@ function stubFetch(tables, calls) {
   globalThis.fetch = async (url) => {
     calls.push(String(url));
     const table = String(url).split('/rest/v1/')[1].split('?')[0];
-    return { ok: true, status: 200, json: async () => tables[table] || [] };
+    // /api/quote resolves the requested service before it looks for providers (D13).
+    const rows = table === 'service_categories' ? CATEGORIES : tables[table] || [];
+    return { ok: true, status: 200, json: async () => rows };
   };
 }
 
@@ -41,9 +43,12 @@ function call(body) {
   return handler({ method: 'POST', body, query: {}, headers: {} }, res).then(() => res);
 }
 
+const CLEANING = { id: 'eefed753-1b4e-4137-a341-5d8052f05506', slug: 'move-in-cleaning', name: '입주청소', active: true };
+const CATEGORIES = [CLEANING];
+
 const PROVIDER = {
   id: 'p-1', business_name: '호텔오라 협력사', region: '인천 영종도', regions: ['인천'], rating: 4.6,
-  review_count: 12, active: true, verified: true
+  review_count: 12, active: true, verified: true, service_category_ids: [CLEANING.id]
 };
 
 test('the schema allows only the statuses the query asks for', () => {
