@@ -14,6 +14,8 @@
         ── GET  /operator/api/records/:entity listRecords 단축 경로
         ── GET  /operator/api/catalog         상품 13 + 실원가/공헌이익 (ADMIN·MANAGER)
         ── GET  /operator/api/b2b-quotes      견적 요청 목록 (ADMIN·MANAGER, 전화 마스킹)
+        ── PATCH /operator/api/b2b-quotes/:request_code
+                                             견적 회신 — 상태·메모 변경 (ADMIN)
         ── POST /operator/api/orders          확정 판매 → Orders createRecord (ADMIN)
         ── POST /operator/api/automation/:action
                      │
@@ -208,3 +210,52 @@ BFF 플래그가 꺼져 있으면 모든 호출이 503 `BFF_DISABLED`이고 화�
 ### 10.5 고객 화면의 전환율 요소 (초안 08)
 
 `savingsAgainstSingle()`·`BUY_CHANNELS`·`quoteDocument()`는 `docs/product-catalog-and-b2b-quote.md` §8에 있다.
+
+## 11. B2B 견적 회신 (2026-12-16)
+
+접수된 견적 요청에 답하는 마지막 단계다. 지금까지는 목록만 볼 수 있었고 상태·메모는 전화/메일 밖에 없었다.
+스키마 변경은 없다(`b2b_quote_requests`의 기존 CHECK 안에서만 움직인다).
+
+| 경로 | 권한 | 하는 일 |
+|---|---|---|
+| `PATCH /operator/api/b2b-quotes/:request_code` | ADMIN | `status`와 `memo`만 바꾼다. MANAGER 이하·GUEST는 403 `ROLE_FORBIDDEN`. 다른 본문 키가 하나라도 있으면 400 `FIELD_NOT_ALLOWED`(무시하지 않는다). |
+
+- 규칙은 `platform/lib/operator/quote-reply.mjs` 한 곳에 있다: `QUOTE_STATUSES`, `QUOTE_TRANSITIONS`, `parseQuoteUpdate()`, `planQuoteUpdate()`.
+- 요청번호는 `^BQ-[0-9]{8}-[0-9A-F]{6}$`만 허용(아니면 400 `INVALID_REQUEST_CODE`).
+- `memo`는 trim 후 300자(코드 포인트 기준, Postgres `char_length`와 같음) 이하. 초과는 400 `MEMO_TOO_LONG` + `max:300`. 빈 메모는 `null`로 저장.
+- `updated_at` 트리거가 스키마에 없으므로 라우트가 `clock()`으로 갱신한다.
+- 응답: `{ok:true, changed, changed_keys, quote}`. 같은 상태·같은 메모를 다시 보내면 `changed:false`, DB 쓰기 없이 200(멱등).
+- DB가 돌려준 행이 요청한 status·memo와 다르면 성공이라고 답하지 않는다 → 503 `B2B_QUOTE_UPDATE_UNCONFIRMED`.
+- 감사(`operator_audit_log`, action `updateB2BQuote`, entity `b2b_quote_requests`, record_id = 요청번호): 기존 관례대로 `payload_hash`와 `changed_keys`만 남기고 phone·메모 원문·기타 컬럼은 넘기지 않는다.
+
+### 11.1 허용 전이표
+
+| 현재 → 다음 | CONTACTED | QUOTED | ORDERED | CLOSED | CANCELLED |
+|---|:---:|:---:|:---:|:---:|:---:|
+| REQUESTED | ✅ | ✅ | ❌ | ✅ | ✅ |
+| CONTACTED | —(현재) | ✅ | ❌ | ✅ | ✅ |
+| QUOTED | ❌ | —(현재) | ✅ | ✅ | ✅ |
+| ORDERED | ❌ | ❌ | —(현재) | ✅ | ✅ |
+| CLOSED | ❌ | ❌ | ❌ | —(현재) | ❌ |
+| CANCELLED | ❌ | ❌ | ❌ | ❌ | —(현재) |
+
+- 같은 상태로의 요청은 전이표 밖의 멱등 200이다. CLOSED·CANCELLED는 종료 상태라 다른 상태로 바꿀 수 없지만, 종료 메모는 계속 달 수 있다.
+- Disallowed transition: 409 `INVALID_STATUS_TRANSITION` + `{from, to, allowed}`.
+
+### 11.2 오류 코드
+
+| 상태 | 코드 |
+|---|---|
+| 400 | `INVALID_REQUEST_CODE`, `INVALID_UPDATE`, `FIELD_NOT_ALLOWED`, `EMPTY_UPDATE`, `INVALID_STATUS`, `INVALID_MEMO`, `MEMO_TOO_LONG` |
+| 401 | `UNAUTHENTICATED`, `SESSION_EXPIRED`, `SESSION_REVOKED` |
+| 403 | `ROLE_FORBIDDEN` (비ADMIN), `CSRF_INVALID`, `ORIGIN_NOT_ALLOWED`, `OPERATOR_HEADER_REQUIRED` |
+| 404 | `QUOTE_NOT_FOUND` |
+| 409 | `INVALID_STATUS_TRANSITION` |
+| 503 | `QUOTE_STORE_NOT_CONFIGURED`, `B2B_QUOTES_UNAVAILABLE`(읽기 실패), `B2B_QUOTE_UPDATE_FAILED`(쓰기 실패), `B2B_QUOTE_UPDATE_UNCONFIRMED`(쓰기 결과 불일치) |
+
+### 11.3 화면
+
+- `/operator` "B2B 견적 요청" 표: ADMIN에게만 상태 select(현재 + 허용된 다음 상태)·메모 입력·저장 버튼이 생긴다. "문구 복사"는 조회 권한이 있으면 누구나 쓸 수 있고, 클립보드가 거부되면 실패를 표시한다. MANAGER는 조회만 한다.
+- `/cc` 대기 견적 패널: 응답의 `capabilities.role`이 ADMIN일 때 상태 select·메모·저장 칸이 붙는다. 처리된 견적은 `REQUESTED` 목록에서 빠진다.
+- 0건일 때 `/operator` 견적 표에도 "요청이 없습니다." 행이 남는다(진단 D14).
+- `/operator`의 쓰기 요청 CSRF 토큰은 로그인 직후에는 응답의 `csrf_token`을, 새로고침으로 세션만 복원한 뒤에는 JS가 읽는 CSRF 쿠키(`__Host-korual_csrf`/`korual_csrf_dev`)를 쓴다 — 이전에는 복원 후 쓰기가 토큰 없이 나갔다.

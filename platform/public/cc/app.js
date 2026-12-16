@@ -109,6 +109,39 @@
     ORDERED: "주문", CLOSED: "종료", CANCELLED: "취소"
   };
 
+  /* B2B 견적 회신 (2026-12-16) — 대기 견적 패널에서 ADMIN이 상태·메모를 바꿉니다.
+   * 전이표·300자 제한은 서버(platform/lib/operator/quote-reply.mjs)가 다시 검사합니다. */
+  var QUOTE_NEXT = {
+    REQUESTED: ["CONTACTED", "QUOTED", "CLOSED", "CANCELLED"],
+    CONTACTED: ["QUOTED", "CLOSED", "CANCELLED"],
+    QUOTED: ["ORDERED", "CLOSED", "CANCELLED"],
+    ORDERED: ["CLOSED", "CANCELLED"],
+    CLOSED: [],
+    CANCELLED: []
+  };
+  var QUOTE_MEMO_MAX = 300;
+  var canReplyQuotes = false;
+  var quoteSaving = false;
+
+  function quoteStatusOptions(current) {
+    var list = [current];
+    (QUOTE_NEXT[current] || []).forEach(function (s) { if (list.indexOf(s) === -1) list.push(s); });
+    return list;
+  }
+
+  function setQuoteAction(text, kind) {
+    var el = $("#quoteActionStatus");
+    if (!el) return;
+    el.textContent = text;
+    el.dataset.kind = kind || "";
+  }
+
+  function cellNode(value) {
+    var td = document.createElement("td");
+    td.textContent = value == null ? "" : String(value);
+    return td;
+  }
+
   function day(value) {
     if (!value) return "";
     var at = new Date(value);
@@ -117,15 +150,98 @@
   }
 
   function renderQuotes(quotes) {
-    renderTable("#recentQuotes", (quotes || []).map(function (q) {
-      return {
-        접수일: day(q.created_at),
-        "호텔/업체": q.company || "",
-        수량: q.quantity == null ? "" : num(q.quantity),
-        "금액(VAT별도)": q.total_amount == null ? "" : won(q.total_amount),
-        상태: STATUS[q.status] || q.status || ""
-      };
-    }), ["접수일", "호텔/업체", "수량", "금액(VAT별도)", "상태"], "대기 중인 견적이 없습니다.");
+    var tb = $("#recentQuotes");
+    if (!tb) return;
+    tb.innerHTML = "";
+    if (!quotes || !quotes.length) {
+      var emptyTr = document.createElement("tr");
+      var emptyTd = document.createElement("td");
+      emptyTd.colSpan = canReplyQuotes ? 6 : 5;
+      emptyTd.className = "empty";
+      emptyTd.textContent = "대기 중인 견적이 없습니다.";
+      emptyTr.appendChild(emptyTd);
+      tb.appendChild(emptyTr);
+      return;
+    }
+    quotes.forEach(function (q) {
+      var tr = document.createElement("tr");
+      if (q.request_code) tr.setAttribute("data-quote-code", q.request_code);
+      tr.appendChild(cellNode(day(q.created_at)));
+      tr.appendChild(cellNode(q.company || ""));
+      tr.appendChild(cellNode(q.quantity == null ? "" : num(q.quantity)));
+      tr.appendChild(cellNode(q.total_amount == null ? "" : won(q.total_amount)));
+      tr.appendChild(cellNode(STATUS[q.status] || q.status || ""));
+      if (canReplyQuotes) {
+        var actionCell = document.createElement("td");
+        actionCell.className = "quote-reply-cell";
+        var select = document.createElement("select");
+        select.setAttribute("aria-label", (q.request_code || "") + " 상태");
+        quoteStatusOptions(q.status || "REQUESTED").forEach(function (s) {
+          var opt = document.createElement("option");
+          opt.value = s;
+          opt.textContent = (STATUS[s] || s) + " (" + s + ")";
+          if (s === q.status) opt.selected = true;
+          select.appendChild(opt);
+        });
+        select.value = q.status || "REQUESTED";
+        var memo = document.createElement("input");
+        memo.type = "text";
+        memo.maxLength = QUOTE_MEMO_MAX;
+        memo.value = typeof q.memo === "string" ? q.memo : "";
+        memo.placeholder = "회신 메모";
+        memo.setAttribute("aria-label", (q.request_code || "") + " 회신 메모");
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = "ghost";
+        button.textContent = "저장";
+        button.addEventListener("click", function () {
+          submitQuoteReply(q.request_code, select, memo, button);
+        });
+        actionCell.appendChild(select);
+        actionCell.appendChild(memo);
+        actionCell.appendChild(button);
+        tr.appendChild(actionCell);
+      }
+      tb.appendChild(tr);
+    });
+  }
+
+  function submitQuoteReply(code, select, memoInput, button) {
+    if (!canReplyQuotes || quoteSaving) return;
+    var status = String(select.value || "").toUpperCase();
+    var memo = String(memoInput.value || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();
+    if (Array.from(memo).length > QUOTE_MEMO_MAX) {
+      setQuoteAction("메모는 300자까지 입력할 수 있습니다.", "bad");
+      return;
+    }
+    quoteSaving = true;
+    button.disabled = true; select.disabled = true; memoInput.disabled = true;
+    button.textContent = "저장 중…";
+    setQuoteAction(code + " 저장 중…", "");
+    request("/b2b-quotes/" + encodeURIComponent(code), { method: "PATCH", body: { status: status, memo: memo } })
+      .then(function (res) {
+        var body = res.body || {};
+        if (res.status === 401) return backToLogin();
+        if (res.status === 200 && body.ok === true && body.quote && body.quote.request_code) {
+          quoteSaving = false;
+          setQuoteAction("견적 " + code + " " + (body.changed === false ? "변경된 내용이 없습니다." : "상태·메모를 저장했습니다."), "ok");
+          loadQuotes();
+          return;
+        }
+        quoteSaving = false;
+        button.disabled = false; select.disabled = false; memoInput.disabled = false;
+        button.textContent = "저장";
+        if (res.status === 409 && body.error === "INVALID_STATUS_TRANSITION") {
+          setQuoteAction("현재 상태에서는 그 상태로 바꿀 수 없습니다. 새로고침 후 허용된 상태 중에서 고르세요.", "bad");
+        } else {
+          setQuoteAction("저장하지 못했습니다 (" + (body.error || ("HTTP_" + res.status)) + ").", "bad");
+        }
+      }).catch(function () {
+        quoteSaving = false;
+        button.disabled = false; select.disabled = false; memoInput.disabled = false;
+        button.textContent = "저장";
+        setQuoteAction("서버에 연결하지 못했습니다. 저장되었는지 확실하지 않으니 새로고침해 확인하세요.", "bad");
+      });
   }
 
   function loadQuotes() {
@@ -191,7 +307,11 @@
     });
   }
 
-  function start(user) {
+  function start(user, capabilities) {
+    var role = String((capabilities && capabilities.role) || (user && user.role) || "").toUpperCase();
+    canReplyQuotes = role === "ADMIN";
+    var replyHead = $("#quoteReplyHead");
+    if (replyHead) replyHead.hidden = !canReplyQuotes;
     setText("#whoami", (user.display_name || user.username || "") + "님");
     setText("#todayLabel", new Date().toLocaleDateString("ko-KR", { year: "numeric", month: "long", day: "numeric" }));
 
@@ -238,7 +358,7 @@
 
   // 1) 세션이 살아 있는지 서버에 묻는다. 쿠키만으로 판단하지 않는다.
   request("/session").then(function (res) {
-    if (res.status === 200 && res.body && res.body.ok) return start(res.body.user);
+    if (res.status === 200 && res.body && res.body.ok) return start(res.body.user, res.body.capabilities);
     if (res.status === 401) return backToLogin();
     var code = (res.body || {}).error || ("HTTP_" + res.status);
     setText("#todayLabel", new Date().toLocaleDateString("ko-KR"));

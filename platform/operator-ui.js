@@ -47,6 +47,26 @@
     return String(value);
   }
 
+  function readCookie(name) {
+    const doc = typeof globalThis.document !== 'undefined' ? globalThis.document : null;
+    if (!doc || !doc.cookie) return '';
+    const parts = String(doc.cookie).split(';');
+    for (let i = 0; i < parts.length; i += 1) {
+      const part = parts[i].replace(/^\s+/, '');
+      if (part.indexOf(name + '=') === 0) {
+        try { return decodeURIComponent(part.slice(name.length + 1)); } catch (error) { return part.slice(name.length + 1); }
+      }
+    }
+    return '';
+  }
+
+  /** The CSRF cookie is JS-readable (double submit). After a page reload the
+   *  session is restored with GET /session, which does not repeat the token, so
+   *  writes read the same cookie /cc already uses instead of sending no token. */
+  function csrfToken() {
+    return readCookie('__Host-korual_csrf') || readCookie('korual_csrf_dev');
+  }
+
   /** Operator catalogue rows: cost, commission, contribution and the flags that
    * still block a clean sale. A null cost is "확인 중", never 0. */
   function catalogRows(payload) {
@@ -84,11 +104,46 @@
     });
   }
 
+  /* ---- B2B 견적 회신 (2026-12-16) ------------------------------------------
+   * The status table and limits mirror platform/lib/operator/quote-reply.mjs;
+   * the server checks every one of them again (the console only keeps the
+   * operator from sending a value the server would refuse).
+   */
+  const QUOTE_STATUSES = Object.freeze(['REQUESTED', 'CONTACTED', 'QUOTED', 'ORDERED', 'CLOSED', 'CANCELLED']);
+  const QUOTE_TRANSITIONS = Object.freeze({
+    REQUESTED: Object.freeze(['CONTACTED', 'QUOTED', 'CLOSED', 'CANCELLED']),
+    CONTACTED: Object.freeze(['QUOTED', 'CLOSED', 'CANCELLED']),
+    QUOTED: Object.freeze(['ORDERED', 'CLOSED', 'CANCELLED']),
+    ORDERED: Object.freeze(['CLOSED', 'CANCELLED']),
+    CLOSED: Object.freeze([]),
+    CANCELLED: Object.freeze([])
+  });
+  const QUOTE_MEMO_MAX = 300;
+  const QUOTE_STATUS_LABELS = Object.freeze({
+    REQUESTED: '접수', CONTACTED: '연락함', QUOTED: '견적 발송',
+    ORDERED: '주문', CLOSED: '종료', CANCELLED: '취소'
+  });
+
+  function quoteStatusLabel(status) {
+    const key = String(status || '').toUpperCase();
+    return QUOTE_STATUS_LABELS[key] || key || '—';
+  }
+
+  function quoteStatusOptions(current) {
+    const status = String(current || '').toUpperCase();
+    const list = [status];
+    const next = Object.prototype.hasOwnProperty.call(QUOTE_TRANSITIONS, status) ? QUOTE_TRANSITIONS[status] : [];
+    next.forEach(function (item) { if (list.indexOf(item) === -1) list.push(item); });
+    return list;
+  }
+
   function quoteRows(payload) {
     if (!payload || payload.ok !== true || !Array.isArray(payload.quotes)) return [];
     return payload.quotes.map(function (quote) {
       const created = String(quote.created_at || '').slice(0, 10);
+      const status = String(quote.status || '').toUpperCase();
       return {
+        requestCode: String(quote.request_code || ''),
         code: quote.request_code,
         created: created || '—',
         company: text(quote.company),
@@ -96,12 +151,170 @@
         phone: text(quote.phone),
         quantity: quote.quantity,
         amountText: money(quote.total_amount),
-        status: text(quote.status),
+        status: status || '—',
+        statusLabel: quoteStatusLabel(status),
         validUntil: text(quote.valid_until),
         desiredDate: text(quote.desired_date),
-        memo: text(quote.memo)
+        memo: text(quote.memo),
+        memoValue: typeof quote.memo === 'string' ? quote.memo : '',
+        vat: quote.vat ? String(quote.vat) : '',
+        shipping: quote.shipping ? String(quote.shipping) : ''
       };
     });
+  }
+
+  /** Only ADMIN holds the quote reply route (operator-router.mjs). */
+  function canUpdateQuote(capabilities) {
+    if (!capabilities || capabilities.ok === false) return false;
+    return String(capabilities.role || '').toUpperCase() === 'ADMIN';
+  }
+
+  /** Validate one reply before sending it, the same rules as quote-reply.mjs. */
+  function quoteUpdatePayload(input) {
+    const source = input && typeof input === 'object' ? input : {};
+    const status = String(source.status || '').trim().toUpperCase();
+    if (QUOTE_STATUSES.indexOf(status) === -1) {
+      return { ok: false, code: 'INVALID_STATUS', message: QUOTE_ERRORS.INVALID_STATUS };
+    }
+    const rawMemo = source.memo === null || source.memo === undefined ? '' : String(source.memo);
+    const memo = rawMemo.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').trim();
+    if (Array.from(memo).length > QUOTE_MEMO_MAX) {
+      return { ok: false, code: 'MEMO_TOO_LONG', message: QUOTE_ERRORS.MEMO_TOO_LONG };
+    }
+    return { ok: true, body: { status: status, memo: memo } };
+  }
+
+  const QUOTE_ERRORS = Object.freeze({
+    INVALID_STATUS: '상태는 접수·연락함·견적 발송·주문·종료·취소 중 하나만 고를 수 있습니다.',
+    MEMO_TOO_LONG: '메모는 300자까지 입력할 수 있습니다.',
+    FIELD_NOT_ALLOWED: '상태와 메모만 바꿀 수 있습니다. 다른 항목은 저장 요청에 보내지 않습니다.',
+    EMPTY_UPDATE: '바꿀 상태나 메모가 없습니다.',
+    INVALID_UPDATE: '저장 요청 형식이 올바르지 않습니다.',
+    INVALID_MEMO: '메모 형식이 올바르지 않습니다.',
+    INVALID_REQUEST_CODE: '요청번호 형식이 올바르지 않습니다.',
+    QUOTE_NOT_FOUND: '요청번호에 해당하는 견적을 찾지 못했습니다. 이미 파기되었을 수 있으니 새로고침해 확인하세요.',
+    INVALID_STATUS_TRANSITION: '지금 상태에서는 그 상태로 바꿀 수 없습니다. 허용된 다음 상태 중에서 고르세요.',
+    ROLE_FORBIDDEN: 'ADMIN만 견적 상태와 메모를 바꿀 수 있습니다.',
+    ACTION_FORBIDDEN: '이 역할에는 견적 회신 권한이 없습니다.',
+    CSRF_INVALID: '보안 토큰이 맞지 않습니다. 새로고침 후 다시 시도하세요.',
+    RATE_LIMITED: '요청이 너무 많습니다. 잠시 후 다시 시도하세요.',
+    B2B_QUOTE_UPDATE_FAILED: '견적을 저장하지 못했습니다. 변경 내용이 적용되지 않았거나 확인되지 않았습니다.',
+    B2B_QUOTE_UPDATE_UNCONFIRMED: '저장 결과를 확인하지 못했습니다. 새로고침해 실제 상태를 확인하세요.',
+    QUOTE_STORE_NOT_CONFIGURED: '견적 저장소(Supabase)가 연결되지 않았습니다.',
+    B2B_QUOTES_UNAVAILABLE: '견적 테이블을 읽지 못했습니다.'
+  });
+
+  /** What came back from PATCH /b2b-quotes/:code, in words an operator can act on.
+   *  A 200 without the updated row is not shown as success. */
+  function quoteOutcome(httpStatus, body) {
+    const code = body && typeof body === 'object' ? String(body.error || '') : '';
+    if (httpStatus === 200 && body && body.ok === true) {
+      const quote = body.quote;
+      if (!quote || typeof quote !== 'object' || !quote.request_code) {
+        return { ok: false, code: 'UNCONFIRMED', message: '서버가 저장했다고 답했지만 갱신된 견적 내용이 없습니다. 새로고침해 실제 상태를 확인하세요.' };
+      }
+      if (body.changed === false) {
+        return { ok: true, changed: false, quote: quote, message: '변경된 내용이 없습니다. 이미 같은 상태·메모입니다.' };
+      }
+      const keys = Array.isArray(body.changed_keys) ? body.changed_keys : [];
+      const parts = [];
+      if (keys.indexOf('status') !== -1) parts.push('상태 ' + quoteStatusLabel(quote.status));
+      if (keys.indexOf('memo') !== -1) parts.push('메모');
+      return {
+        ok: true,
+        changed: true,
+        quote: quote,
+        message: '견적 ' + quote.request_code + '을(를) 저장했습니다' + (parts.length ? ' — ' + parts.join(' · ') : '') + '.'
+      };
+    }
+    if (httpStatus === 409 && code === 'INVALID_STATUS_TRANSITION') {
+      const from = body ? quoteStatusLabel(body.from) : '';
+      const to = body ? quoteStatusLabel(body.to) : '';
+      const allowed = Array.isArray(body && body.allowed) ? body.allowed.map(quoteStatusLabel).join(' · ') : '';
+      return {
+        ok: false,
+        code: code,
+        message: '현재 상태(' + from + ')에서는 ' + to + '(으)로 바꿀 수 없습니다.' + (allowed ? ' 가능한 다음 상태: ' + allowed + '.' : '')
+      };
+    }
+    if (code && QUOTE_ERRORS[code]) return { ok: false, code: code, message: QUOTE_ERRORS[code] };
+    if (!body) return { ok: false, code: 'BAD_RESPONSE', message: '서버가 JSON이 아닌 응답을 돌려줬습니다. 저장되었는지 확실하지 않으니 새로고침해 확인하세요.' };
+    if (httpStatus === 401) return { ok: false, code: code || 'UNAUTHENTICATED', message: '로그인이 필요합니다. 다시 로그인하세요.' };
+    if (httpStatus === 403) return { ok: false, code: code || 'FORBIDDEN', message: '권한이 없습니다. (' + (code || 'FORBIDDEN') + ')' };
+    if (httpStatus === 429) return { ok: false, code: code || 'RATE_LIMITED', message: QUOTE_ERRORS.RATE_LIMITED };
+    if (httpStatus === 502 || httpStatus === 503) {
+      return { ok: false, code: code || 'UNAVAILABLE', message: '저장 결과를 확인하지 못했습니다. 새로고침해 실제 상태를 확인하세요. (' + (code || 'HTTP ' + httpStatus) + ')' };
+    }
+    return { ok: false, code: code || 'HTTP_' + httpStatus, message: '저장하지 못했습니다. (' + (code || 'HTTP ' + httpStatus) + ')' };
+  }
+
+  /** VAT·배송 조건 as stored in the quote snapshot, in words. */
+  function quoteTermsText(row) {
+    const parts = [];
+    const vat = String((row && row.vat) || '').toLowerCase();
+    const shipping = String((row && row.shipping) || '').toLowerCase();
+    if (vat === 'excluded') parts.push('VAT 별도');
+    else if (vat === 'included') parts.push('VAT 포함');
+    if (shipping === 'included') parts.push('배송비 포함');
+    else if (shipping === 'excluded') parts.push('배송비 별도');
+    return parts.join(' · ');
+  }
+
+  /** Copy-ready reply text for one quote row (request code, quantity, amount,
+   *  validity). Internal memo is deliberately left out. */
+  function quoteReplyText(row) {
+    const quote = row && typeof row === 'object' ? row : {};
+    const code = quote.code || quote.requestCode || '—';
+    const lines = [];
+    lines.push('안녕하세요, KORUAL입니다.');
+    lines.push('B2B 타월 견적 요청에 대해 회신드립니다.');
+    lines.push('');
+    lines.push('· 요청번호: ' + code);
+    if (quote.company && quote.company !== '—') lines.push('· 업체명: ' + quote.company);
+    if (quote.contact && quote.contact !== '—') lines.push('· 담당자: ' + quote.contact);
+    if (quote.quantity !== undefined && quote.quantity !== null && quote.quantity !== '—') lines.push('· 수량: ' + quote.quantity + '장');
+    if (quote.amountText && quote.amountText !== '확인 중' && quote.amountText !== '—') {
+      const terms = quoteTermsText(quote);
+      lines.push('· 금액: ' + quote.amountText + (terms ? ' (' + terms + ')' : ''));
+    }
+    if (quote.desiredDate && quote.desiredDate !== '—') lines.push('· 희망 납품일: ' + quote.desiredDate);
+    if (quote.validUntil && quote.validUntil !== '—') lines.push('· 견적 유효기간: ' + quote.validUntil);
+    lines.push('');
+    lines.push('문의·주문은 전화 또는 메일로 회신 부탁드립니다.');
+    return lines.join('\n');
+  }
+
+  /** Copy text to the clipboard; falls back to execCommand and reports failure
+   *  instead of pretending the text was copied. */
+  function copyText(value, environment) {
+    const env = environment || {};
+    const nav = env.navigator || (typeof globalThis.navigator !== 'undefined' ? globalThis.navigator : null);
+    const doc = env.document || (typeof globalThis.document !== 'undefined' ? globalThis.document : null);
+    const fallback = function () {
+      try {
+        if (!doc || typeof doc.createElement !== 'function' || typeof doc.execCommand !== 'function' || !doc.body) {
+          return { ok: false, method: 'none' };
+        }
+        const area = doc.createElement('textarea');
+        area.value = String(value);
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.top = '-1000px';
+        doc.body.appendChild(area);
+        if (typeof area.select === 'function') area.select();
+        const copied = doc.execCommand('copy');
+        doc.body.removeChild(area);
+        return { ok: !!copied, method: 'execCommand' };
+      } catch (error) {
+        return { ok: false, method: 'none' };
+      }
+    };
+    if (nav && nav.clipboard && typeof nav.clipboard.writeText === 'function') {
+      return Promise.resolve()
+        .then(function () { return nav.clipboard.writeText(String(value)); })
+        .then(function () { return { ok: true, method: 'clipboard' }; }, function () { return fallback(); });
+    }
+    return Promise.resolve(fallback());
   }
 
   function orderRows(payload) {
@@ -473,6 +686,7 @@
     const flagLine = document.getElementById('catalogFlags');
     const quoteStatus = document.getElementById('quoteStatus');
     const quoteBody = document.getElementById('quoteRows');
+    const quoteActionStatus = document.getElementById('quoteActionStatus');
     const orderStatus = document.getElementById('orderStatus');
     const orderBody = document.getElementById('orderRows');
     const summaryLine = document.getElementById('summaryLine');
@@ -494,6 +708,7 @@
     let ordersPayload = null;
     let capabilities = null;
     let submittingSale = false;
+    let savingQuote = null;
     // One key per sale attempt. Kept until the server answers, so a double click
     // and a retry of the same attempt are the same write.
     let saleKey = newIdempotencyKey(globalThis.crypto && globalThis.crypto.randomUUID ? function () { return globalThis.crypto.randomUUID(); } : null);
@@ -504,7 +719,10 @@
       headers.Accept = 'application/json';
       headers[OPERATOR_HEADER] = '1';
       if (config.body !== undefined) headers['Content-Type'] = 'application/json';
-      if (config.csrf && csrf) headers['x-korual-csrf'] = csrf;
+      if (config.csrf) {
+        const token = csrf || csrfToken();
+        if (token) headers['x-korual-csrf'] = token;
+      }
       return fetch(path, {
         method: config.method || 'GET',
         headers: headers,
@@ -553,6 +771,144 @@
       if (sessionLine) sessionLine.textContent = '로그인 ' + (user && user.username ? user.username : '') + ' · ' + capabilityText(capabilities);
       applySaleGate();
       loadAll();
+    }
+
+    /* ---- B2B 견적 회신 ----------------------------------------------------- */
+
+    /** The quote table. With 0 rows it keeps a '요청이 없습니다.' row (D14), and
+     *  only an ADMIN gets the status select, memo input and save button. */
+    function renderQuoteTable(payload) {
+      if (!quoteBody) return;
+      quoteBody.innerHTML = '';
+      const rows = quoteRows(payload);
+      const columnCount = 11;
+      if (!rows.length) {
+        const line = document.createElement('tr');
+        const empty = document.createElement('td');
+        empty.colSpan = columnCount;
+        empty.className = 'empty';
+        empty.textContent = '요청이 없습니다.';
+        line.appendChild(empty);
+        quoteBody.appendChild(line);
+        return;
+      }
+      const editable = canUpdateQuote(capabilities);
+      rows.forEach(function (row) {
+        const line = document.createElement('tr');
+        line.setAttribute('data-quote-code', row.code);
+        [row.code, row.created, row.company, row.contact, row.phone, String(row.quantity), row.amountText].forEach(function (value) {
+          line.appendChild(cell('td', value === undefined || value === null ? '—' : value));
+        });
+
+        const statusCell = document.createElement('td');
+        if (editable) {
+          const select = document.createElement('select');
+          select.setAttribute('data-quote-status', row.code);
+          select.setAttribute('aria-label', row.code + ' 상태');
+          quoteStatusOptions(row.status).forEach(function (status) {
+            const option = document.createElement('option');
+            option.value = status;
+            option.textContent = quoteStatusLabel(status) + ' (' + status + ')';
+            if (status === row.status) option.selected = true;
+            select.appendChild(option);
+          });
+          select.value = row.status;
+          statusCell.appendChild(select);
+        } else {
+          statusCell.textContent = quoteStatusLabel(row.status) + ' (' + row.status + ')';
+        }
+        line.appendChild(statusCell);
+
+        const memoCell = document.createElement('td');
+        if (editable) {
+          const input = document.createElement('input');
+          input.type = 'text';
+          input.maxLength = QUOTE_MEMO_MAX;
+          input.value = row.memoValue;
+          input.placeholder = '회신 메모 (300자)';
+          input.setAttribute('data-quote-memo', row.code);
+          input.setAttribute('aria-label', row.code + ' 회신 메모');
+          memoCell.appendChild(input);
+        } else {
+          memoCell.textContent = row.memo;
+        }
+        line.appendChild(memoCell);
+
+        line.appendChild(cell('td', row.validUntil));
+
+        const actionCell = document.createElement('td');
+        const copyButton = document.createElement('button');
+        copyButton.type = 'button';
+        copyButton.className = 'ghost';
+        copyButton.textContent = '문구 복사';
+        copyButton.setAttribute('data-quote-copy', row.code);
+        copyButton.setAttribute('aria-label', row.code + ' 회신 문구 복사');
+        copyButton.addEventListener('click', function () { copyReply(row); });
+        actionCell.appendChild(copyButton);
+        if (editable) {
+          const saveButton = document.createElement('button');
+          saveButton.type = 'button';
+          saveButton.textContent = '저장';
+          saveButton.setAttribute('data-quote-save', row.code);
+          saveButton.setAttribute('aria-label', row.code + ' 저장');
+          saveButton.addEventListener('click', function () { submitQuote(row, line, saveButton); });
+          actionCell.appendChild(saveButton);
+        }
+        line.appendChild(actionCell);
+        quoteBody.appendChild(line);
+      });
+    }
+
+    function setQuoteControls(line, enabled, button, label) {
+      if (button) { button.disabled = !enabled; button.textContent = label; }
+      if (!line || typeof line.querySelectorAll !== 'function') return;
+      Array.prototype.forEach.call(line.querySelectorAll('select, input'), function (element) {
+        element.disabled = !enabled;
+      });
+    }
+
+    function submitQuote(row, line, button) {
+      if (!canUpdateQuote(capabilities)) return setStatus(quoteActionStatus, 'error', QUOTE_ERRORS.ROLE_FORBIDDEN);
+      if (savingQuote) return;
+      const select = line && typeof line.querySelector === 'function' ? line.querySelector('select[data-quote-status]') : null;
+      const memoInput = line && typeof line.querySelector === 'function' ? line.querySelector('input[data-quote-memo]') : null;
+      const prepared = quoteUpdatePayload({
+        status: select ? select.value : row.status,
+        memo: memoInput ? memoInput.value : row.memoValue
+      });
+      if (!prepared.ok) {
+        setStatus(quoteActionStatus, 'error', prepared.message);
+        return;
+      }
+      savingQuote = row.code;
+      setQuoteControls(line, false, button, '저장 중…');
+      setStatus(quoteActionStatus, 'info', row.code + ' 저장 중…');
+      return request(ENDPOINTS.quotes + '/' + encodeURIComponent(row.code), { method: 'PATCH', csrf: true, body: prepared.body })
+        .then(function (result) {
+          const outcome = quoteOutcome(result.status, result.body);
+          savingQuote = null;
+          if (outcome.ok) {
+            setStatus(quoteActionStatus, 'ready', outcome.message);
+            return loadAll();
+          }
+          setQuoteControls(line, true, button, '저장');
+          setStatus(quoteActionStatus, 'error', outcome.message);
+          return null;
+        })
+        .catch(function () {
+          savingQuote = null;
+          setQuoteControls(line, true, button, '저장');
+          setStatus(quoteActionStatus, 'error', '네트워크 오류입니다. 저장되었는지 확실하지 않으니 새로고침해 상태를 확인하세요.');
+        });
+    }
+
+    function copyReply(row) {
+      const reply = quoteReplyText(row);
+      return copyText(reply, { navigator: globalThis.navigator, document: document }).then(function (result) {
+        if (result && result.ok) setStatus(quoteActionStatus, 'ready', '견적 ' + row.code + ' 회신 문구를 복사했습니다.');
+        else setStatus(quoteActionStatus, 'error', '클립보드에 복사하지 못했습니다. 브라우저 권한을 확인하거나 문구를 직접 선택해 복사하세요.');
+        return result;
+      });
     }
 
     /* ---- 확정 판매 기록 --------------------------------------------------- */
@@ -719,7 +1075,7 @@
         }
         const rows = quoteRows(result.body);
         setStatus(quoteStatus, 'ready', '최근 ' + rows.length + '건 · 열린 견적 ' + summary(null, result.body, null).openQuotes + '건');
-        fillTable(quoteBody, rows, ['code', 'created', 'company', 'contact', 'phone', 'quantity', 'amountText', 'status', 'validUntil']);
+        renderQuoteTable(result.body);
         results.quotes = result.body;
         refreshSummary();
       });
@@ -800,6 +1156,19 @@
     catalogRows: catalogRows,
     tierRows: tierRows,
     quoteRows: quoteRows,
+    quoteStatusLabel: quoteStatusLabel,
+    quoteStatusOptions: quoteStatusOptions,
+    canUpdateQuote: canUpdateQuote,
+    quoteUpdatePayload: quoteUpdatePayload,
+    quoteOutcome: quoteOutcome,
+    quoteTermsText: quoteTermsText,
+    quoteReplyText: quoteReplyText,
+    copyText: copyText,
+    csrfToken: csrfToken,
+    QUOTE_STATUSES: QUOTE_STATUSES,
+    QUOTE_TRANSITIONS: QUOTE_TRANSITIONS,
+    QUOTE_MEMO_MAX: QUOTE_MEMO_MAX,
+    QUOTE_ERRORS: QUOTE_ERRORS,
     orderRows: orderRows,
     capabilityText: capabilityText,
     normalizeCapabilities: normalizeCapabilities,
