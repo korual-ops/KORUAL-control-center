@@ -98,6 +98,59 @@ test('an anonymous or wrongly signed call never reaches Apps Script', async () =
   }
 });
 
+test('an anonymous caller cannot tell a valid action from an unknown one (D16)', async () => {
+  // Before the fix the action name was validated first, so an unauthenticated
+  // {"action":"zzz"} answered 400 UNSUPPORTED_ACTION while a valid name answered
+  // 401 — which let anyone enumerate the allowed actions from the difference.
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (...args) => { calls.push(args); throw new Error('must not be called'); };
+  try {
+    await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: TOKEN }, async () => {
+      const { default: handler } = await import('../api/korual.js');
+
+      const known = makeRes();
+      await handler({ method: 'POST', body: { action: 'listRecords', payload: {} }, headers: {} }, known);
+      const unknown = makeRes();
+      await handler({ method: 'POST', body: { action: 'zzz', payload: {} }, headers: {} }, unknown);
+      const missing = makeRes();
+      await handler({ method: 'POST', body: { payload: {} }, headers: {} }, missing);
+
+      for (const res of [known, unknown, missing]) {
+        assert.equal(res.statusCode, 401);
+        assert.deepEqual(res.body, { ok: false, error: 'UNAUTHORIZED' });
+      }
+      assert.deepEqual(unknown.body, known.body, 'the reply must not differ by whether the action name exists');
+      assert.equal(calls.length, 0, 'no anonymous request may reach Apps Script');
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('an authorised call with an unknown or missing action is still refused with 400', async () => {
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (...args) => { calls.push(args); throw new Error('must not be called'); };
+  try {
+    await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: TOKEN }, async () => {
+      const { default: handler } = await import('../api/korual.js');
+      const unknown = makeRes();
+      await handler({ method: 'POST', body: { action: 'zzz', payload: {} }, headers: { authorization: 'Bearer ' + TOKEN } }, unknown);
+      assert.equal(unknown.statusCode, 400);
+      assert.deepEqual(unknown.body, { ok: false, error: 'UNSUPPORTED_ACTION' });
+
+      const missing = makeRes();
+      await handler({ method: 'POST', body: { payload: {} }, headers: { authorization: 'Bearer ' + TOKEN } }, missing);
+      assert.equal(missing.statusCode, 400);
+      assert.deepEqual(missing.body, { ok: false, error: 'UNSUPPORTED_ACTION' });
+      assert.equal(calls.length, 0);
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('an authorised call forwards only the action, payload envelope and server secret', async () => {
   const seen = [];
   const originalFetch = globalThis.fetch;
