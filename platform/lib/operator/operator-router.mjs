@@ -25,6 +25,16 @@ import { QUOTE_STATUSES, isQuoteCode, parseQuoteUpdate, planQuoteUpdate } from '
 import { operatorCatalog } from '../catalog.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
+const MAX_SESSION_BODY_BYTES = 8 * 1024;
+
+function parsedBodyBytes(req) {
+  if (req.body === undefined || req.body === null) return 0;
+  try {
+    return Buffer.byteLength(JSON.stringify(req.body), 'utf8');
+  } catch (error) {
+    return MAX_BODY_BYTES + 1;
+  }
+}
 
 // Writes that reach Apps Script twice would duplicate a sheet row. Reads and the
 // sync actions are naturally repeatable, so the header is optional there.
@@ -272,7 +282,7 @@ export function createOperatorRouter(options) {
 
   router.use(function operatorHeader(req, res, next) {
     if (req.get('x-korual-operator') !== '1') return res.status(403).json({ ok: false, error: 'OPERATOR_HEADER_REQUIRED' });
-    if (Number(req.get('content-length') || 0) > MAX_BODY_BYTES) {
+    if (Number(req.get('content-length') || 0) > MAX_BODY_BYTES || parsedBodyBytes(req) > MAX_BODY_BYTES) {
       return res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE' });
     }
     if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'DELETE' && !req.is('application/json')) {
@@ -293,6 +303,9 @@ export function createOperatorRouter(options) {
   });
 
   router.post('/session', express.json({ limit: '8kb' }), async function login(req, res) {
+    if (parsedBodyBytes(req) > MAX_SESSION_BODY_BYTES) {
+      return res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE' });
+    }
     const ip = clientIp(req);
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const username = String(body.username || '').trim().slice(0, 200);
@@ -678,8 +691,14 @@ export function createOperatorRouter(options) {
 
   // eslint-disable-next-line no-unused-vars
   router.use(function failure(error, _req, res, _next) {
-    log.error('KORUAL operator router error:', error && error.message ? error.message : 'unknown');
     if (res.headersSent) return;
+    if (error && (error.type === 'entity.parse.failed' || (error instanceof SyntaxError && error.status === 400))) {
+      return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
+    }
+    if (error && (error.type === 'entity.too.large' || error.status === 413)) {
+      return res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE' });
+    }
+    log.error('KORUAL operator router error:', error && error.message ? error.message : 'unknown');
     return res.status(500).json({ ok: false, error: 'OPERATOR_INTERNAL_ERROR' });
   });
 

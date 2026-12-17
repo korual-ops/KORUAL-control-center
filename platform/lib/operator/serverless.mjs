@@ -47,7 +47,7 @@ export function createOperatorApp(overrides) {
 
   const app = express();
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '1mb' }));
+  app.use(express.json({ limit: '64kb' }));
   app.use(cookieParser());
   app.use(['/operator/api', '/api/operator'], createOperatorRouter({
     db: service.db,
@@ -59,6 +59,18 @@ export function createOperatorApp(overrides) {
   app.use(function notFound(_req, res) {
     res.setHeader('Cache-Control', 'no-store');
     return res.status(404).json({ ok: false, error: 'NOT_FOUND' });
+  });
+  // eslint-disable-next-line no-unused-vars
+  app.use(function onError(err, _req, res, _next) {
+    res.setHeader('Cache-Control', 'no-store');
+    if (res.headersSent) return;
+    if (err && (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400))) {
+      return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
+    }
+    if (err && (err.type === 'entity.too.large' || err.status === 413)) {
+      return res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE' });
+    }
+    return res.status(500).json({ ok: false, error: 'OPERATOR_INTERNAL_ERROR' });
   });
   return { app: app, service: service };
 }
