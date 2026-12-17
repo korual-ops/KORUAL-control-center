@@ -10,14 +10,16 @@
  */
 
 const TABLE = 'b2b_quote_requests';
+const DEFAULT_TIMEOUT_MS = 5000;
 
 export function createSupabaseQuoteStore(options) {
   const input = options || {};
   const env = input.env || process.env;
   const fetchImpl = input.fetchImpl || fetch;
+  const timeoutMs = Number.isFinite(input.timeoutMs) && input.timeoutMs > 0 ? input.timeoutMs : DEFAULT_TIMEOUT_MS;
 
-  const rawUrl = String(env.SUPABASE_URL || '').trim();
-  const key = String(env.SUPABASE_SECRET_KEY || '').trim();
+  const rawUrl = String(env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+  const key = String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_KEY || '').trim();
 
   let endpoint = null;
   if (rawUrl && key) {
@@ -40,6 +42,9 @@ export function createSupabaseQuoteStore(options) {
       if (!endpoint || !key) return { ok: false, code: 'QUOTE_STORE_NOT_CONFIGURED' };
       let response;
       try {
+        const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+          ? AbortSignal.timeout(timeoutMs)
+          : undefined;
         response = await fetchImpl(endpoint, {
           method: 'POST',
           headers: {
@@ -49,9 +54,12 @@ export function createSupabaseQuoteStore(options) {
             Prefer: 'return=minimal'
           },
           body: JSON.stringify(record),
-          redirect: 'error'
+          redirect: 'error',
+          signal: signal
         });
       } catch (error) {
+        const name = String(error?.name || '');
+        if (name === 'TimeoutError' || name === 'AbortError') return { ok: false, code: 'QUOTE_STORE_TIMEOUT' };
         return { ok: false, code: 'QUOTE_STORE_UNAVAILABLE' };
       }
       if (!response.ok) {
