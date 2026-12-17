@@ -20,7 +20,7 @@
  */
 
 import { quoteFor, B2B_TERMS, B2B_TIERS, PRODUCT } from './catalog.mjs';
-import { kstStamp } from './kst.mjs';
+import { kstDate, kstStamp } from './kst.mjs';
 
 /** 저장·동의 정책 버전. 문구가 바뀌면 값을 올린다(기존 행은 옛 버전으로 남는다). */
 export const CONSENT_VERSION = '2026-12-13';
@@ -79,10 +79,17 @@ export function validateB2BQuote(body, options) {
 
   if (desiredDate) {
     if (!DATE.test(desiredDate)) return { error: 'INVALID_DESIRED_DATE' };
-    const parsed = new Date(desiredDate + 'T00:00:00Z');
-    if (Number.isNaN(parsed.getTime())) return { error: 'INVALID_DESIRED_DATE' };
-    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-    if (parsed.getTime() < today.getTime()) return { error: 'DESIRED_DATE_IN_PAST' };
+    const [year, month, day] = desiredDate.split('-').map(Number);
+    const parsed = new Date(Date.UTC(year, month - 1, day));
+    if (
+      Number.isNaN(parsed.getTime()) ||
+      parsed.getUTCFullYear() !== year ||
+      parsed.getUTCMonth() !== month - 1 ||
+      parsed.getUTCDate() !== day
+    ) {
+      return { error: 'INVALID_DESIRED_DATE' };
+    }
+    if (desiredDate < kstDate(now)) return { error: 'DESIRED_DATE_IN_PAST' };
   }
 
   if (input.consent !== true) return { error: 'CONSENT_REQUIRED' };

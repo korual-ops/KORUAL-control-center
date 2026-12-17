@@ -7,6 +7,7 @@ import {
   validateB2BQuote, buildB2BQuote, publicB2BQuote, requestCode, CONSENT_VERSION, RETENTION_DAYS
 } from '../lib/b2b-quote.mjs';
 import { createB2BQuoteHandler } from '../api/b2b-quote.js';
+import { createSupabaseQuoteStore } from '../lib/quote-store.mjs';
 
 const NOW = new Date('2026-12-12T01:00:00Z');
 
@@ -241,4 +242,42 @@ test('nothing but POST is accepted once the flag is on', async () => {
   const res = await call(handler, { method: 'GET', headers: {}, body: undefined });
   assert.equal(res.statusCode, 405);
   assert.equal(res.body.error, 'METHOD_NOT_ALLOWED');
+});
+
+test('nonexistent calendar dates like 2026-02-31 or 2026-04-31 are rejected as INVALID_DESIRED_DATE', () => {
+  for (const badDate of ['2026-02-29', '2026-02-31', '2026-04-31', '2026-13-01']) {
+    const result = validateB2BQuote({ ...validBody, desired_date: badDate }, { now: NOW });
+    assert.equal(result.error, 'INVALID_DESIRED_DATE', badDate);
+  }
+  // 2028 is a leap year, so 2028-02-29 is valid.
+  const leap = validateB2BQuote({ ...validBody, desired_date: '2028-02-29' }, { now: NOW });
+  assert.equal(leap.error, undefined);
+});
+
+test('desired_date past check uses KST date, not UTC date', () => {
+  // 2026-12-17T23:14:00Z is 2026-12-18 08:14 KST.
+  const kstMorning = new Date('2026-12-17T23:14:00Z');
+  const yesterdayKst = validateB2BQuote({ ...validBody, desired_date: '2026-12-17' }, { now: kstMorning });
+  assert.equal(yesterdayKst.error, 'DESIRED_DATE_IN_PAST');
+  const todayKst = validateB2BQuote({ ...validBody, desired_date: '2026-12-18' }, { now: kstMorning });
+  assert.equal(todayKst.error, undefined);
+});
+
+test('quote-store accepts fallback Supabase env names and reports timeout distinctly', async () => {
+  const store = createSupabaseQuoteStore({
+    env: {
+      NEXT_PUBLIC_SUPABASE_URL: 'https://example.supabase.co',
+      SUPABASE_SERVICE_KEY: 'service-key'
+    },
+    timeoutMs: 50,
+    fetchImpl: (_url, init) => {
+      assert.ok(init.signal instanceof AbortSignal);
+      const err = new Error('timed out');
+      err.name = 'TimeoutError';
+      return Promise.reject(err);
+    }
+  });
+  assert.equal(store.configured, true);
+  const res = await store.insert({ request_code: 'BQ-20261218-AAAAAA' });
+  assert.deepEqual(res, { ok: false, code: 'QUOTE_STORE_TIMEOUT' });
 });
