@@ -154,3 +154,41 @@ test('an unknown path under the prefix answers JSON 404, never HTML', async () =
     await server.close();
   }
 });
+
+test('malformed JSON and oversized payloads answer JSON errors with no-store, never HTML', async () => {
+  const env = { NODE_ENV: 'test', KORUAL_OPERATOR_BFF_ENABLED: 'true', ALLOWED_ORIGINS: ORIGIN };
+  const { app } = createOperatorApp({ service: fakeService(), env });
+  const server = await listen(app);
+  try {
+    const badJson = await fetch(server.base + '/operator/api/session', {
+      method: 'POST',
+      headers: { 'x-korual-operator': '1', origin: ORIGIN, 'content-type': 'application/json' },
+      body: '{"username":'
+    });
+    assert.equal(badJson.status, 400);
+    assert.equal(badJson.headers.get('cache-control'), 'no-store');
+    assert.match(badJson.headers.get('content-type') || '', /application\/json/);
+    assert.equal((await badJson.json()).error, 'INVALID_JSON');
+
+    const over64k = await fetch(server.base + '/operator/api/orders', {
+      method: 'POST',
+      headers: { 'x-korual-operator': '1', origin: ORIGIN, 'content-type': 'application/json' },
+      body: JSON.stringify({ pad: 'a'.repeat(70 * 1024) })
+    });
+    assert.equal(over64k.status, 413);
+    assert.equal(over64k.headers.get('cache-control'), 'no-store');
+    assert.match(over64k.headers.get('content-type') || '', /application\/json/);
+    assert.equal((await over64k.json()).error, 'PAYLOAD_TOO_LARGE');
+
+    const over8kSession = await fetch(server.base + '/operator/api/session', {
+      method: 'POST',
+      headers: { 'x-korual-operator': '1', origin: ORIGIN, 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'a'.repeat(9 * 1024), password: 'x' })
+    });
+    assert.equal(over8kSession.status, 413);
+    assert.match(over8kSession.headers.get('content-type') || '', /application\/json/);
+    assert.equal((await over8kSession.json()).error, 'PAYLOAD_TOO_LARGE');
+  } finally {
+    await server.close();
+  }
+});
