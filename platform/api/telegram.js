@@ -47,7 +47,13 @@ function secretMatches(provided, expected) {
 }
 
 function readBody(req) {
-  const body = req.body;
+  let body;
+  try {
+    // Vercel runtime's req.body getter throws on malformed JSON.
+    body = req?.body;
+  } catch (error) {
+    return { error: 'INVALID_JSON' };
+  }
   if (typeof body === 'string') {
     // MAX_BODY is bytes; measuring characters let a 3× larger Hangul body in.
     if (Buffer.byteLength(body, 'utf8') > MAX_BODY) return { error: 'BODY_TOO_LARGE' };
@@ -59,6 +65,11 @@ function readBody(req) {
   }
   if (body === undefined || body === null) return { value: {} };
   if (typeof body !== 'object' || Array.isArray(body)) return { error: 'INVALID_BODY' };
+  try {
+    if (Buffer.byteLength(JSON.stringify(body), 'utf8') > MAX_BODY) return { error: 'BODY_TOO_LARGE' };
+  } catch (error) {
+    return { error: 'INVALID_BODY' };
+  }
   return { value: body };
 }
 

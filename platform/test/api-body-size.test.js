@@ -134,3 +134,31 @@ test('the telegram webhook counts its 32KB cap in bytes too', async () => {
   assert.equal(res.body.error, 'BODY_TOO_LARGE');
   assert.equal(inserts.length, 0);
 });
+
+test('the telegram webhook catches malformed JSON getter throws and oversized parsed objects', async () => {
+  const inserts = [];
+  const handler = createTelegramWebhookHandler({
+    env: { TELEGRAM_WEBHOOK_SECRET: 's'.repeat(20), TELEGRAM_CHAT_ID: '1234567890', TELEGRAM_BOT_TOKEN: 't' },
+    store: { configured: true, async insert(record) { inserts.push(record); return { ok: true, inserted: true }; } },
+    fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) }),
+  });
+
+  const badJson = makeRes();
+  await handler.handle({
+    method: 'POST',
+    headers: { 'x-telegram-bot-api-secret-token': 's'.repeat(20) },
+    get body() { throw new SyntaxError('Unexpected token'); }
+  }, badJson);
+  assert.equal(badJson.statusCode, 400);
+  assert.equal(badJson.body.error, 'INVALID_JSON');
+
+  const bigObj = makeRes();
+  await handler.handle({
+    method: 'POST',
+    headers: { 'x-telegram-bot-api-secret-token': 's'.repeat(20) },
+    body: { update_id: 1, message: { message_id: 2, chat: { id: 1234567890 }, text: HANGUL.repeat(11000) } }
+  }, bigObj);
+  assert.equal(bigObj.statusCode, 400);
+  assert.equal(bigObj.body.error, 'BODY_TOO_LARGE');
+  assert.equal(inserts.length, 0);
+});

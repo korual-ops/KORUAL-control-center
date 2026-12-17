@@ -215,6 +215,39 @@ test('the upstream timeout covers a cold Apps Script start and fits inside the f
   assert.ok(limit <= 300, 'a duration above the plan limit would fail the build');
 });
 
+test('automation gateway rejects malformed JSON, non-object bodies, and unsupported media types cleanly', async () => {
+  await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: TOKEN }, async () => {
+    const { default: handler } = await import('../api/korual.js');
+
+    const badJson = makeRes();
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + TOKEN },
+      get body() { throw new SyntaxError('Unexpected token'); }
+    }, badJson);
+    assert.equal(badJson.statusCode, 400);
+    assert.equal(badJson.body.error, 'INVALID_JSON');
+
+    const arrayBody = makeRes();
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + TOKEN },
+      body: ['ping']
+    }, arrayBody);
+    assert.equal(arrayBody.statusCode, 400);
+    assert.equal(arrayBody.body.error, 'INVALID_BODY');
+
+    const wrongType = makeRes();
+    await handler({
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + TOKEN, 'content-type': 'text/plain' },
+      body: { action: 'ping' }
+    }, wrongType);
+    assert.equal(wrongType.statusCode, 415);
+    assert.equal(wrongType.body.error, 'UNSUPPORTED_MEDIA_TYPE');
+  });
+});
+
 test('health reports readiness without leaking the spreadsheet id', async () => {
   // This test is about the upstream verdict and the spreadsheet id, not about the
   // database. CI exports SUPABASE_URL (a placeholder host) for every job, so the
