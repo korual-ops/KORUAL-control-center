@@ -67,6 +67,13 @@ export function createOperatorApp(overrides) {
     if (err && (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400))) {
       return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
     }
+    // On Vercel the runtime has already read `req.body`; a body it could not
+    // parse leaves the stream drained, so body-parser reports
+    // `stream.not.readable` (type) instead of `entity.parse.failed`. Same cause,
+    // same answer: a body that is not the JSON the caller promised.
+    if (err && (err.type === 'stream.not.readable' || err.code === 'ERR_STREAM_PREMATURE_CLOSE' || err.code === 'ERR_STREAM_DESTROYED')) {
+      return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
+    }
     if (err && (err.type === 'entity.too.large' || err.status === 413)) {
       return res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE' });
     }
