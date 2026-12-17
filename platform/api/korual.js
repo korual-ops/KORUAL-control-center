@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
+import { readJsonBody, contentTypeProblem } from '../lib/api-contract.mjs';
 
 /* Apps Script answers a cold `listRecords` in about 14s (measured 2026-12-15),
  * so a 15s ceiling aborted the first call of a cold deployment and the gateway
@@ -7,6 +8,7 @@ import { timingSafeEqual } from 'node:crypto';
  * platform/vercel.json must stay above it or Vercel kills the function first. */
 const UPSTREAM_TIMEOUT_MS = 28_000;
 const MAX_PAYLOAD_BYTES = 32 * 1024;
+const MAX_REQUEST_BYTES = 64 * 1024;
 const MIN_INTERNAL_TOKEN_BYTES = 32;
 const ALLOWED_ACTIONS = new Set([
   'ping', 'summary', 'syncProducts', 'syncOrders', 'syncShipping', 'dailyReport',
@@ -66,10 +68,20 @@ export default async function handler(req, res) {
   }
   if (!authorizedInternalRequest(req, configuredToken)) return res.status(401).json({ ok: false, error: 'UNAUTHORIZED' });
 
-  const action = normalizeAction(req.body?.action);
+  const typeProblem = contentTypeProblem(req);
+  if (typeProblem) return res.status(415).json({ ok: false, error: typeProblem });
+
+  const parsed = readJsonBody(req, MAX_REQUEST_BYTES);
+  if (parsed.code) {
+    const status = parsed.code === 'BODY_TOO_LARGE' ? 413 : 400;
+    return res.status(status).json({ ok: false, error: parsed.code });
+  }
+  const body = parsed.value;
+
+  const action = normalizeAction(body.action);
   if (!action) return res.status(400).json({ ok: false, error: 'UNSUPPORTED_ACTION' });
 
-  const payload = req.body?.payload ?? {};
+  const payload = body.payload ?? {};
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
     return res.status(400).json({ ok: false, error: 'INVALID_PAYLOAD' });
   }
