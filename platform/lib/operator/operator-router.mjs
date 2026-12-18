@@ -695,6 +695,9 @@ export function createOperatorRouter(options) {
     if (error && (error.type === 'entity.parse.failed' || (error instanceof SyntaxError && error.status === 400))) {
       return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
     }
+    if (error && (error.type === 'stream.not.readable' || error.code === 'ERR_STREAM_PREMATURE_CLOSE' || error.code === 'ERR_STREAM_DESTROYED')) {
+      return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
+    }
     if (error && (error.type === 'entity.too.large' || error.status === 413)) {
       return res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE' });
     }

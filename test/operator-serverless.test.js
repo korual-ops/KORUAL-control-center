@@ -192,3 +192,26 @@ test('malformed JSON and oversized payloads answer JSON errors with no-store, ne
     await server.close();
   }
 });
+
+test('a pre-drained request stream (Vercel malformed JSON runtime behavior) answers 400 INVALID_JSON', async () => {
+  const env = { NODE_ENV: 'test', KORUAL_OPERATOR_BFF_ENABLED: 'true', ALLOWED_ORIGINS: ORIGIN };
+  const { app } = createOperatorApp({ service: fakeService(), env });
+  const server = await listen((req, res) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => app(req, res));
+  });
+  try {
+    const drainedBad = await fetch(server.base + '/operator/api/session', {
+      method: 'POST',
+      headers: { 'x-korual-operator': '1', origin: ORIGIN, 'content-type': 'application/json' },
+      body: '{bad'
+    });
+    assert.equal(drainedBad.status, 400);
+    assert.equal(drainedBad.headers.get('cache-control'), 'no-store');
+    assert.match(drainedBad.headers.get('content-type') || '', /application\/json/);
+    assert.equal((await drainedBad.json()).error, 'INVALID_JSON');
+  } finally {
+    await server.close();
+  }
+});
