@@ -25,6 +25,7 @@
   <link rel="manifest" href="/manifest.webmanifest" />
   <link rel="icon" href="/icon.svg" type="image/svg+xml" />
   <title>KORUAL — 생활과 여행을 연결하다</title>
+  <script src="/meta.js"></script>
   <link rel="preload" href="/assets/fonts/nanum-myeongjo-regular.woff2" as="font" type="font/woff2" crossorigin />
   <link rel="stylesheet" href="/site.css" />
   <link rel="stylesheet" href="/discovery.css" />
@@ -39,6 +40,7 @@
   <link rel="stylesheet" href="/success-layer.css?v=1.0.1" />
   <link rel="stylesheet" href="/premium.css?v=20261213" />
   <link rel="stylesheet" href="/experience.css" />
+  <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
   <div class="app-frame">
@@ -117,6 +119,8 @@
             <p id="experienceSelectionStatus" class="experience-selection-status" role="status" aria-live="polite"></p>
           </div>
         </section>
+
+        <section id="ksSuperapp" class="ks-superapp" aria-label="KORUAL 통합 서비스 탐색"></section>
 
         <section class="new-discover" aria-label="서비스 둘러보기">
           <div class="new-section-head"><div><small>EXPLORE KORUAL</small><h2>당신의 다음 순간을 위해</h2></div><button type="button" data-open-screen="services">모든 서비스 <span>↗</span></button></div>
@@ -567,5 +571,6 @@
   <script src="/experience-planner.js" defer></script>
   <script src="/experience-i18n.js" defer></script>
   <script src="/experience-ui.js" defer></script>
+  <script src="/app.js" defer></script>
 </body>
 </html>
