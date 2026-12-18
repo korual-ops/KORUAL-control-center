@@ -263,10 +263,10 @@ test('ping and doGet expose the deployed API version', async () => {
   const runtime = await createRuntime({ sheets: {} });
   const ping = runtime.call('ping', {});
   assert.equal(ping.ok, true);
-  assert.equal(ping.version, '2026-12-18-v8');
+  assert.equal(ping.version, '2026-12-18-v9');
   const get = JSON.parse(runtime.context.doGet().getContent());
   assert.equal(get.ok, true);
-  assert.equal(get.version, '2026-12-18-v8');
+  assert.equal(get.version, '2026-12-18-v9');
 });
 
 test('malformed JSON and non-object bodies are rejected as 400 before secret check', async () => {
@@ -300,7 +300,7 @@ test('listMacros returns the allowlisted macros and unknown macros are 400', asy
   const runtime = await createRuntime({ sheets: {} });
   const listed = runtime.call('listMacros', {});
   assert.equal(listed.ok, true);
-  assert.deepEqual(listed.macros.map((m) => m.name).sort(), ['appendNote', 'dailySnapshot']);
+  assert.deepEqual(listed.macros.map((m) => m.name).sort(), ['appendNote', 'dailySnapshot', 'essentialCheck', 'formulaAudit', 'lowStockReport', 'overdueQuotes']);
   const bad = JSON.parse(runtime.context.doPost({
     postData: { contents: JSON.stringify({ secret: SECRET, action: 'runMacro', payload: { name: 'deleteEverything' } }) }
   }).getContent());
@@ -323,6 +323,29 @@ test('dailySnapshot macro updates today\'s existing Daily row instead of appendi
   const row = daily.getRange(2, 1, 1, 8).getDisplayValues()[0];
   assert.equal(row[0], res.date);
   assert.equal(row[4], '0');
+});
+
+test('essential check macros report sold-out stock and #REF! formula errors', async () => {
+  const inv = createSheet('Inventory', ['SKU', '상품명', '입고수량', '판매수량', '재고', '안전재고', '상태', '일평균판매', '리드타임(일)', '서비스계수(z)', '발주점', '발주제안'], [
+    ['P1', '타월 1장', '0', '0', '0', '2', '품절', '0', '7', '1.65', '0', '50'],
+    ['P2', '타월 4장', '5', '0', '1', '3', '판매중', '0', '7', '1.65', '2', '30']
+  ]);
+  const dash = createSheet('Dashboard', ['항목', '값'], [['수식', '#REF!']]);
+  const log = createSheet('Automation Log', ['Timestamp', 'Action', 'Status', 'Detail'], []);
+  const runtime = await createRuntime({ sheets: { Inventory: inv, Dashboard: dash, 'Automation Log': log } });
+  const stock = runtime.call('runMacro', { name: 'lowStockReport' });
+  assert.equal(stock.ok, true);
+  assert.equal(stock.soldOut.length, 1);
+  assert.equal(stock.soldOut[0].sku, 'P1');
+  assert.equal(stock.lowStock.length, 1);
+  assert.equal(stock.lowStock[0].sku, 'P2');
+  const audit = runtime.call('runMacro', { name: 'formulaAudit' });
+  assert.equal(audit.ok, true);
+  assert.equal(audit.errorCount, 1);
+  const all = runtime.call('runMacro', { name: 'essentialCheck' });
+  assert.equal(all.ok, true);
+  assert.equal(all.formulaErrors, 1);
+  assert.equal(all.soldOut, 1);
 });
 
 test('repeated SKU is refused with the duplicate_id message intact', async () => {
