@@ -100,7 +100,7 @@ function aliasesFor(category) {
 }
 
 /** 카테고리 하나에서 가장 센 별칭 하나. 정확 일치 > 부분 포함, strong > weak, 긴 별칭 > 짧은 별칭. */
-function bestAlias(needle, aliases, spans) {
+function bestAlias(needle, aliases, spans, lowerText) {
   const vetoed = spans.length > 0;
   let best = null;
   for (const { alias, strength } of aliases) {
@@ -111,9 +111,20 @@ function bestAlias(needle, aliases, spans) {
     }
     // 다른 사물을 가리키는 말이 섞여 있으면 일반어(weak)는 믿지 않는다: '공기청정기 렌탈'.
     if (vetoed && strength === 'weak') continue;
-    // 짧은 라틴 약어('tv')는 통째로 쳤을 때만 인정한다: 'iptv' 안의 'tv' 같은 우연을 막는다.
-    const minLength = /^[a-z0-9]+$/.test(alias) ? 3 : 2;
-    if (alias.length < minLength) continue;
+    // 짧은 라틴 약어는 통째로 친 덩어리일 때만이 아니라 **단어 경계에 선 자리**에서도 인정한다:
+    // 'TV 설치'·'TV교체'는 인터넷/TV 요청이고 'iptv' 안의 'tv' 같은 우연은 막는다.
+    // (예전에는 3자 미만 라틴 별칭을 부분 일치에서 통째로 뺐더니 'TV 설치'가
+    //  SERVICE_NOT_COVERED로 떨어졌다.)
+    if (/^[a-z0-9]+$/.test(alias) && alias.length < 3) {
+      if (alias.length < 2) continue;
+      const atBoundary = new RegExp('(^|[^a-z0-9])' + alias + '([^a-z0-9]|$)');
+      if (atBoundary.test(lowerText)) {
+        const score = (strength === 'strong' ? 1000 : 400) + alias.length;
+        if (!best || score > best.score) best = { alias, strength, score };
+      }
+      continue;
+    }
+    if (alias.length < 2) continue;
     for (let index = needle.indexOf(alias); index >= 0; index = needle.indexOf(alias, index + 1)) {
       // '청소기' 안의 '청소', '이사회' 안의 '이사'는 그 서비스가 아니다.
       if (overlaps(spans, index, alias.length)) continue;
@@ -136,6 +147,8 @@ function bestAlias(needle, aliases, spans) {
 export function resolveServiceCategory(text, categories) {
   const needle = normalizeServiceText(text);
   if (!needle) return null;
+  // 짧은 라틴 약어의 단어 경계 판정은 공백·구두점이 남아 있는 원문에 대고 한다.
+  const lowerText = typeof text === 'string' ? text.normalize('NFKC').toLowerCase() : '';
   const rows = (Array.isArray(categories) ? categories : []).filter(
     (category) => category && typeof category === 'object' && category.id && category.active !== false
   );
@@ -144,7 +157,7 @@ export function resolveServiceCategory(text, categories) {
   const spans = vetoSpans(needle);
   const candidates = [];
   for (const category of rows) {
-    const found = bestAlias(needle, aliasesFor(category), spans);
+    const found = bestAlias(needle, aliasesFor(category), spans, lowerText);
     if (found) candidates.push({ category, ...found });
   }
   if (candidates.length === 0) return null;
