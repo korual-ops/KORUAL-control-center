@@ -168,6 +168,15 @@ test('request codes are dated and unique-looking', () => {
   assert.notEqual(requestCode(NOW), requestCode(NOW));
 });
 
+test('only an exact true turns the endpoint on', async () => {
+  for (const value of ['truex', 'true1', 'true ', 'TRUE', 'yes']) {
+    const handler = createB2BQuoteHandler({ env: { KORUAL_B2B_QUOTE_ENABLED: value }, store: fakeStore(), now: () => NOW });
+    const res = await call(handler, { method: 'POST', headers: {}, body: validBody });
+    assert.equal(res.statusCode, 503, JSON.stringify(value) + ' must stay off');
+    assert.equal(res.body.error, 'FEATURE_DISABLED');
+  }
+});
+
 test('the endpoint stays closed until the flag is on and a store exists', async () => {
   const off = createB2BQuoteHandler({ env: { KORUAL_B2B_QUOTE_ENABLED: 'false' }, store: fakeStore(), now: () => NOW });
   const offRes = await call(off, { method: 'POST', headers: {}, body: validBody });

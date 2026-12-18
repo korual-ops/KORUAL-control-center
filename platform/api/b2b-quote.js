@@ -67,7 +67,7 @@ export function createB2BQuoteHandler(options) {
   async function handle(req, res) {
     res.setHeader?.('Cache-Control', 'no-store');
 
-    if (!String(env.KORUAL_B2B_QUOTE_ENABLED || '').toLowerCase().startsWith('true')) {
+    if (String(env.KORUAL_B2B_QUOTE_ENABLED || '') !== 'true') {
       return fail(res, 503, apiError('FEATURE_DISABLED'));
     }
     if (req.method !== 'POST') {
