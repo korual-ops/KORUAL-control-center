@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { ALLOWED_ACTIONS, UPSTREAM_TIMEOUT_MS, authorizedInternalRequest, createKorualHandler, normalizeAction } from '../api/korual.js';
+import { ALLOWED_ACTIONS, UPSTREAM_TIMEOUT_MS, authorizedInternalRequest, createKorualHandler, normalizeAction, upstreamReplyStatus } from '../api/korual.js';
 import healthHandler from '../api/health.js';
 
 const TOKEN = 'i'.repeat(40);
@@ -280,6 +280,32 @@ test('automation gateway rejects malformed JSON, non-object bodies, and unsuppor
     assert.equal(wrongType.statusCode, 415);
     assert.equal(wrongType.body.error, 'UNSUPPORTED_MEDIA_TYPE');
   });
+});
+
+test('upstream throttle and client errors keep their status instead of becoming 502', async () => {
+  assert.equal(upstreamReplyStatus({ ok: true, status: 200 }, { ok: true }), 200);
+  assert.equal(upstreamReplyStatus({ ok: false, status: 429 }, { error: 'RATE' }), 429);
+  assert.equal(upstreamReplyStatus({ ok: false, status: 400 }, { error: 'BAD' }), 400);
+  assert.equal(upstreamReplyStatus({ ok: false, status: 500 }, { error: 'BOOM' }), 502);
+  assert.equal(upstreamReplyStatus({ ok: false, status: 503 }, { error: 'DOWN' }), 502);
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => ({ ok: false, status: 429, text: async () => JSON.stringify({ ok: false, error: 'QUOTA' }) });
+  try {
+    await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: TOKEN }, async () => {
+      const { default: handler } = await import('../api/korual.js');
+      const res = makeRes();
+      await handler({
+        method: 'POST',
+        body: { action: 'ping', payload: {} },
+        headers: { authorization: 'Bearer ' + TOKEN, 'content-type': 'application/json' }
+      }, res);
+      assert.equal(res.statusCode, 429);
+      assert.deepEqual(res.body, { ok: false, error: 'QUOTA' });
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('health reports readiness without leaking the spreadsheet id', async () => {
