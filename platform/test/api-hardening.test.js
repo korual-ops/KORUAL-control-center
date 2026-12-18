@@ -103,6 +103,42 @@ test('the counter moves to public.operator_rate_windows when Supabase is configu
   assert.deepEqual(rpcCalls[0].body, { p_key: 'b2b:203.0.113.5', p_window_seconds: 60, p_limit: 10, p_cost: 1 });
 });
 
+test('a hung rate-limit RPC times out and falls back to the instance budget', { timeout: 3000 }, async () => {
+  const seen = { calls: 0, signal: null };
+  const fetchImpl = (url, init) => {
+    seen.calls += 1;
+    seen.signal = init?.signal || null;
+    return new Promise((resolve, reject) => {
+      if (!seen.signal) return; // no signal would hang the request forever
+      const keepAlive = setTimeout(() => {
+        const error = new Error('stub: the abort signal never fired');
+        error.name = 'TypeError';
+        reject(error);
+      }, 2000);
+      seen.signal.addEventListener('abort', () => {
+        clearTimeout(keepAlive);
+        const error = new Error('The operation was aborted due to timeout');
+        error.name = 'TimeoutError';
+        reject(error);
+      });
+    });
+  };
+  const limiter = createApiRateLimiter({
+    env: { SUPABASE_URL: 'https://oycuijyfnzsgyoisldki.supabase.co', SUPABASE_SECRET_KEY: 'service-key' },
+    surface: 'quote', max: 2, windowMs: 60000, fetchImpl: fetchImpl, log: SILENT, now: () => 12345, rpcTimeoutMs: 40,
+  });
+
+  const first = await limiter.hit('quote:203.0.113.20', 1);
+  const second = await limiter.hit('quote:203.0.113.20', 1);
+  const third = await limiter.hit('quote:203.0.113.20', 1);
+
+  assert.equal(first.allowed, true);
+  assert.equal(first.degraded, true, 'the fallback bucket answered after the RPC timed out');
+  assert.ok(seen.signal, 'the RPC fetch must carry an abort signal');
+  assert.equal(second.allowed, true);
+  assert.equal(third.allowed, false, 'still limited, just per instance');
+});
+
 test('a broken counter falls back to the instance budget instead of letting everyone through', async () => {
   const fetchImpl = async () => ({ ok: false, status: 500, json: async () => ({ message: 'boom' }) });
   const limiter = createApiRateLimiter({

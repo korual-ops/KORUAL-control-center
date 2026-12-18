@@ -37,6 +37,14 @@ export const API_RATE_LIMITS = Object.freeze({
   b2b: { windowMs: 10 * 60 * 1000, max: 5 }
 });
 
+/** How long the shared counter RPC may take before the instance falls back.
+ *
+ * This call sits in front of the body parse on every public POST. Without a
+ * ceiling a hung PostgREST held the request until the platform killed it; a
+ * timeout turns the same failure into a `RATE_RPC_TIMEOUT` error the existing
+ * fallback already handles (per-instance bucket, `degraded: true`). */
+const RPC_TIMEOUT_MS = 5000;
+
 function supabaseConfig(env) {
   const url = String(env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
   const key = String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_KEY || '').trim();
@@ -55,11 +63,15 @@ function supabaseConfig(env) {
  * An answer that is not the documented object is reported as an error, so the
  * caller falls back to the local bucket rather than reading "no row" as "allowed".
  */
-export function createPostgrestRateRpc(config, fetchImpl) {
+export function createPostgrestRateRpc(config, fetchImpl, timeoutMs) {
   const doFetch = typeof fetchImpl === 'function' ? fetchImpl : function () { return globalThis.fetch.apply(null, arguments); };
+  const cap = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : RPC_TIMEOUT_MS;
   return {
     async rpc(name, args) {
       const endpoint = config.url + '/rest/v1/rpc/' + encodeURIComponent(name);
+      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(cap)
+        : undefined;
       let response;
       try {
         response = await doFetch(endpoint, {
@@ -71,9 +83,12 @@ export function createPostgrestRateRpc(config, fetchImpl) {
             Authorization: 'Bearer ' + config.key
           },
           body: JSON.stringify(args),
-          redirect: 'error'
+          redirect: 'error',
+          signal: signal
         });
       } catch (error) {
+        const name = String(error?.name || '');
+        if (name === 'TimeoutError' || name === 'AbortError') return { error: { message: 'RATE_RPC_TIMEOUT' } };
         return { error: { message: 'RATE_RPC_UNREACHABLE' } };
       }
       if (!response || !response.ok) {
@@ -135,7 +150,7 @@ export function createApiRateLimiter(options) {
 
   const limiter = shared && config
     ? createSharedLimiter({
-      db: createPostgrestRateRpc(config, input.fetchImpl),
+      db: createPostgrestRateRpc(config, input.fetchImpl, input.rpcTimeoutMs),
       windowMs: windowMs,
       max: max,
       log: log
