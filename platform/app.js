@@ -88,7 +88,12 @@
   }
   function saveDraft(text) {
     var title = String(text || '').trim().slice(0, 90) || '요청 초안';
-    state.drafts = [{ id: 'd' + Date.now(), title: title, status: 'DRAFT', at: nowLabel() }].concat(state.drafts).slice(0, 10);
+    var now = nowLabel();
+    if (META.validationRules && META.validationRules.duplicateProtection) {
+      var existing = state.drafts.filter(function (d) { return d && d.title === title; })[0];
+      if (existing) { existing.at = now; existing.status = 'DRAFT'; state.drafts = [existing].concat(state.drafts.filter(function (d) { return d !== existing; })).slice(0, 10); write('ks_requests', state.drafts); return; }
+    }
+    state.drafts = [{ id: 'd' + Date.now(), title: title, status: 'DRAFT', at: now }].concat(state.drafts).slice(0, 10);
     write('ks_requests', state.drafts);
   }
 
@@ -105,17 +110,35 @@
     var low = q.toLowerCase();
     var dayMap = { '일요일': 0, '월요일': 1, '화요일': 2, '수요일': 3, '목요일': 4, '금요일': 5, '토요일': 6, 'sunday': 0, 'monday': 1, 'tuesday': 2, 'wednesday': 3, 'thursday': 4, 'friday': 5, 'saturday': 6 };
     Object.keys(dayMap).forEach(function (k) { if (low.indexOf(k) >= 0 && !out.date) out.date = nextWeekday(dayMap[k]); });
+    var md = q.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
+    if (!out.date && md) {
+      var mm = Number(md[1]), dd = Number(md[2]); var nowD = new Date(); var yy = nowD.getFullYear();
+      var cand = new Date(yy, mm - 1, dd);
+      if (cand.getMonth() !== mm - 1 || cand.getDate() !== dd) { /* invalid date ignored */ }
+      else { if (cand.getTime() < new Date(yy, nowD.getMonth(), nowD.getDate()).getTime()) cand = new Date(yy + 1, mm - 1, dd); out.date = cand.getFullYear() + '-' + ('0' + (cand.getMonth() + 1)).slice(-2) + '-' + ('0' + cand.getDate()).slice(-2); }
+    }
     if (/오전|아침|am\b/i.test(q)) out.time = '오전';
     else if (/오후|낮|pm\b/i.test(q)) out.time = '오후';
     else if (/저녁|night/i.test(q)) out.time = '저녁';
     var m = q.match(/(\d[\d,]*)\s*만\s*원/); if (m) out.maxBudget = Number(m[1].replace(/,/g, '')) * 10000;
     if (!out.maxBudget && (m = q.match(/(\d[\d,]*)\s*원/))) out.maxBudget = Number(m[1].replace(/,/g, ''));
     var locs = ['영종도', '인천', '서울', '부산', '제주', '송도', '해운대', '운서동', '중산동', '영종동'];
-    for (var i = 0; i < locs.length; i += 1) { if (q.indexOf(locs[i]) >= 0) { out.location = locs[i] === '운서동' || locs[i] === '중산동' || locs[i] === '영종동' ? '인천 영종도' : locs[i]; break; } }
+    for (var i = 0; i < locs.length; i += 1) { if (q.indexOf(locs[i]) >= 0) { out.location = ['운서동', '중산동', '영종동', '영종도'].indexOf(locs[i]) >= 0 ? '인천 영종도' : locs[i]; break; } }
     if (!out.location) { var lm = q.match(/([가-힣A-Za-z]{2,8}(?:시|도|구|동))\s*(?:에서|근처|주변)?/); if (lm && !/서비스|가능한|토요일|일요일/.test(lm[1])) out.location = lm[1]; }
-    var matchedService = null;
-    META.categories.forEach(function (c) { (c.services || []).forEach(function (s) { if (!matchedService && (q.indexOf(s.ko) >= 0 || (s.en && low.indexOf(s.en.toLowerCase()) >= 0))) matchedService = { cat: c, svc: s }; }); });
-    if (!matchedService) { for (var c = 0; c < META.categories.length; c += 1) { var cat = META.categories[c]; if (q.indexOf(loc(cat.name)) >= 0 || (cat.keywords || []).some(function (k) { return q.indexOf(k) >= 0; })) { matchedService = { cat: cat, svc: null }; break; } } }
+    var matchedService = null, bestScore = 0;
+    META.categories.forEach(function (c) {
+      (c.services || []).forEach(function (s) {
+        var score = 0;
+        if (q.indexOf(s.ko) >= 0) score += 100;
+        if (s.en && low.indexOf(s.en.toLowerCase()) >= 0) score += 90;
+        String(s.ko || '').split(/[·/()]/).forEach(function (part) { part = part.trim(); if (part.length >= 2 && q.indexOf(part) >= 0) score += part.length * 3; });
+        if (score > bestScore) { bestScore = score; matchedService = { cat: c, svc: s }; }
+      });
+    });
+    if (!matchedService) {
+      var bestKw = 0;
+      META.categories.forEach(function (cat) { var score = 0; if (q.indexOf(loc(cat.name)) >= 0) score += 50; (cat.keywords || []).forEach(function (k) { if (k && q.indexOf(k) >= 0) score += k.length; }); if (score > bestKw) { bestKw = score; matchedService = { cat: cat, svc: null }; } });
+    }
     if (matchedService) { out.category = matchedService.cat.id; out.serviceId = matchedService.svc ? matchedService.svc.id : null; }
     if (/비교|견적|찾아|추천|알려|가능한/.test(q)) out.intent = 'compare';
     if (!out.category) out.missing.push('category');
@@ -284,7 +307,7 @@
           '<div class="ks-offer-actions"><button class="ks-btn ks-btn-sm" type="button" data-ks="compare" data-offer="' + esc(o.id) + '">' + esc(selected ? t('inCompare') : t('addCompare')) + '</button>' +
           '<button class="ks-btn ks-btn-ghost ks-btn-sm ks-fav' + (fav ? ' is-active' : '') + '" type="button" data-ks="fav" data-offer="' + esc(o.id) + '" aria-pressed="' + (fav ? 'true' : 'false') + '">' + (fav ? '♥' : '♡') + ' ' + esc(t('favorites')) + '</button>' +
           '<button class="ks-btn ks-btn-ghost ks-btn-sm" type="button" data-ks="offer-request" data-offer="' + esc(o.id) + '">' + esc(t('request')) + '</button></div></article>';
-      }).join('') + '</div>' : '<div class="ks-empty">' + esc(t('confirmNeeded')) + ' · ' + esc(t('sampleNote')) + '</div>') + '</section>';
+      }).join('') + '</div>' : '<div class="ks-empty">' + esc(t('confirmNeeded')) + ' · ' + esc(t('sampleNote')) + '<div style="margin-top:10px"><button type="button" class="ks-btn ks-btn-ghost ks-btn-sm" data-ks="clear-parsed">' + esc(t('reset')) + '</button></div></div>') + '</section>';
   }
   function personalHtml() {
     return '<section class="ks-section ks-two-col" aria-label="' + esc(t('personalization')) + '"><div class="ks-panel" id="ksFavoritesPanel"><h3>' + esc(t('favorites')) + '</h3>' +
@@ -422,6 +445,7 @@
   }
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (state.compareOpen || state.notifOpen)) { state.compareOpen = false; state.notifOpen = false; renderAll(); } });
 
+  window.KORUAL_SUPERAPP_CORE = { parseQuery: parseQuery, scoreOffer: scoreOffer, totalOf: totalOf, filteredOffers: filteredOffers, saveDraft: saveDraft };
   root.innerHTML = '<div class="ks-skeleton" style="height:44px;margin:16px 0"></div><div class="ks-skeleton" style="height:150px;margin-bottom:20px"></div><div class="ks-skeleton" style="height:220px"></div>';
   setTimeout(function () {
     try { renderAll(); } catch (e) {
