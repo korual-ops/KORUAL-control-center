@@ -78,6 +78,10 @@ function createSheet(name, headers, rows) {
       return last;
     },
     getLastColumn() { return headers.length; },
+    getDataRange() {
+      const rowCount = Math.max(this.getLastRow(), 1);
+      return this.getRange(1, 1, rowCount, headers.length);
+    },
     getRange(startRow, startCol, numRows, numCols) {
       const rows = numRows === undefined ? 1 : numRows;
       const cols = numCols === undefined ? 1 : numCols;
@@ -253,6 +257,43 @@ test('summary excludes TEST orders and reads recent content from Content tab', a
   assert.equal(result.recentOrders.some(function (o) { return String(o['주문번호']).indexOf('TEST-') === 0; }), false);
   assert.equal(result.soldOut.count, 1);
   assert.equal(result.recentContent[0]['상품명'], 'KORUAL 타월 소개');
+});
+
+test('ping and doGet expose the deployed API version', async () => {
+  const runtime = await createRuntime({ sheets: {} });
+  const ping = runtime.call('ping', {});
+  assert.equal(ping.ok, true);
+  assert.equal(ping.version, '2026-12-18-v7');
+  const get = JSON.parse(runtime.context.doGet().getContent());
+  assert.equal(get.ok, true);
+  assert.equal(get.version, '2026-12-18-v7');
+});
+
+test('malformed JSON and non-object bodies are rejected as 400 before secret check', async () => {
+  const runtime = await createRuntime({ sheets: {} });
+  const bad = JSON.parse(runtime.context.doPost({ postData: { contents: '{bad' } }).getContent());
+  assert.equal(bad.ok, false);
+  assert.equal(bad.status, 400);
+  assert.equal(bad.error, 'invalid_json');
+  const arr = JSON.parse(runtime.context.doPost({ postData: { contents: '[]' } }).getContent());
+  assert.equal(arr.ok, false);
+  assert.equal(arr.status, 400);
+  assert.equal(arr.error, 'invalid_body');
+});
+
+test('shipping summary skips TEST and cancelled orders and counts only delayed valid rows', async () => {
+  const orders = createSheet('Orders', ['주문일', '채널', '주문번호', 'SKU', '수량', '결제금액', '배송상태', '송장번호', '원가', '수수료', '공헌이익'], [
+    ['2026-12-18', 'Cafe24', '20261218-0001', 'P000000N', '1', 42000, '배송 지연', '', '', '', ''],
+    ['2026-12-18', 'Cafe24', 'TEST-1', 'P000000N', '1', 42000, '지연', '', '', '', ''],
+    ['2026-12-18', 'Cafe24', '20261218-0002', 'P000000N', '1', 42000, '취소', '', '', '', ''],
+    ['2026-12-18', 'Cafe24', '20261218-0003', 'P000000N', '1', 42000, '배송완료', '', '', '', '']
+  ]);
+  const log = createSheet('Automation Log', ['Timestamp', 'Action', 'Status', 'Detail'], []);
+  const runtime = await createRuntime({ sheets: { Orders: orders, 'Automation Log': log } });
+  const res = runtime.call('syncShipping', {});
+  assert.equal(res.ok, true);
+  assert.equal(res.delayed, 1);
+  assert.equal(res.rows, 2);
 });
 
 test('repeated SKU is refused with the duplicate_id message intact', async () => {

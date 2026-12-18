@@ -15,6 +15,7 @@
  * 배열/0으로 두고, 화면이 "—"로 판단한다.
  */
 
+const API_VERSION = '2026-12-18-v7';
 const PROPS = PropertiesService.getScriptProperties();
 const CONFIG = {
   spreadsheetId: PROPS.getProperty('KORUAL_SPREADSHEET_ID'),
@@ -39,15 +40,23 @@ function json_(data, status) {
 }
 
 function doGet() {
-  return json_({ ok: true, service: 'KORUAL Automation API', timestamp: new Date().toISOString() });
+  return json_({ ok: true, service: 'KORUAL Automation API', version: API_VERSION, timestamp: new Date().toISOString() });
 }
 
 function doPost(e) {
+  let body;
   try {
-    const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+  } catch (parseErr) {
+    return json_({ ok: false, error: 'invalid_json' }, 400);
+  }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json_({ ok: false, error: 'invalid_body' }, 400);
+  }
+  try {
     if (!CONFIG.secret || !sameSecret_(body.secret, CONFIG.secret)) return json_({ ok: false, error: 'unauthorized' }, 401);
     const actions = {
-      ping: function () { return { ok: true, message: 'KORUAL API online' }; },
+      ping: function () { return { ok: true, message: 'KORUAL API online', version: API_VERSION }; },
       summary: summary_,
       syncProducts: function () { return syncSheet_('Products'); },
       syncOrders: function () { return syncSheet_('Orders'); },
@@ -216,9 +225,17 @@ function shipping_() {
   const values = sh.getDataRange().getDisplayValues();
   const headers = values.shift().map(function (v) { return String(v).trim().toLowerCase(); });
   const idx = headers.findIndex(function (h) { return /status|상태|배송/.test(h); });
-  const delayed = idx < 0 ? 0 : values.filter(function (r) { return /지연|delay/i.test(r[idx]); }).length;
+  const idIdx = headers.findIndex(function (h) { return /주문번호|주문id|주문id/.test(h); });
+  const rows = values.filter(function (r) {
+    if (!r.some(function (cell) { return String(cell || '').trim(); })) return false;
+    const id = idIdx < 0 ? '' : String(r[idIdx] || '').trim();
+    return !/^TEST-/i.test(id);
+  });
+  const statusOf = function (r) { return idx < 0 ? '' : String(r[idx] || '').trim(); };
+  const valid = rows.filter(function (r) { return !/취소|cancel/i.test(statusOf(r)); });
+  const delayed = valid.filter(function (r) { return /지연|delay/i.test(statusOf(r)); }).length;
   log_('syncShipping', 'success', delayed + ' delayed orders');
-  return { ok: true, delayed: delayed, rows: values.length, checkedAt: new Date().toISOString() };
+  return { ok: true, delayed: delayed, rows: valid.length, checkedAt: new Date().toISOString() };
 }
 
 function dailyReport_() {
