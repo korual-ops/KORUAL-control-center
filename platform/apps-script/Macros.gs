@@ -7,32 +7,68 @@ const KORUAL_MACROS = {
   dailySnapshot: {
     label: '오늘 Daily 스냅샷 갱신',
     description: '오늘의 주문·매출·공헌이익·품절·견적·콘텐츠·결정 대기를 Daily 탭에 기록(있으면 그 행을 갱신)',
-    write: true
+    write: true,
+    category: '일일 운영'
   },
   appendNote: {
     label: '메모 추가',
     description: 'Notes 탭에 날짜·출처·메모 한 줄 추가',
-    write: true
+    write: true,
+    category: '기록'
   },
   formulaAudit: {
     label: '수식 오류 점검',
     description: '운영시트 전 탭에서 #REF!·#VALUE!·#N/A 같은 수식 오류를 찾아 보고',
-    write: false
+    write: false,
+    category: '점검'
   },
   lowStockReport: {
     label: '재고 부족 점검',
     description: 'Inventory에서 품절·안전재고 이하 SKU와 발주제안 수량을 추출',
-    write: false
+    write: false,
+    category: '재고'
   },
   overdueQuotes: {
     label: '기한 지난 견적 점검',
     description: '회신기한이 지났는데 미회신인 견적을 Quotes에서 추출',
-    write: false
+    write: false,
+    category: '견적'
   },
   essentialCheck: {
     label: '필수 점검 한 번에',
     description: '수식 오류·재고 부족·기한 지난 견적을 한 번에 점검',
-    write: false
+    write: false,
+    category: '점검'
+  },
+  pendingShipments: {
+    label: '배송 대기 주문 점검',
+    description: 'Orders에서 배송완료·취소가 아닌데 송장번호가 없는 주문 추출',
+    write: false,
+    category: '주문·배송'
+  },
+  weeklyTrend: {
+    label: '최근 7일 추이',
+    description: 'Daily 탭의 최근 7개 행에서 주문·매출 합계와 평균 계산',
+    write: false,
+    category: '분석'
+  },
+  recentContent: {
+    label: '최근 7일 콘텐츠 수',
+    description: 'Content 탭에서 최근 7일 게시 건수와 최신 5건 추출',
+    write: false,
+    category: '콘텐츠'
+  },
+  todayBriefText: {
+    label: '오늘 브리핑 문장 만들기',
+    description: '오늘 매출·재고·견적·점검 결과를 텔레그램용 짧은 문장으로 생성',
+    write: false,
+    category: '일일 운영'
+  },
+  writeDailyLog: {
+    label: '오늘 운영 일지 기록',
+    description: 'Daily 스냅샷을 갱신하고 오늘 브리핑 요약을 Notes에 한 줄 기록',
+    write: true,
+    category: '일일 운영'
   }
 };
 
@@ -42,7 +78,8 @@ function listMacros_() {
       name: name,
       label: KORUAL_MACROS[name].label,
       description: KORUAL_MACROS[name].description,
-      write: KORUAL_MACROS[name].write
+      write: KORUAL_MACROS[name].write,
+      category: KORUAL_MACROS[name].category || '기타'
     };
   });
   return { ok: true, version: KORUAL_MACRO_VERSION, macros: macros };
@@ -57,6 +94,11 @@ function runMacro_(payload) {
   if (name === 'lowStockReport') return macroLowStockReport_();
   if (name === 'overdueQuotes') return macroOverdueQuotes_();
   if (name === 'essentialCheck') return macroEssentialCheck_();
+  if (name === 'pendingShipments') return macroPendingShipments_();
+  if (name === 'weeklyTrend') return macroWeeklyTrend_();
+  if (name === 'recentContent') return macroRecentContent_();
+  if (name === 'todayBriefText') return macroTodayBriefText_();
+  if (name === 'writeDailyLog') return macroWriteDailyLog_();
   throw new Error('unknown_macro');
 }
 
@@ -228,4 +270,105 @@ function macroEssentialCheck_() {
       quotes: quotes.overdue.slice(0, 5)
     }
   };
+}
+
+function num_(v) {
+  const n = Number(String(v === null || v === undefined ? '' : v).replace(/[^0-9.\-]/g, ''));
+  return isFinite(n) ? n : 0;
+}
+
+function macroPendingShipments_() {
+  const o = readTab_('Orders');
+  const list = [];
+  o.rows.forEach(function (row) {
+    const id = String(pick_(o.headers, row, '주문번호') || '').trim();
+    if (!id) return;
+    const status = String(pick_(o.headers, row, '배송상태') || '').trim();
+    if (/배송완료|취소|환불/.test(status)) return;
+    const tracking = String(pick_(o.headers, row, '송장번호') || '').trim();
+    if (tracking && /배송중|출고/.test(status)) return;
+    list.push({
+      orderId: id,
+      date: kstDate_(pick_(o.headers, row, '주문일')),
+      channel: String(pick_(o.headers, row, '채널') || ''),
+      status: status,
+      tracking: tracking
+    });
+  });
+  log_('macroPendingShipments', 'success', 'pending=' + list.length);
+  return { ok: true, macro: 'pendingShipments', count: list.length, pending: list.slice(0, 20) };
+}
+
+function macroWeeklyTrend_() {
+  const d = readTab_('Daily');
+  const rows = d.rows.filter(function (row) { return kstDate_(pick_(d.headers, row, '날짜')); });
+  rows.sort(function (a, b) {
+    return kstDate_(pick_(d.headers, a, '날짜')).localeCompare(kstDate_(pick_(d.headers, b, '날짜')));
+  });
+  const recent = rows.slice(-7);
+  let orders = 0;
+  let sales = 0;
+  let margin = 0;
+  recent.forEach(function (row) {
+    orders += num_(pick_(d.headers, row, '주문건수'));
+    sales += num_(pick_(d.headers, row, '매출'));
+    margin += num_(pick_(d.headers, row, '공헌이익'));
+  });
+  return {
+    ok: true,
+    macro: 'weeklyTrend',
+    days: recent.length,
+    from: recent.length ? kstDate_(pick_(d.headers, recent[0], '날짜')) : '',
+    to: recent.length ? kstDate_(pick_(d.headers, recent[recent.length - 1], '날짜')) : '',
+    orders: orders,
+    sales: sales,
+    margin: margin
+  };
+}
+
+function macroRecentContent_() {
+  const c = readTab_('Content');
+  const today = kstDate_(new Date());
+  const from = kstDate_(new Date(Date.now() - 6 * 86400000));
+  const rows = c.rows.filter(function (row) {
+    const day = kstDate_(pick_(c.headers, row, '날짜'));
+    return day && day >= from && day <= today;
+  });
+  const latest = rows.slice(-5).reverse().map(function (row) {
+    return {
+      date: kstDate_(pick_(c.headers, row, '날짜')),
+      channel: String(pick_(c.headers, row, '채널') || ''),
+      text: String(pick_(c.headers, row, '내용') || pick_(c.headers, row, '메모') || '').slice(0, 80)
+    };
+  });
+  return { ok: true, macro: 'recentContent', from: from, to: today, count: rows.length, latest: latest };
+}
+
+function macroTodayBriefText_() {
+  const report = summary_();
+  const stock = macroLowStockReport_();
+  const quotes = macroOverdueQuotes_();
+  const audit = macroFormulaAudit_();
+  const lines = [
+    '코루알 오늘 현황 · ' + kstDate_(new Date()), 
+    '매출 오늘 ' + report.today.orders + '건 · ' + report.today.sales + '원 / 이번 달 ' + report.month.sales + '원',
+    '재고 품절 ' + stock.soldOut.length + ' SKU · 부족 ' + stock.lowStock.length + ' SKU',
+    '견적 기한 지남 ' + quotes.overdue.length + '건',
+    '수식 오류 ' + audit.errorCount + '건'
+  ];
+  return { ok: true, macro: 'todayBriefText', text: lines.join('\n') };
+}
+
+function macroWriteDailyLog_() {
+  const snap = macroDailySnapshot_();
+  const brief = macroTodayBriefText_();
+  const ss = book_();
+  let sh = ss.getSheetByName('Notes');
+  if (!sh) {
+    sh = ss.insertSheet('Notes');
+    sh.appendRow(['날짜', '출처', '메모']);
+  }
+  const stamp = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
+  sh.appendRow([stamp, '매크로', brief.text.replace(/\n/g, ' / ')]);
+  return { ok: true, macro: 'writeDailyLog', date: snap.date, row: snap.row, brief: brief.text };
 }

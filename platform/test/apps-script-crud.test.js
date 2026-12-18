@@ -263,10 +263,10 @@ test('ping and doGet expose the deployed API version', async () => {
   const runtime = await createRuntime({ sheets: {} });
   const ping = runtime.call('ping', {});
   assert.equal(ping.ok, true);
-  assert.equal(ping.version, '2026-12-18-v9');
+  assert.equal(ping.version, '2026-12-18-v10');
   const get = JSON.parse(runtime.context.doGet().getContent());
   assert.equal(get.ok, true);
-  assert.equal(get.version, '2026-12-18-v9');
+  assert.equal(get.version, '2026-12-18-v10');
 });
 
 test('malformed JSON and non-object bodies are rejected as 400 before secret check', async () => {
@@ -300,7 +300,8 @@ test('listMacros returns the allowlisted macros and unknown macros are 400', asy
   const runtime = await createRuntime({ sheets: {} });
   const listed = runtime.call('listMacros', {});
   assert.equal(listed.ok, true);
-  assert.deepEqual(listed.macros.map((m) => m.name).sort(), ['appendNote', 'dailySnapshot', 'essentialCheck', 'formulaAudit', 'lowStockReport', 'overdueQuotes']);
+  assert.deepEqual(listed.macros.map((m) => m.name).sort(), ['appendNote', 'dailySnapshot', 'essentialCheck', 'formulaAudit', 'lowStockReport', 'overdueQuotes', 'pendingShipments', 'recentContent', 'todayBriefText', 'weeklyTrend', 'writeDailyLog']);
+  assert.equal(listed.macros.every((m) => m.category), true);
   const bad = JSON.parse(runtime.context.doPost({
     postData: { contents: JSON.stringify({ secret: SECRET, action: 'runMacro', payload: { name: 'deleteEverything' } }) }
   }).getContent());
@@ -346,6 +347,28 @@ test('essential check macros report sold-out stock and #REF! formula errors', as
   assert.equal(all.ok, true);
   assert.equal(all.formulaErrors, 1);
   assert.equal(all.soldOut, 1);
+});
+
+test('pendingShipments and weeklyTrend macros summarize orders and daily rows', async () => {
+  const orders = createSheet('Orders', ['주문일', '채널', '주문번호', 'SKU', '수량', '결제금액', '배송상태', '송장번호', '원가', '수수료', '공헌이익'], [
+    ['2026-12-18', 'Cafe24', 'ORD-1', 'P1', '1', '42000', '결제완료', '', '0', '0', '0'],
+    ['2026-12-18', 'Cafe24', 'ORD-2', 'P1', '1', '42000', '배송완료', '', '0', '0', '0']
+  ]);
+  const daily = createSheet('Daily', ['날짜', '주문건수', '매출', '공헌이익', '품절SKU', '미회신견적', '콘텐츠게시', '결정대기', '전일 대비 매출'], [
+    ['2026-12-17', '2', '100000', '30000', '3', '0', '0', '11', ''],
+    ['2026-12-18', '1', '42000', '12000', '3', '0', '0', '11', '']
+  ]);
+  const log = createSheet('Automation Log', ['Timestamp', 'Action', 'Status', 'Detail'], []);
+  const runtime = await createRuntime({ sheets: { Orders: orders, Daily: daily, 'Automation Log': log } });
+  const ship = runtime.call('runMacro', { name: 'pendingShipments' });
+  assert.equal(ship.ok, true);
+  assert.equal(ship.count, 1);
+  assert.equal(ship.pending[0].orderId, 'ORD-1');
+  const trend = runtime.call('runMacro', { name: 'weeklyTrend' });
+  assert.equal(trend.ok, true);
+  assert.equal(trend.days, 2);
+  assert.equal(trend.orders, 3);
+  assert.equal(trend.sales, 142000);
 });
 
 test('repeated SKU is refused with the duplicate_id message intact', async () => {

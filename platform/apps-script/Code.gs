@@ -15,7 +15,7 @@
  * 배열/0으로 두고, 화면이 "—"로 판단한다.
  */
 
-const API_VERSION = '2026-12-18-v9';
+const API_VERSION = '2026-12-18-v10';
 const PROPS = PropertiesService.getScriptProperties();
 const CONFIG = {
   spreadsheetId: PROPS.getProperty('KORUAL_SPREADSHEET_ID'),
