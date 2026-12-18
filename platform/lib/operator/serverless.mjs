@@ -32,7 +32,7 @@
 
 import express from 'express';
 import cookieParser from 'cookie-parser';
-import { createOperatorRouter } from './operator-router.mjs';
+import { createOperatorRouter, isInvalidJsonBodyError } from './operator-router.mjs';
 import { createOperatorService } from './operator-service.mjs';
 
 /**
@@ -64,14 +64,9 @@ export function createOperatorApp(overrides) {
   app.use(function onError(err, _req, res, _next) {
     res.setHeader('Cache-Control', 'no-store');
     if (res.headersSent) return;
-    if (err && (err.type === 'entity.parse.failed' || (err instanceof SyntaxError && err.status === 400))) {
-      return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
-    }
-    // On Vercel the runtime has already read `req.body`; a body it could not
-    // parse leaves the stream drained, so body-parser reports
-    // `stream.not.readable` (type) instead of `entity.parse.failed`. Same cause,
-    // same answer: a body that is not the JSON the caller promised.
-    if (err && (err.type === 'stream.not.readable' || err.code === 'ERR_STREAM_PREMATURE_CLOSE' || err.code === 'ERR_STREAM_DESTROYED')) {
+    // Body-parser's own shape, the drained-stream shape Vercel leaves, and the
+    // runtime's lazy `req.body` ApiError — see isInvalidJsonBodyError.
+    if (isInvalidJsonBodyError(err)) {
       return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
     }
     if (err && (err.type === 'entity.too.large' || err.status === 413)) {
