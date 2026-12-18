@@ -148,7 +148,14 @@ async function startApp(options = {}) {
       calls.push(req.body);
       if (options.wait) await new Promise((resolve) => { gate.release = resolve; });
       if (options.fail) return res.status(500).json({ ok: false, error: 'BOOM' });
-      return res.status(201).json({ ok: true, request: { id: 'r-' + calls.length } });
+      const payload = { ok: true, request: { id: 'r-' + calls.length } };
+      if (options.reply === 'send') return res.status(201).send(payload);
+      if (options.reply === 'end') {
+        res.status(201).set('Content-Type', 'application/json');
+        return res.end(JSON.stringify(payload));
+      }
+      if (options.reply === 'text') return res.status(200).type('text/plain').send('ok');
+      return res.status(201).json(payload);
     });
   const server = await new Promise((resolve) => {
     const listener = app.listen(0, () => resolve(listener));
@@ -213,6 +220,57 @@ test('a request still in flight answers 409 with Retry-After', async () => {
     app.gate.release();
     const settled = await first;
     assert.equal(settled.status, 201);
+  } finally {
+    await app.close();
+  }
+});
+
+test('a reply sent with res.send is stored and replayed, not left in progress', async () => {
+  const app = await startApp({ reply: 'send' });
+  try {
+    const body = { services: ['입주청소'] };
+    const first = await app.post(body, { 'idempotency-key': 'send1234' });
+    assert.equal(first.status, 201);
+    const firstBody = await first.json();
+    assert.equal(app.store.size(), 1);
+    const second = await app.post(body, { 'idempotency-key': 'send1234' });
+    assert.equal(second.status, 201);
+    assert.equal(second.headers.get('idempotency-control'), 'replay');
+    assert.deepEqual(await second.json(), firstBody);
+    assert.equal(app.calls.length, 1, 'the handler ran once');
+  } finally {
+    await app.close();
+  }
+});
+
+test('a JSON reply sent with res.end is stored and replayed, not left in progress', async () => {
+  const app = await startApp({ reply: 'end' });
+  try {
+    const body = { services: ['입주청소'] };
+    const first = await app.post(body, { 'idempotency-key': 'end12345' });
+    assert.equal(first.status, 201);
+    const firstBody = await first.json();
+    const second = await app.post(body, { 'idempotency-key': 'end12345' });
+    assert.equal(second.status, 201);
+    assert.equal(second.headers.get('idempotency-control'), 'replay');
+    assert.deepEqual(await second.json(), firstBody);
+    assert.equal(app.calls.length, 1, 'the handler ran once');
+  } finally {
+    await app.close();
+  }
+});
+
+test('a 2xx reply that is not JSON releases the key instead of pinning it in progress', async () => {
+  const app = await startApp({ reply: 'text' });
+  try {
+    const body = { services: ['입주청소'] };
+    const first = await app.post(body, { 'idempotency-key': 'text1234' });
+    assert.equal(first.status, 200);
+    assert.equal(await first.text(), 'ok');
+    assert.equal(app.store.size(), 0, 'the key is not left at in_progress');
+    const second = await app.post(body, { 'idempotency-key': 'text1234' });
+    assert.equal(second.status, 200, 'the retry is not answered 409 for the whole TTL');
+    assert.equal(app.calls.length, 2, 'a body that cannot be replayed is run again rather than pinned');
   } finally {
     await app.close();
   }

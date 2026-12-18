@@ -101,9 +101,56 @@ export function idempotency(options) {
       return finish(res.statusCode, body).then(function () { return originalJson(body); });
     };
 
+    const originalEnd = res.end.bind(res);
+
+    const jsonFromWire = function (chunk) {
+      if (chunk === undefined || chunk === null) return { ok: false };
+      let text;
+      try {
+        text = Buffer.isBuffer(chunk) ? chunk.toString('utf8') : String(chunk);
+      } catch (error) {
+        return { ok: false };
+      }
+      const trimmed = text.trim();
+      if (!trimmed) return { ok: false };
+      try {
+        return { ok: true, value: JSON.parse(trimmed) };
+      } catch (error) {
+        return { ok: false };
+      }
+    };
+
+    const releaseKey = function () {
+      if (settled) return Promise.resolve();
+      settled = true;
+      try { return Promise.resolve(store.release(scope, key.value)).catch(function () {}); }
+      catch (error) { return Promise.resolve(); }
+    };
+
+    // Every Express reply ends here — res.json, res.send and a bare res.end alike.
+    // Finalising only on res.json left any other reply (res.send, res.end) with
+    // the key pinned at in_progress for the whole TTL, so a retry of a request
+    // that had already succeeded was answered 409 until the key expired.
+    // A replay answers res.status(status).json(body), so only a JSON body is
+    // recorded; any other 2xx releases the key instead of pinning it.
+    res.end = function (chunk, encoding, callback) {
+      if (typeof chunk === 'function') { callback = chunk; chunk = undefined; encoding = undefined; }
+      if (typeof encoding === 'function') { callback = encoding; encoding = undefined; }
+      if (settled) return originalEnd(chunk, encoding, callback);
+
+      const status = res.statusCode;
+      const parsed = isReplayable(status) ? jsonFromWire(chunk) : { ok: false };
+      const done = parsed.ok ? finish(status, parsed.value) : releaseKey();
+      Promise.resolve(done).then(
+        function () { originalEnd(chunk, encoding, callback); },
+        function () { originalEnd(chunk, encoding, callback); }
+      );
+      return res;
+    };
+
     res.on('close', function () {
       // The client went away before the handler answered (or the handler never
-      // called res.json): free the key so a retry is not stuck in_progress.
+      // called res.end): free the key so a retry is not stuck in_progress.
       if (!res.writableEnded) finish(499, null);
     });
 
