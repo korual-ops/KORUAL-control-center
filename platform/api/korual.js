@@ -47,67 +47,83 @@ async function readJson(response) {
   catch { return { ok: false, error: 'BAD_UPSTREAM_RESPONSE' }; }
 }
 
-export default async function handler(req, res) {
-  res.setHeader?.('Cache-Control', 'no-store');
-  if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
+export function createKorualHandler(options = {}) {
+  const timeoutMs = Number.isFinite(options.upstreamTimeoutMs) && options.upstreamTimeoutMs > 0
+    ? options.upstreamTimeoutMs : UPSTREAM_TIMEOUT_MS;
+  const fetchImpl = options.fetchImpl;
 
-  // A public liveness probe must not reveal operational data.
-  if (req.method === 'GET') {
-    if (req.query?.action !== 'ping') return res.status(405).json({ ok: false, error: 'POST_REQUIRED' });
-    return res.status(200).json({ ok: true, service: 'korual-automation-gateway' });
-  }
+  return async function handler(req, res) {
+    res.setHeader?.('Cache-Control', 'no-store');
+    if (!['GET', 'POST'].includes(req.method)) return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED' });
 
-  // Operational reads and mutations are service-to-service only. Never
-  // distribute the internal token to a Vite bundle or unauthenticated browser.
-  // Authentication comes before action validation: otherwise an anonymous caller
-  // can tell a valid action (401) from an unknown one (400) and enumerate the
-  // allowed action names from the difference (diagnosis D16).
-  const configuredToken = process.env.KORUAL_INTERNAL_API_TOKEN;
-  if (typeof configuredToken !== 'string' || Buffer.byteLength(configuredToken, 'utf8') < MIN_INTERNAL_TOKEN_BYTES) {
-    return res.status(503).json({ ok: false, error: 'INTERNAL_AUTH_NOT_CONFIGURED' });
-  }
-  if (!authorizedInternalRequest(req, configuredToken)) return res.status(401).json({ ok: false, error: 'UNAUTHORIZED' });
+    // A public liveness probe must not reveal operational data.
+    if (req.method === 'GET') {
+      if (req.query?.action !== 'ping') return res.status(405).json({ ok: false, error: 'POST_REQUIRED' });
+      return res.status(200).json({ ok: true, service: 'korual-automation-gateway' });
+    }
 
-  const typeProblem = contentTypeProblem(req);
-  if (typeProblem) return res.status(415).json({ ok: false, error: typeProblem });
+    // Operational reads and mutations are service-to-service only. Never
+    // distribute the internal token to a Vite bundle or unauthenticated browser.
+    // Authentication comes before action validation: otherwise an anonymous caller
+    // can tell a valid action (401) from an unknown one (400) and enumerate the
+    // allowed action names from the difference (diagnosis D16).
+    const configuredToken = process.env.KORUAL_INTERNAL_API_TOKEN;
+    if (typeof configuredToken !== 'string' || Buffer.byteLength(configuredToken, 'utf8') < MIN_INTERNAL_TOKEN_BYTES) {
+      return res.status(503).json({ ok: false, error: 'INTERNAL_AUTH_NOT_CONFIGURED' });
+    }
+    if (!authorizedInternalRequest(req, configuredToken)) return res.status(401).json({ ok: false, error: 'UNAUTHORIZED' });
 
-  const parsed = readJsonBody(req, MAX_REQUEST_BYTES);
-  if (parsed.code) {
-    const status = parsed.code === 'BODY_TOO_LARGE' ? 413 : 400;
-    return res.status(status).json({ ok: false, error: parsed.code });
-  }
-  const body = parsed.value;
+    const typeProblem = contentTypeProblem(req);
+    if (typeProblem) return res.status(415).json({ ok: false, error: typeProblem });
 
-  const action = normalizeAction(body.action);
-  if (!action) return res.status(400).json({ ok: false, error: 'UNSUPPORTED_ACTION' });
+    const parsed = readJsonBody(req, MAX_REQUEST_BYTES);
+    if (parsed.code) {
+      const status = parsed.code === 'BODY_TOO_LARGE' ? 413 : 400;
+      return res.status(status).json({ ok: false, error: parsed.code });
+    }
+    const body = parsed.value;
 
-  const payload = body.payload ?? {};
-  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
-    return res.status(400).json({ ok: false, error: 'INVALID_PAYLOAD' });
-  }
-  if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > MAX_PAYLOAD_BYTES) {
-    return res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE' });
-  }
+    const action = normalizeAction(body.action);
+    if (!action) return res.status(400).json({ ok: false, error: 'UNSUPPORTED_ACTION' });
 
-  try {
-    const { url, secret } = getConfig();
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), UPSTREAM_TIMEOUT_MS);
-    url.searchParams.set('action', action);
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, secret, payload }),
-      redirect: 'follow',
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timeout));
-    const data = await readJson(response);
-    return res.status(response.ok && data?.ok !== false ? 200 : 502).json(data);
-  } catch (error) {
-    const code = error?.message === 'KORUAL_UPSTREAM_NOT_CONFIGURED' || error?.message === 'KORUAL_UPSTREAM_INVALID'
-      ? error.message : 'UPSTREAM_REQUEST_FAILED';
-    return res.status(code === 'KORUAL_UPSTREAM_NOT_CONFIGURED' ? 503 : 502).json({ ok: false, error: code });
-  }
+    const payload = body.payload ?? {};
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+      return res.status(400).json({ ok: false, error: 'INVALID_PAYLOAD' });
+    }
+    if (Buffer.byteLength(JSON.stringify(payload), 'utf8') > MAX_PAYLOAD_BYTES) {
+      return res.status(413).json({ ok: false, error: 'PAYLOAD_TOO_LARGE' });
+    }
+
+    try {
+      const { url, secret } = getConfig();
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        url.searchParams.set('action', action);
+        const doFetch = typeof fetchImpl === 'function' ? fetchImpl : fetch;
+        const response = await doFetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action, secret, payload }),
+          redirect: 'follow',
+          signal: controller.signal,
+        });
+        // The ceiling covers the body as well. Clearing the timer when `fetch`
+        // resolved let an upstream that sends headers and then stalls hold the
+        // request until the platform killed it.
+        const data = await readJson(response);
+        return res.status(response.ok && data?.ok !== false ? 200 : 502).json(data);
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (error) {
+      const code = error?.message === 'KORUAL_UPSTREAM_NOT_CONFIGURED' || error?.message === 'KORUAL_UPSTREAM_INVALID'
+        ? error.message : 'UPSTREAM_REQUEST_FAILED';
+      return res.status(code === 'KORUAL_UPSTREAM_NOT_CONFIGURED' ? 503 : 502).json({ ok: false, error: code });
+    }
+  };
 }
+
+export default createKorualHandler();
 
 export { ALLOWED_ACTIONS, UPSTREAM_TIMEOUT_MS, normalizeAction, authorizedInternalRequest };

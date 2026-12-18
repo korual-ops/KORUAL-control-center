@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { ALLOWED_ACTIONS, UPSTREAM_TIMEOUT_MS, authorizedInternalRequest, normalizeAction } from '../api/korual.js';
+import { ALLOWED_ACTIONS, UPSTREAM_TIMEOUT_MS, authorizedInternalRequest, createKorualHandler, normalizeAction } from '../api/korual.js';
 import healthHandler from '../api/health.js';
 
 const TOKEN = 'i'.repeat(40);
@@ -213,6 +213,40 @@ test('the upstream timeout covers a cold Apps Script start and fits inside the f
   assert.ok(limit * 1000 > UPSTREAM_TIMEOUT_MS, 'the function must outlive its own upstream timeout');
   // Vercel Hobby caps a function at 300s with fluid compute.
   assert.ok(limit <= 300, 'a duration above the plan limit would fail the build');
+});
+
+test('the gateway timeout also covers a stalled response body', { timeout: 3000 }, async () => {
+  await withEnv({ KORUAL_GAS_URL: GAS_URL, KORUAL_GAS_SECRET: 'gas', KORUAL_INTERNAL_API_TOKEN: TOKEN }, async () => {
+    let sawSignal = false;
+    const fetchImpl = (url, options) => {
+      sawSignal = Boolean(options && options.signal);
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: () => new Promise((resolve, reject) => {
+          const keepAlive = setTimeout(() => reject(new Error('the abort signal never fired')), 2000);
+          options.signal.addEventListener('abort', () => {
+            clearTimeout(keepAlive);
+            const error = new Error('The operation was aborted');
+            error.name = 'AbortError';
+            reject(error);
+          });
+        })
+      });
+    };
+    const handler = createKorualHandler({ upstreamTimeoutMs: 40, fetchImpl });
+    const res = makeRes();
+    const started = Date.now();
+    await handler({
+      method: 'POST',
+      body: { action: 'summary', payload: {} },
+      headers: { authorization: 'Bearer ' + TOKEN, 'content-type': 'application/json' }
+    }, res);
+    assert.equal(sawSignal, true);
+    assert.equal(res.statusCode, 502);
+    assert.equal(res.body.error, 'UPSTREAM_REQUEST_FAILED');
+    assert.ok(Date.now() - started < 1000, 'the 40ms ceiling must abort the body read, not the stub keepAlive');
+  });
 });
 
 test('automation gateway rejects malformed JSON, non-object bodies, and unsupported media types cleanly', async () => {
