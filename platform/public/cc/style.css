@@ -25,6 +25,7 @@ header.top{display:flex;align-items:flex-end;justify-content:space-between;borde
 button{font-family:inherit;cursor:pointer}
 .ghost{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:2px;padding:7px 12px;font-size:12px}
 .ghost:hover{border-color:var(--gold);color:var(--gold)}
+a.link-ghost{text-decoration:none;display:inline-block}
 h2{font-size:11px;letter-spacing:.2em;color:var(--gold);text-transform:uppercase;margin:0 0 12px;font-weight:600}
 section{margin-bottom:26px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:3px;overflow:hidden}

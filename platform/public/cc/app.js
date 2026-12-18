@@ -269,7 +269,15 @@
 
   function setDash(sel) { setKpi(sel, dash, false); }
 
+  function setSheetSource(ok, detail) {
+    var el = $("#sheetSource");
+    if (!el) return;
+    el.className = "badge " + (ok ? "ok" : "bad");
+    el.textContent = ok ? ("Sheets · Apps Script" + (detail ? " " + detail : "")) : "Sheets 미연결";
+  }
+
   function markSummaryUnavailable(note) {
+    setSheetSource(false, "");
     setDash("#kpiTodayOrders");
     setText("#kpiTodaySales", dash);
     setText("#kpiTodayMargin", dash);
@@ -291,6 +299,12 @@
     setText("#kpiTodayMargin", won(today.margin));
     setText("#kpiMonthSales", won(month.sales));
     setKpi("#kpiSoldOut", num(soldOut.count), true);
+    var checked = String(body.checkedAt || "");
+    var time = "";
+    try {
+      if (checked) time = new Date(checked).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+    } catch (e) { time = ""; }
+    setSheetSource(true, time);
     renderTable("#recentOrders", body.recentOrders, ["주문일", "채널", "주문번호", "SKU", "수량", "결제금액", "배송상태"],
       "아직 기록된 주문이 없습니다.");
     renderTable("#recentContent", body.recentContent, ["날짜", "카테고리", "상품명", "상태"],
@@ -308,6 +322,8 @@
   }
 
   function start(user, capabilities) {
+    var sheetLink = $("#sheetLink");
+    if (sheetLink && window.KORUAL_CONFIG && window.KORUAL_CONFIG.sheetUrl) sheetLink.href = window.KORUAL_CONFIG.sheetUrl;
     var role = String((capabilities && capabilities.role) || (user && user.role) || "").toUpperCase();
     canReplyQuotes = role === "ADMIN";
     var replyHead = $("#quoteReplyHead");

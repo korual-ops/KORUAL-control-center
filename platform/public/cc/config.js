@@ -15,5 +15,7 @@ window.KORUAL_CONFIG = {
   // CSRF 쿠키 이름: 운영(NODE_ENV=production)은 __Host- 접두사, 그 외는 dev.
   csrfCookies: ['__Host-korual_csrf', 'korual_csrf_dev'],
   appName: 'KORUAL CONTROL CENTER',
-  version: '2.0.0'
+  version: '2.0.1',
+  //  운영시트 v2 — Apps Script 요약과 같은 시트
+  sheetUrl: 'https://docs.google.com/spreadsheets/d/1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s/edit'
 };
