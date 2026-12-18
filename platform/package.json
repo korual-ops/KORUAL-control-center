@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "npm test && node build.mjs",
+    "build": "node ../scripts/ci-gate.mjs && npm test && node build.mjs && node ../scripts/postbuild-verify.mjs",
     "start": "node static-server.mjs",
-    "test": "node --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-branches=75 --test-coverage-functions=85 test/*.test.js",
+    "test": "node ../scripts/run-platform-tests.mjs",
     "test:fast": "node --test test/*.test.js"
   },
   "dependencies": {

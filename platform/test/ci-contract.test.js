@@ -11,10 +11,11 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 test('platform build runs tests with coverage floors before build', () => {
   const pkg = JSON.parse(read('../package.json'));
   assert.match(pkg.scripts.build, /npm test/);
-  assert.match(pkg.scripts.test, /node --test/);
-  assert.match(pkg.scripts.test, /--test-coverage-lines=90/);
-  assert.match(pkg.scripts.test, /--test-coverage-branches=75/);
-  assert.match(pkg.scripts.test, /--test-coverage-functions=85/);
+  assert.match(pkg.scripts.test, /run-platform-tests\.mjs/);
+  const runner = read('../../scripts/run-platform-tests.mjs');
+  assert.match(runner, /--test-coverage-lines=90/);
+  assert.match(runner, /--test-coverage-branches=75/);
+  assert.match(runner, /--test-coverage-functions=85/);
 });
 
 test('KORUAL Platform CI builds from platform/ with upload-artifact', () => {
