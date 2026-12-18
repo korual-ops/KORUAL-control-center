@@ -140,6 +140,17 @@ test('another subject with the same letters is not a service request', () => {
   assert.equal(resolveServiceCategory('이사회 준비', CATEGORIES), null);
 });
 
+test('a short Latin alias counts only as a whole word, so TV installation is found but iptv-like words are not', () => {
+  assert.equal(resolveServiceCategory('TV 설치', CATEGORIES)?.slug, 'internet-tv');
+  assert.equal(resolveServiceCategory('TV 교체', CATEGORIES)?.slug, 'internet-tv');
+  assert.equal(resolveServiceCategory('TV설치', CATEGORIES)?.slug, 'internet-tv');
+  assert.equal(resolveServiceCategory('거실 tv 설치 문의', CATEGORIES)?.slug, 'internet-tv');
+  // A TV inside another Latin word is not a word of its own.
+  assert.equal(resolveServiceCategory('iptv', CATEGORIES)?.slug, 'internet-tv', 'has its own alias');
+  assert.equal(resolveServiceCategory('iptv 셋톱박스', CATEGORIES)?.slug, 'internet-tv', 'has its own alias');
+  assert.equal(resolveServiceCategory('atv 헬멧', CATEGORIES), null);
+});
+
 test('a service the marketplace does not have resolves to nothing', () => {
   assert.equal(resolveServiceCategory('펫시터', CATEGORIES), null);
   assert.equal(resolveServiceCategory('', CATEGORIES), null);
