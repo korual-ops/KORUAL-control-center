@@ -6,6 +6,7 @@ import vm from 'node:vm';
 async function boot() {
   const metaSrc = await readFile(new URL('../meta.js', import.meta.url), 'utf8');
   const schemaSrc = await readFile(new URL('../schema.js', import.meta.url), 'utf8');
+  const coreSrc = await readFile(new URL('../superapp-core.js', import.meta.url), 'utf8');
   const appSrc = await readFile(new URL('../app.js', import.meta.url), 'utf8');
   const root = { innerHTML: '', querySelectorAll: () => [] };
   const errors = [];
@@ -27,6 +28,7 @@ async function boot() {
   vm.createContext(ctx);
   vm.runInContext(metaSrc, ctx);
   vm.runInContext(schemaSrc, ctx);
+  vm.runInContext(coreSrc, ctx);
   vm.runInContext(appSrc, ctx);
   return { ctx, root, errors };
 }

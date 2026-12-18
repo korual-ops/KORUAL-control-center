@@ -10,6 +10,7 @@
   if (!META) return;
   var CFG = window.KORUAL_CONFIG || META.config || {};
   var SCHEMA = window.KORUAL_SCHEMA || null;
+  var CORE = window.KORUAL_SUPERAPP_CORE || null;
   if (SCHEMA) { var configCheck = SCHEMA.validateConfig(META); if (!configCheck.ok && window.console) console.error('[KORUAL schema] config invalid:', configCheck.errors); }
   var root = document.getElementById('ksSuperapp');
   if (!root) return;
@@ -98,99 +99,14 @@
   }
 
   /* ---------- Natural language → structured conditions (rule-based fallback) ---------- */
-  function nextWeekday(target) {
-    var now = new Date(); var day = now.getDay(); var diff = (target - day + 7) % 7; if (diff === 0) diff = 7;
-    var d = new Date(now.getTime()); d.setDate(now.getDate() + diff);
-    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
-  }
-  function parseQuery(text) {
-    var q = String(text || '').trim();
-    var out = { raw: q, category: null, serviceId: null, location: null, date: null, time: null, maxBudget: null, currency: 'KRW', intent: 'search', missing: [] };
-    if (!q) { out.missing.push('query'); return out; }
-    var low = q.toLowerCase();
-    var dayMap = { '일요일': 0, '월요일': 1, '화요일': 2, '수요일': 3, '목요일': 4, '금요일': 5, '토요일': 6, 'sunday': 0, 'monday': 1, 'tuesday': 2, 'wednesday': 3, 'thursday': 4, 'friday': 5, 'saturday': 6 };
-    Object.keys(dayMap).forEach(function (k) { if (low.indexOf(k) >= 0 && !out.date) out.date = nextWeekday(dayMap[k]); });
-    var md = q.match(/(\d{1,2})\s*월\s*(\d{1,2})\s*일/);
-    if (!out.date && md) {
-      var mm = Number(md[1]), dd = Number(md[2]); var nowD = new Date(); var yy = nowD.getFullYear();
-      var cand = new Date(yy, mm - 1, dd);
-      if (cand.getMonth() !== mm - 1 || cand.getDate() !== dd) { /* invalid date ignored */ }
-      else { if (cand.getTime() < new Date(yy, nowD.getMonth(), nowD.getDate()).getTime()) cand = new Date(yy + 1, mm - 1, dd); out.date = cand.getFullYear() + '-' + ('0' + (cand.getMonth() + 1)).slice(-2) + '-' + ('0' + cand.getDate()).slice(-2); }
-    }
-    if (/오전|아침|am\b/i.test(q)) out.time = '오전';
-    else if (/오후|낮|pm\b/i.test(q)) out.time = '오후';
-    else if (/저녁|night/i.test(q)) out.time = '저녁';
-    var m = q.match(/(\d[\d,]*)\s*만\s*원/); if (m) out.maxBudget = Number(m[1].replace(/,/g, '')) * 10000;
-    if (!out.maxBudget && (m = q.match(/(\d[\d,]*)\s*원/))) out.maxBudget = Number(m[1].replace(/,/g, ''));
-    var locs = ['영종도', '인천', '서울', '부산', '제주', '송도', '해운대', '운서동', '중산동', '영종동'];
-    for (var i = 0; i < locs.length; i += 1) { if (q.indexOf(locs[i]) >= 0) { out.location = ['운서동', '중산동', '영종동', '영종도'].indexOf(locs[i]) >= 0 ? '인천 영종도' : locs[i]; break; } }
-    if (!out.location) { var lm = q.match(/([가-힣A-Za-z]{2,8}(?:시|도|구|동))\s*(?:에서|근처|주변)?/); if (lm && !/서비스|가능한|토요일|일요일/.test(lm[1])) out.location = lm[1]; }
-    var matchedService = null, bestScore = 0;
-    META.categories.forEach(function (c) {
-      (c.services || []).forEach(function (s) {
-        var score = 0;
-        if (q.indexOf(s.ko) >= 0) score += 100;
-        if (s.en && low.indexOf(s.en.toLowerCase()) >= 0) score += 90;
-        String(s.ko || '').split(/[·/()]/).forEach(function (part) { part = part.trim(); if (part.length >= 2 && q.indexOf(part) >= 0) score += part.length * 3; });
-        if (score > bestScore) { bestScore = score; matchedService = { cat: c, svc: s }; }
-      });
-    });
-    if (!matchedService) {
-      var bestKw = 0;
-      META.categories.forEach(function (cat) { var score = 0; if (q.indexOf(loc(cat.name)) >= 0) score += 50; (cat.keywords || []).forEach(function (k) { if (k && q.indexOf(k) >= 0) score += k.length; }); if (score > bestKw) { bestKw = score; matchedService = { cat: cat, svc: null }; } });
-    }
-    if (matchedService) { out.category = matchedService.cat.id; out.serviceId = matchedService.svc ? matchedService.svc.id : null; }
-    if (/비교|견적|찾아|추천|알려|가능한/.test(q)) out.intent = 'compare';
-    if (!out.category) out.missing.push('category');
-    if (!out.location) out.missing.push('location');
-    if (!out.date) out.missing.push('date');
-    return out;
-  }
-
-  /* ---------- Recommendation scoring (configurable weights) ---------- */
-  function totalOf(o) { return (o.extraFee === null || o.extraFee === undefined) ? null : Number(o.price || 0) + Number(o.extraFee || 0); }
-  function scoreOffer(o, parsed) {
-    var offers = META.sampleOffers.map(totalOf).filter(function (v) { return typeof v === 'number'; });
-    var minT = offers.length ? Math.min.apply(null, offers) : 0, maxT = offers.length ? Math.max.apply(null, offers) : 0;
-    var total = totalOf(o);
-    var normalized = {
-      totalCost: total === null ? 0 : (maxT === minT ? 1 : 1 - (total - minT) / (maxT - minT)),
-      conditionMatch: (parsed && parsed.category ? (o.category === parsed.category ? 1 : 0) : 0.6) + (parsed && parsed.maxBudget && total !== null ? (total <= parsed.maxBudget ? 0.1 : -0.2) : 0),
-      trust: Math.min(1, (o.rating / 5) * (0.6 + 0.4 * Math.min(1, Math.log((o.reviews || 0) + 1) / Math.log(100)))),
-      schedule: parsed && parsed.time && String(o.schedule).indexOf(parsed.time) >= 0 ? 1 : (parsed && parsed.date ? 0.4 : 0.7),
-      distance: Math.max(0, 1 - (o.distanceKm || 0) / 20),
-      cancellation: o.cancellable ? 1 : 0,
-      response: Math.max(0, 1 - (o.responseMinutes || 60) / 120),
-      completeness: (o.completeness || 0) / 100,
-    };
-    normalized.conditionMatch = Math.max(0, Math.min(1, normalized.conditionMatch));
-    var totalScore = 0; var reasons = [];
-    META.recommendationWeights.forEach(function (w) { var v = normalized[w.id] || 0; totalScore += v * w.weight; if (v >= 0.75) reasons.push(w.label); });
-    return { score: Math.round(totalScore), reasons: reasons.slice(0, 3), normalized: normalized };
-  }
-
+  function parseQuery(text) { return CORE ? CORE.parseQuery(text, META, state.lang) : { raw: String(text || '').trim(), category: null, serviceId: null, location: null, date: null, time: null, maxBudget: null, currency: 'KRW', intent: 'search', missing: ['query'] }; }
+  function totalOf(o) { return CORE ? CORE.totalOf(o) : ((o && o.extraFee !== null && o.extraFee !== undefined) ? Number(o.price || 0) + Number(o.extraFee || 0) : null); }
+  function scoreOffer(o, parsed) { return CORE ? CORE.scoreOffer(o, parsed, META) : { score: 0, reasons: [], normalized: {} }; }
   function filteredOffers() {
-    var parsed = state.parsed;
-    var f = state.filters;
-    var list = META.sampleOffers.filter(function (o) {
-      if (SCHEMA && !SCHEMA.validateOffer(o).ok) return false;
-      if (state.domain !== 'all' && o.category !== state.domain) return false;
-      if (parsed && parsed.category && o.category !== parsed.category) return false;
-      if (parsed && parsed.serviceId && o.serviceId && parsed.serviceId !== o.serviceId && o.serviceId !== 'hotelgoods') return false;
-      if (f.minPrice !== '' && Number(o.price) < Number(f.minPrice)) return false;
-      if (f.maxPrice !== '' && Number(o.price) > Number(f.maxPrice)) return false;
-      if (f.minRating !== '' && Number(o.rating) < Number(f.minRating)) return false;
-      if (f.maxDistance !== '' && Number(o.distanceKm) > Number(f.maxDistance)) return false;
-      return true;
-    }).map(function (o) { return Object.assign({}, o, { _score: scoreOffer(o, parsed) }); });
-    return list.sort(function (a, b) {
-      if (state.sort === 'price') return (totalOf(a) === null ? Infinity : totalOf(a)) - (totalOf(b) === null ? Infinity : totalOf(b));
-      if (state.sort === 'rating') return b.rating - a.rating;
-      if (state.sort === 'distance') return a.distanceKm - b.distanceKm;
-      if (state.sort === 'schedule') return String(a.schedule).localeCompare(String(b.schedule));
-      return b._score.score - a._score.score;
-    });
+    if (!CORE) return [];
+    return CORE.filterOffers(META.sampleOffers, { domain: state.domain, parsed: state.parsed, filters: state.filters, sort: state.sort, meta: META, schema: SCHEMA });
   }
+
   function suggestions(q) {
     q = String(q || '').trim().toLowerCase(); if (!q) return [];
     var out = [];
@@ -445,7 +361,7 @@
   }
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (state.compareOpen || state.notifOpen)) { state.compareOpen = false; state.notifOpen = false; renderAll(); } });
 
-  window.KORUAL_SUPERAPP_CORE = { parseQuery: parseQuery, scoreOffer: scoreOffer, totalOf: totalOf, filteredOffers: filteredOffers, saveDraft: saveDraft };
+  window.KORUAL_SUPERAPP_CORE = { parseQuery: parseQuery, scoreOffer: scoreOffer, totalOf: totalOf, filteredOffers: filteredOffers, filterOffers: CORE ? CORE.filterOffers : null, saveDraft: saveDraft };
   root.innerHTML = '<div class="ks-skeleton" style="height:44px;margin:16px 0"></div><div class="ks-skeleton" style="height:150px;margin-bottom:20px"></div><div class="ks-skeleton" style="height:220px"></div>';
   setTimeout(function () {
     try { renderAll(); } catch (e) {
