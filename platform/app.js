@@ -9,6 +9,8 @@
   var META = window.KORUAL_META || window.KORUAL_SUPERAPP_META;
   if (!META) return;
   var CFG = window.KORUAL_CONFIG || META.config || {};
+  var SCHEMA = window.KORUAL_SCHEMA || null;
+  if (SCHEMA) { var configCheck = SCHEMA.validateConfig(META); if (!configCheck.ok && window.console) console.error('[KORUAL schema] config invalid:', configCheck.errors); }
   var root = document.getElementById('ksSuperapp');
   if (!root) return;
 
@@ -29,6 +31,12 @@
     promoIndex: 0, compareOpen: false, notifOpen: false, diffOnly: false,
     api: { status: 'checking', detail: '확인 중', at: '', version: '' },
   };
+  if (SCHEMA) {
+    var clean = SCHEMA.sanitizeStoredState(META, { lang: state.lang, role: state.role, filters: state.filters, favorites: state.favorites, compare: state.compare, recent: state.recent, savedConditions: state.savedConditions, parsed: state.parsed });
+    state.lang = clean.value.lang; state.role = clean.value.role; state.filters = clean.value.filters;
+    state.favorites = clean.value.favorites; state.compare = clean.value.compare; state.recent = clean.value.recent;
+    state.savedConditions = clean.value.savedConditions; state.parsed = clean.value.parsed;
+  }
   if (!META.locales[state.lang]) state.lang = 'ko';
   var suggestTimer = null;
 
@@ -142,6 +150,7 @@
     var parsed = state.parsed;
     var f = state.filters;
     var list = META.sampleOffers.filter(function (o) {
+      if (SCHEMA && !SCHEMA.validateOffer(o).ok) return false;
       if (state.domain !== 'all' && o.category !== state.domain) return false;
       if (parsed && parsed.category && o.category !== parsed.category) return false;
       if (parsed && parsed.serviceId && o.serviceId && parsed.serviceId !== o.serviceId && o.serviceId !== 'hotelgoods') return false;
@@ -365,7 +374,9 @@
       e.preventDefault();
       var q = input.value.trim(); if (!q) { input.focus(); return; }
       state.query = q; addRecent(q);
-      state.parsed = parseQuery(q); state.parsedSource = 'rule-based';
+      state.parsed = parseQuery(q);
+      if (SCHEMA && !SCHEMA.validateParsedCondition(state.parsed).ok) { state.parsed = null; toast(t('confirmNeeded')); }
+      state.parsedSource = 'rule-based';
       write('ks_parsed', state.parsed);
       if (state.parsed.category) state.domain = 'all';
       renderAll();
