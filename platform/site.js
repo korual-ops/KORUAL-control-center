@@ -307,10 +307,12 @@
     if(/에어컨/.test(q)) add('에어컨');
     if(/인테리어|리모델링/.test(q)) add('인테리어');
     if(/수리|시공|설비|커튼/.test(q)) add('수리·시공');
-    if(/여행|항공|호텔|숙박/.test(q)) add('여행');
-    if(/웰니스|운동|마사지|케어/.test(q)) add('웰니스');
+    // Scene presets use the selected UI language; keep their service ids
+    // canonical so the existing quote and booking flow receives the same intent.
+    if(/여행|항공|호텔|숙박|\btravel\b|旅行|du lịch/i.test(q)) add('여행');
+    if(/웰니스|운동|마사지|케어|\bwellness\b|ウェルネス|康养|康養|chăm sóc sức khỏe/i.test(q)) add('웰니스');
     if(/커머스|상품|주문|배송/.test(q)) add('커머스 운영');
-    if(/청소/.test(q)&&!bundle.includes('입주청소')) add('청소');
+    if(/청소|\bcleaning\b|清掃|掃除|清洁|清潔|vệ sinh|dọn dẹp/i.test(q)&&!bundle.includes('입주청소')) add('청소');
     if(!bundle.length&&/생활\s*서비스/.test(q)) add('생활 서비스');
 
     let priorityMode='balanced';
