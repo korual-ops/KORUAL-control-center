@@ -27,6 +27,29 @@ import { operatorCatalog } from '../catalog.mjs';
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SESSION_BODY_BYTES = 8 * 1024;
 
+/**
+ * Whether a thrown error means "the body was not JSON the caller promised".
+ *
+ * Express body-parser says so with `entity.parse.failed`; on Vercel the runtime
+ * has already read the body before the handler (PR #69) and, when the stream is
+ * left drained, body-parser throws `stream.not.readable` (PR #71). The live
+ * check after #71 (2026-12-18) showed a third shape: the runtime defines
+ * `req.body` as a lazy getter and malformed JSON throws `ApiError` out of it —
+ * `{ name: 'ApiError', statusCode: 400, message: 'Invalid JSON' }`, with no
+ * `status`, no `type`, and not a SyntaxError. body-parser touches the getter
+ * (`req.body = req.body || {}`) and the throw lands in our error handler, so it
+ * must be recognised here or it answers 500.
+ */
+export function isInvalidJsonBodyError(error) {
+  if (!error) return false;
+  if (error.type === 'entity.parse.failed' || (error instanceof SyntaxError && error.status === 400)) return true;
+  if (error.type === 'stream.not.readable' || error.code === 'ERR_STREAM_PREMATURE_CLOSE' || error.code === 'ERR_STREAM_DESTROYED') return true;
+  if (error.name === 'ApiError' && Number(error.statusCode) === 400) {
+    return /invalid json|unexpected token|unexpected end of json/i.test(String(error.message || ''));
+  }
+  return false;
+}
+
 function parsedBodyBytes(req) {
   if (req.body === undefined || req.body === null) return 0;
   try {
@@ -692,10 +715,7 @@ export function createOperatorRouter(options) {
   // eslint-disable-next-line no-unused-vars
   router.use(function failure(error, _req, res, _next) {
     if (res.headersSent) return;
-    if (error && (error.type === 'entity.parse.failed' || (error instanceof SyntaxError && error.status === 400))) {
-      return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
-    }
-    if (error && (error.type === 'stream.not.readable' || error.code === 'ERR_STREAM_PREMATURE_CLOSE' || error.code === 'ERR_STREAM_DESTROYED')) {
+    if (isInvalidJsonBodyError(error)) {
       return res.status(400).json({ ok: false, error: 'INVALID_JSON' });
     }
     if (error && (error.type === 'entity.too.large' || error.status === 413)) {

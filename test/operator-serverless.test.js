@@ -215,3 +215,53 @@ test('a pre-drained request stream (Vercel malformed JSON runtime behavior) answ
     await server.close();
   }
 });
+
+test('a Vercel lazy req.body getter that throws ApiError on malformed JSON answers 400 INVALID_JSON', async () => {
+  // Live behaviour after PR #71 (2026-12-18): @vercel/node reads the body and
+  // defines `req.body` as a getter; malformed JSON throws from the getter as
+  // { name:'ApiError', statusCode:400, message:'Invalid JSON' } — no `type`,
+  // no `status`, not a SyntaxError. body-parser touches the getter and the
+  // throw lands in the error handler, which answered 500 before this.
+  const env = { NODE_ENV: 'test', KORUAL_OPERATOR_BFF_ENABLED: 'true', ALLOWED_ORIGINS: ORIGIN };
+  const { app } = createOperatorApp({ service: fakeService(), env });
+  const server = await listen((req, res) => {
+    const chunks = [];
+    req.on('data', (chunk) => chunks.push(chunk));
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      Object.defineProperty(req, 'body', {
+        configurable: true,
+        enumerable: true,
+        get() {
+          let parsed;
+          try {
+            parsed = raw ? JSON.parse(raw) : {};
+          } catch (error) {
+            const apiError = new Error('Invalid JSON');
+            apiError.name = 'ApiError';
+            apiError.statusCode = 400;
+            throw apiError;
+          }
+          Object.defineProperty(req, 'body', { configurable: true, writable: true, value: parsed });
+          return parsed;
+        },
+        set(value) { Object.defineProperty(req, 'body', { configurable: true, writable: true, value }); }
+      });
+      app(req, res);
+    });
+  });
+  try {
+    const bad = await fetch(server.base + '/operator/api/session', {
+      method: 'POST',
+      headers: { 'x-korual-operator': '1', origin: ORIGIN, 'content-type': 'application/json' },
+      body: '{bad'
+    });
+    assert.equal(bad.status, 400);
+    assert.equal(bad.headers.get('cache-control'), 'no-store');
+    assert.match(bad.headers.get('content-type') || '', /application\/json/);
+    assert.equal((await bad.json()).error, 'INVALID_JSON');
+
+  } finally {
+    await server.close();
+  }
+});
