@@ -250,6 +250,11 @@ async function handleQuotes(env, fetchImpl, body, timeoutMs = UPSTREAM_TIMEOUT_M
         rating: num(p.rating),
         review_count: p.review_count ?? null,
         response_minutes: num(q.estimated_duration_minutes),
+        verified: p.verified === true,
+        // The comparison screen hides unverified quotes by default and blocks
+        // demo providers from selection; both decisions key on these fields.
+        demo: q.is_demo === true || p.is_demo === true
+          || String(q.source_type || '').toLowerCase() === 'sample',
         source_type: q.source_type || 'provider',
         valid_until: q.quote_expires_at || null,
         final_score: num(q.final_score),

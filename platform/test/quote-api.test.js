@@ -80,6 +80,10 @@ test('a stored quote is returned, and the query names a status the table can hol
   assert.equal(res.body.quotes[0].total_amount, 120000);
   assert.equal(res.body.quotes[0].provider_name, '호텔오라 협력사');
   assert.equal(res.body.quotes[0].presentation_order, 1);
+  // The comparison screen hides quotes with verified=false by default, and
+  // reads `verified`/`demo` straight from the API payload.
+  assert.equal(res.body.quotes[0].verified, true);
+  assert.equal(res.body.quotes[0].demo, false);
 
   const quoteCall = calls.find((url) => url.includes('/provider_quotes'));
   assert.ok(quoteCall, 'the endpoint should read provider_quotes');
@@ -88,6 +92,24 @@ test('a stored quote is returned, and the query names a status the table can hol
   const requested = status.slice(4, -1).split(',');
   for (const value of requested) assert.ok(ALLOWED.includes(value), value + ' would violate the CHECK');
   assert.match(calls.find((url) => url.includes('/providers')), /active=eq\.true/);
+});
+
+test('a demo provider is flagged so the comparison screen cannot offer it as bookable', async () => {
+  const calls = [];
+  stubFetch({
+    providers: [{ ...PROVIDER, is_demo: true }],
+    provider_quotes: [{
+      id: 'q-demo', provider_id: 'p-1', status: 'SUBMITTED', total_amount: 149000,
+      base_amount: 149000, mandatory_fees: 0, currency: 'KRW', tax_included: true,
+      quality_score: 64, estimated_duration_minutes: 180,
+      quote_expires_at: '2099-01-01T00:00:00.000Z', source_type: 'sample'
+    }]
+  }, calls);
+  const res = await call({ action: 'quotes', request: { service: '입주청소', region: '인천 영종도' } });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.quotes.length, 1);
+  assert.equal(res.body.quotes[0].demo, true);
+  assert.equal(res.body.quotes[0].verified, true);
 });
 
 test('no verified provider is said plainly, not as if the customer had no options', async () => {
