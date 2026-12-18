@@ -128,7 +128,7 @@
   function totalOf(o) { return (o.extraFee === null || o.extraFee === undefined) ? null : Number(o.price || 0) + Number(o.extraFee || 0); }
   function scoreOffer(o, parsed) {
     var offers = META.sampleOffers.map(totalOf).filter(function (v) { return typeof v === 'number'; });
-    var minT = Math.min.apply(null, offers), maxT = Math.max.apply(null, offers);
+    var minT = offers.length ? Math.min.apply(null, offers) : 0, maxT = offers.length ? Math.max.apply(null, offers) : 0;
     var total = totalOf(o);
     var normalized = {
       totalCost: total === null ? 0 : (maxT === minT ? 1 : 1 - (total - minT) / (maxT - minT)),
@@ -187,7 +187,8 @@
   /* ---------- API health ---------- */
   var apiTimer = null;
   function checkApi() {
-    state.api = { status: 'checking', detail: t('checking'), at: '' }; renderApi();
+    state.api = { status: 'checking', detail: t('checking'), at: '', version: '' }; renderApi();
+    if (typeof fetch !== 'function') { state.api = { status: 'error', detail: t('needsCheck'), at: nowLabel(), version: '' }; renderApi(); return; }
     if (apiTimer) clearTimeout(apiTimer);
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     apiTimer = setTimeout(function () { if (ctrl) ctrl.abort(); }, META.api.timeoutMs || 8000);
@@ -246,11 +247,16 @@
       '<div class="ks-promo-actions"><button class="ks-btn ks-btn-sm" type="button" data-ks="promo-go">' + esc(p.action) + '</button><span class="ks-promo-nav"><button type="button" data-ks="promo-prev" aria-label="이전">‹</button><button type="button" data-ks="promo-next" aria-label="다음">›</button></span></div></div>' +
       '<div class="ks-promo-image"><img src="' + esc(p.image) + '" alt="' + esc(p.title) + '" loading="lazy" decoding="async" /></div></section>';
   }
+  function categorySummary(c) {
+    var list = c.services || []; var counts = { available: 0, inquiry: 0, planned: 0 };
+    list.forEach(function (s) { if (counts[s.status] !== undefined) counts[s.status] += 1; });
+    return '<div class="ks-cat-summary"><span>' + esc(t('available')) + ' ' + counts.available + '</span><span>' + esc(t('inquiry')) + ' ' + counts.inquiry + '</span><span>' + esc(t('planned')) + ' ' + counts.planned + '</span><span class="ks-muted">' + list.length + ' services</span></div>';
+  }
   function categoriesHtml() {
     return '<section class="ks-section" aria-labelledby="ksCatTitle"><div class="ks-section-head"><h3 id="ksCatTitle">' + esc(t('categories')) + '</h3><button type="button" class="ks-btn ks-btn-ghost ks-btn-sm" data-ks="domain" data-domain="all">' + esc(t('viewAll')) + '</button></div>' +
       '<div class="ks-cat-grid">' + META.categories.map(function (c) {
         return '<article class="ks-cat-card" data-cat="' + esc(c.id) + '"><div class="ks-cat-media"><img src="' + esc(c.image) + '" alt="' + esc(loc(c.name)) + '" loading="lazy" decoding="async" width="640" height="480" /></div><div class="ks-cat-body">' +
-          '<div class="ks-cat-title"><h4>' + esc(loc(c.name)) + '</h4>' + badge(c.status) + '</div><p class="ks-cat-desc">' + esc(loc(c.description)) + '</p><div class="ks-chips">' +
+          '<div class="ks-cat-title"><h4>' + esc(loc(c.name)) + '</h4>' + badge(c.status) + '</div><p class="ks-cat-desc">' + esc(loc(c.description)) + '</p>' + categorySummary(c) + '<div class="ks-chips">' +
           (c.services || []).map(function (s) { return '<button type="button" class="ks-chip' + (s.status === 'planned' ? ' is-planned' : '') + '" data-ks="service" data-service="' + esc(s.id) + '" data-cat="' + esc(c.id) + '" title="' + esc(statusLabel(s.status)) + '">' + esc(svcName(s)) + ' ' + badge(s.status) + '</button>'; }).join('') + '</div></div></article>';
       }).join('') + '</div></section>';
   }
@@ -347,7 +353,7 @@
     var focusId = document.activeElement && document.activeElement.id;
     root.innerHTML = headerHtml() + notifHtml() + quickCategoriesHtml() + promoHtml() + parsedHtml() + categoriesHtml() + offersHtml() + personalHtml() + requestsHtml() + statusHtml() + compareBarHtml() + compareModalHtml() + footerHtml();
     renderApi(); bind();
-    if (focusId === 'ksSearchInput') { var inp = document.getElementById('ksSearchInput'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
+    if (focusId === 'ksSearchInput') { var inp = document.getElementById('ksSearchInput'); if (inp) { inp.focus(); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {} } }
   }
   function bind() {
     var lang = document.getElementById('ksLang'); if (lang) lang.addEventListener('change', function () { state.lang = lang.value; write('ks_lang', state.lang); document.documentElement.lang = state.lang; renderAll(); });
@@ -417,5 +423,11 @@
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (state.compareOpen || state.notifOpen)) { state.compareOpen = false; state.notifOpen = false; renderAll(); } });
 
   root.innerHTML = '<div class="ks-skeleton" style="height:44px;margin:16px 0"></div><div class="ks-skeleton" style="height:150px;margin-bottom:20px"></div><div class="ks-skeleton" style="height:220px"></div>';
-  setTimeout(function () { renderAll(); checkApi(); }, 0);
+  setTimeout(function () {
+    try { renderAll(); } catch (e) {
+      if (window.console) console.error('[KORUAL render]', e);
+      root.innerHTML = '<div class="ks-empty">KORUAL 서비스를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</div>';
+    }
+    try { checkApi(); } catch (e2) { if (window.console) console.error('[KORUAL api]', e2); }
+  }, 0);
 })();
