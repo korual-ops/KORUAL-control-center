@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build.mjs",
-    "start": "node static-server.mjs"
+    "build": "node ../scripts/ci-gate.mjs && npm test && node build.mjs && node ../scripts/postbuild-verify.mjs",
+    "start": "node static-server.mjs",
+    "test": "node ../scripts/run-platform-tests.mjs",
+    "test:fast": "node --test test/*.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",
