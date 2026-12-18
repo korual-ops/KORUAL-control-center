@@ -25,8 +25,9 @@
     parsed: read('ks_parsed', null), parsedSource: 'idle',
     favorites: read('ks_favorites', []), compare: read('ks_compare', []), recent: read('ks_recent', []),
     notifications: read('ks_notifications', []), drafts: read('ks_requests', []), viewed: read('ks_viewed', []),
+    savedConditions: read('ks_saved_conditions', []),
     promoIndex: 0, compareOpen: false, notifOpen: false, diffOnly: false,
-    api: { status: 'checking', detail: '확인 중', at: '' },
+    api: { status: 'checking', detail: '확인 중', at: '', version: '' },
   };
   if (!META.locales[state.lang]) state.lang = 'ko';
   var suggestTimer = null;
@@ -58,11 +59,20 @@
     if (tab) { tab.click(); return; }
     if (document.querySelector('[data-screen="' + name + '"]')) location.hash = '#' + name;
   }
-  function fillRequest(text) {
+  function fillRequest(text, parsed) {
     var input = document.getElementById('homeRequestInput');
     if (!input) { toast(t('requestPrefill')); return; }
-    input.value = text; input.dispatchEvent(new Event('input', { bubbles: true })); input.focus();
-    input.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast(t('requestPrefill'));
+    input.value = text; input.dispatchEvent(new Event('input', { bubbles: true }));
+    var p = parsed || state.parsed;
+    if (p) {
+      var region = document.getElementById('homeRequestRegion');
+      var date = document.getElementById('homeRequestDate');
+      var budget = document.getElementById('homeRequestBudget');
+      if (region && p.location && !region.value) region.value = p.location;
+      if (date && p.date) date.value = p.date;
+      if (budget && p.maxBudget) budget.value = String(p.maxBudget);
+    }
+    input.focus(); input.scrollIntoView({ behavior: 'smooth', block: 'center' }); toast(t('requestPrefill'));
   }
   function addRecent(q) {
     q = String(q || '').trim(); if (!q) return;
@@ -172,10 +182,18 @@
     if (apiTimer) clearTimeout(apiTimer);
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     apiTimer = setTimeout(function () { if (ctrl) ctrl.abort(); }, META.api.timeoutMs || 8000);
-    fetch(META.api.health, { method: 'GET', headers: { Accept: 'application/json' }, signal: ctrl ? ctrl.signal : undefined })
+    var opts = { method: 'GET', headers: { Accept: 'application/json' }, signal: ctrl ? ctrl.signal : undefined };
+    fetch(META.api.health, opts)
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (d) { clearTimeout(apiTimer); state.api = { status: 'ok', detail: 'HTTP 200 · ' + META.api.health, at: nowLabel() }; renderApi(); })
-      .catch(function (e) { clearTimeout(apiTimer); state.api = { status: 'error', detail: e && e.name === 'AbortError' ? t('apiTimeout') : t('needsCheck'), at: nowLabel() }; renderApi(); });
+      .then(function () {
+        return fetch(META.api.version, opts).then(function (r) { return r.ok ? r.json() : null; }).catch(function () { return null; }).then(function (v) {
+          clearTimeout(apiTimer);
+          var ver = v && (v.version || v.commit || v.sha) ? ' · v' + String(v.version || v.commit || v.sha).slice(0, 12) : '';
+          state.api = { status: 'ok', detail: 'HTTP 200 · ' + META.api.health + ver, at: nowLabel(), version: ver };
+          renderApi();
+        });
+      })
+      .catch(function (e) { clearTimeout(apiTimer); state.api = { status: 'error', detail: e && e.name === 'AbortError' ? t('apiTimeout') : t('needsCheck'), at: nowLabel(), version: '' }; renderApi(); });
   }
   function renderApi() {
     var box = document.getElementById('ksApiStatus'); if (!box) return;
@@ -196,6 +214,11 @@
       '<button class="ks-btn ks-search-submit" type="submit">' + esc(t('searchButton')) + '</button></form><div id="ksSuggest" class="ks-suggest" hidden></div>' +
       '<div class="ks-quick-search"><span class="ks-muted">' + esc(t('aiPrompt')) + ':</span> ' + ['영종도에서 토요일 오전에 가능한 10만원 이하 에어컨 청소 찾아줘', '호텔 타월', 'B2B 물류 견적'].map(function (q) { return '<button type="button" class="ks-chip" data-ks="quick-search" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join(' ') + '</div></div>';
   }
+  function quickCategoriesHtml() {
+    return '<nav class="ks-quick-cats" aria-label="' + esc(t('sections')) + '">' + [['all', t('all')]].concat(META.categories.map(function (c) { return [c.id, loc(c.name)]; })).map(function (x) {
+      return '<button type="button" class="ks-chip' + (state.domain === x[0] && !state.parsed ? ' is-active' : '') + '" data-ks="domain" data-domain="' + x[0] + '">' + esc(x[1]) + '</button>';
+    }).join('') + '</nav>';
+  }
   function parsedHtml() {
     if (!state.parsed) return '';
     var p = state.parsed;
@@ -206,7 +229,7 @@
     ];
     return '<section class="ks-panel ks-parsed" aria-label="' + esc(t('parsedConditions')) + '"><div class="ks-section-head"><h3>' + esc(t('parsedConditions')) + '</h3><span class="ks-badge ks-badge-neutral">' + esc(t('aiRuleBased')) + '</span></div>' +
       '<div class="ks-parsed-grid">' + rows.map(function (r) { return '<div><span class="ks-muted">' + esc(r[0]) + '</span><strong>' + esc(r[1]) + '</strong></div>'; }).join('') + '</div>' +
-      (p.missing && p.missing.length ? '<p class="ks-notice">' + esc(t('confirmNeeded')) + ': ' + esc(p.missing.map(function (m) { return t(m === 'query' ? 'searchPlaceholder' : m); }).join(', ')) + '</p>' : '') + '</section>';
+      (p.missing && p.missing.length ? '<p class="ks-notice">' + esc(t('confirmNeeded')) + ': ' + esc(p.missing.map(function (m) { return t(m === 'query' ? 'searchPlaceholder' : m); }).join(', ')) + '</p>' : '') + '<div class="ks-promo-actions" style="margin-top:10px"><button type="button" class="ks-btn ks-btn-ghost ks-btn-sm" data-ks="save-condition">' + (state.lang === 'ko' ? '조건 저장' : 'Save condition') + '</button><button type="button" class="ks-btn ks-btn-ghost ks-btn-sm" data-ks="clear-parsed">' + esc(t('reset')) + '</button></div></section>';
   }
   function promoHtml() {
     var p = META.banners[state.promoIndex % META.banners.length];
@@ -250,6 +273,7 @@
   }
   function personalHtml() {
     return '<section class="ks-section ks-two-col" aria-label="' + esc(t('personalization')) + '"><div class="ks-panel" id="ksFavoritesPanel"><h3>' + esc(t('favorites')) + '</h3>' +
+      (state.savedConditions.length ? '<div class="ks-chips" style="margin-bottom:10px">' + state.savedConditions.map(function (s, i) { return '<button type="button" class="ks-chip" data-ks="saved-condition" data-idx="' + i + '">' + esc(s.raw.slice(0, 42)) + '</button>'; }).join('') + '</div>' : '') +
       (state.favorites.length ? '<ul class="ks-list">' + state.favorites.map(function (id) { var off = META.sampleOffers.filter(function (o) { return o.id === id; })[0]; var svc = service(id); var label = off ? off.title : (svc ? svcName(svc) : id); return '<li><span>' + esc(label) + '</span><button type="button" class="ks-btn ks-btn-ghost ks-btn-sm" data-ks="fav" data-offer="' + esc(id) + '">' + esc(t('remove')) + '</button></li>'; }).join('') + '</ul>' : '<div class="ks-empty">' + esc(t('emptyFavorites')) + '</div>') + '</div>' +
       '<div class="ks-panel"><h3>' + esc(t('recent')) + '</h3>' + (state.recent.length ? '<div class="ks-chips">' + state.recent.map(function (q) { return '<button type="button" class="ks-chip" data-ks="recent" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join('') + '</div>' : '<div class="ks-empty">' + esc(t('emptyRecent')) + '</div>') +
       (state.viewed.length ? '<p class="ks-muted" style="margin-top:10px">' + t('personalization') + ': ' + state.viewed.slice(-3).map(function (id) { var o = META.sampleOffers.filter(function (x) { return x.id === id; })[0]; return esc(o ? o.title : id); }).join(' · ') + '</p>' : '') + '</div></section>';
@@ -283,6 +307,7 @@
       [t('base'), function (o) { return won(o.price); }, function (o) { return o.price; }],
       [t('extra'), function (o) { return o.extraFee === null || o.extraFee === undefined ? t('unknownCost') : won(o.extraFee); }, function (o) { return o.extraFee; }],
       [t('total'), function (o) { var v = totalOf(o); return v === null ? t('unknownCost') : '<strong>' + won(v) + '</strong>'; }, function (o) { return totalOf(o); }],
+      [(state.lang === 'ko' ? '총비용 계산식' : 'Total formula'), function (o) { var v = totalOf(o); return v === null ? won(o.price) + ' + ' + t('unknownCost') : won(o.price) + ' + ' + won(o.extraFee || 0) + ' = ' + won(v); }, function (o) { return totalOf(o); }],
       [t('priceStatus'), function (o) { return o.priceStatus === 'needs_quote' ? t('quoteNeeded') : (o.priceStatus === 'estimated' ? t('estimated') : t('confirmed')); }, function (o) { return o.priceStatus; }],
       [t('sortRating'), function (o) { return '★ ' + o.rating + ' (' + (o.reviews || 0) + ')'; }, function (o) { return o.rating; }],
       [t('sortDistance'), function (o) { return o.distanceKm + 'km'; }, function (o) { return o.distanceKm; }],
@@ -311,7 +336,7 @@
 
   function renderAll() {
     var focusId = document.activeElement && document.activeElement.id;
-    root.innerHTML = headerHtml() + notifHtml() + promoHtml() + parsedHtml() + categoriesHtml() + offersHtml() + personalHtml() + requestsHtml() + statusHtml() + compareBarHtml() + compareModalHtml() + footerHtml();
+    root.innerHTML = headerHtml() + notifHtml() + quickCategoriesHtml() + promoHtml() + parsedHtml() + categoriesHtml() + offersHtml() + personalHtml() + requestsHtml() + statusHtml() + compareBarHtml() + compareModalHtml() + footerHtml();
     renderApi(); bind();
     if (focusId === 'ksSearchInput') { var inp = document.getElementById('ksSearchInput'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
   }
@@ -352,12 +377,15 @@
         var act = el.getAttribute('data-ks');
         if (act === 'promo-next') { state.promoIndex = (state.promoIndex + 1) % META.banners.length; renderAll(); }
         if (act === 'promo-prev') { state.promoIndex = (state.promoIndex - 1 + META.banners.length) % META.banners.length; renderAll(); }
-        if (act === 'promo-go') { var p = META.banners[state.promoIndex % META.banners.length]; if (p.query) fillRequest(p.query); if (p.screen) openScreen(p.screen); }
+        if (act === 'promo-go') { var p = META.banners[state.promoIndex % META.banners.length]; if (p.query) { state.query = p.query; state.parsed = parseQuery(p.query); write('ks_parsed', state.parsed); fillRequest(p.query, state.parsed); renderAll(); } if (p.screen) openScreen(p.screen); }
+        if (act === 'save-condition') { if (state.parsed && state.parsed.raw) { state.savedConditions = [state.parsed].concat(state.savedConditions.filter(function (x) { return x.raw !== state.parsed.raw; })).slice(0, 6); write('ks_saved_conditions', state.savedConditions); toast(state.lang === 'ko' ? '검색 조건을 저장했어요.' : 'Search condition saved.'); renderAll(); } }
+        if (act === 'saved-condition') { var sc = state.savedConditions[Number(el.getAttribute('data-idx'))]; if (sc) { state.parsed = sc; state.query = sc.raw || ''; state.domain = 'all'; renderAll(); } }
+        if (act === 'clear-parsed') { state.parsed = null; state.query = ''; write('ks_parsed', null); renderAll(); }
         if (act === 'domain') { state.domain = el.getAttribute('data-domain'); state.parsed = null; state.query = ''; renderAll(); }
         if (act === 'service') { var svc = service(el.getAttribute('data-service')); if (!svc) return; if (svc.status === 'planned') { toast(t('plannedToast')); notify(t('plannedToast') + ' · ' + svcName(svc)); return; } addRecent(svcName(svc)); if (svc.href) { location.href = svc.href; return; } fillRequest(svc.prompt || svcName(svc)); }
         if (act === 'compare') { var id = el.getAttribute('data-offer'); var i = state.compare.indexOf(id); if (i >= 0) { state.compare.splice(i, 1); toast(t('removedCompare')); } else if (state.compare.length >= 3) { toast(t('compareFull')); return; } else { state.compare.push(id); toast(t('addedCompare')); notify(t('addedCompare') + ' · ' + id); } write('ks_compare', state.compare); renderAll(); }
         if (act === 'fav') { var fid = el.getAttribute('data-offer'); var fi = state.favorites.indexOf(fid); if (fi >= 0) { state.favorites.splice(fi, 1); toast(t('removedFavorite')); } else { state.favorites.push(fid); toast(t('savedFavorite')); notify(t('savedFavorite') + ' · ' + fid); } write('ks_favorites', state.favorites); renderAll(); }
-        if (act === 'offer-request') { var offer = META.sampleOffers.filter(function (o) { return o.id === el.getAttribute('data-offer'); })[0]; if (offer) { state.viewed = state.viewed.concat([offer.id]).slice(-10); write('ks_viewed', state.viewed); fillRequest('[' + t('sampleNote') + '] ' + offer.title + ' 조건으로 견적을 요청합니다.'); saveDraft(offer.title); renderAll(); } }
+        if (act === 'offer-request') { var offer = META.sampleOffers.filter(function (o) { return o.id === el.getAttribute('data-offer'); })[0]; if (offer) { state.viewed = state.viewed.concat([offer.id]).slice(-10); write('ks_viewed', state.viewed); fillRequest('[' + t('sampleNote') + '] ' + offer.title + ' 조건으로 견적을 요청합니다.', { location: offer.location, date: null, maxBudget: null }); saveDraft(offer.title); renderAll(); } }
         if (act === 'recent') { state.query = el.getAttribute('data-q'); state.domain = 'all'; state.parsed = parseQuery(state.query); renderAll(); }
         if (act === 'quick-search') { state.query = el.getAttribute('data-q'); state.parsed = parseQuery(state.query); addRecent(state.query); renderAll(); }
         if (act === 'apply-filters') { state.filters = { minPrice: ($('#ksMinPrice') || {}).value || '', maxPrice: ($('#ksMaxPrice') || {}).value || '', minRating: ($('#ksMinRating') || {}).value || '', maxDistance: ($('#ksMaxDistance') || {}).value || '' }; write('ks_filters', state.filters); renderAll(); }
@@ -368,7 +396,7 @@
         if (act === 'open-compare') { state.compareOpen = true; renderAll(); }
         if (act === 'close-compare') { state.compareOpen = false; renderAll(); }
         if (act === 'clear-compare') { state.compare = []; write('ks_compare', state.compare); renderAll(); }
-        if (act === 'compare-request') { var items = compareIds(); if (items.length) { var text = items.map(function (o) { var tot = totalOf(o); return o.title + ' (' + (tot === null ? t('unknownCost') : won(tot)) + ')'; }).join(' / '); fillRequest('[' + t('sampleNote') + '] 다음 항목을 비교 중입니다: ' + text); saveDraft(text); } state.compareOpen = false; renderAll(); }
+        if (act === 'compare-request') { var items = compareIds(); if (items.length) { var text = items.map(function (o) { var tot = totalOf(o); return o.title + ' (' + (tot === null ? t('unknownCost') : won(tot)) + ')'; }).join(' / '); fillRequest('[' + t('sampleNote') + '] 다음 항목을 비교 중입니다: ' + text, state.parsed); saveDraft(text); } state.compareOpen = false; renderAll(); }
         if (act === 'read-all') { state.notifications = state.notifications.map(function (n) { n.read = true; return n; }); write('ks_notifications', state.notifications); renderAll(); }
         if (act === 'suggest') { var list = (document.getElementById('ksSuggest') || {})._items || []; var item = list[Number(el.getAttribute('data-idx'))]; if (item) { pickSuggestion(item); } }
       });

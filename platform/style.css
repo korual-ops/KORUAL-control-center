@@ -333,3 +333,7 @@ html[data-theme="dark"], .ks-dark {
   .ks-superapp .ks-brand { font-size: 20px; }
 }
 html[data-theme="dark"] .ks-superapp { background: transparent; }
+.ks-quick-cats { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 12px; scrollbar-width: none; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.ks-quick-cats::-webkit-scrollbar { display: none; }
+.ks-quick-cats .ks-chip { flex: 0 0 auto; min-height: 40px; scroll-snap-align: start; }
+@media (max-width: 768px) { .ks-quick-cats { margin: 0 -16px; padding: 4px 16px 12px; } }
