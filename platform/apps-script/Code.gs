@@ -15,7 +15,7 @@
  * 배열/0으로 두고, 화면이 "—"로 판단한다.
  */
 
-const API_VERSION = '2026-12-18-v7';
+const API_VERSION = '2026-12-18-v8';
 const PROPS = PropertiesService.getScriptProperties();
 const CONFIG = {
   spreadsheetId: PROPS.getProperty('KORUAL_SPREADSHEET_ID'),
@@ -62,6 +62,8 @@ function doPost(e) {
       syncOrders: function () { return syncSheet_('Orders'); },
       syncShipping: shipping_,
       dailyReport: dailyReport_,
+      listMacros: listMacros_,
+      runMacro: function () { return runMacro_(body.payload || {}); },
       listRecords: function () { return crudList_(body.payload); },
       createRecord: function () { return crudCreate_(body.payload); },
       updateRecord: function () { return crudUpdate_(body.payload); },
@@ -75,6 +77,10 @@ function doPost(e) {
       unsupported_entity: 400,
       missing_id: 400,
       delete_column_missing: 400,
+      unknown_macro: 400,
+      invalid_note: 400,
+      daily_sheet_missing: 500,
+      daily_headers_missing: 500,
       duplicate_id: 409,
       record_not_found: 404
     };

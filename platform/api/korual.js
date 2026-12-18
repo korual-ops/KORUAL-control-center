@@ -12,6 +12,7 @@ const MAX_REQUEST_BYTES = 64 * 1024;
 const MIN_INTERNAL_TOKEN_BYTES = 32;
 const ALLOWED_ACTIONS = new Set([
   'ping', 'summary', 'syncProducts', 'syncOrders', 'syncShipping', 'dailyReport',
+  'listMacros', 'runMacro',
   'listRecords', 'createRecord', 'updateRecord', 'deleteRecord',
 ]);
 

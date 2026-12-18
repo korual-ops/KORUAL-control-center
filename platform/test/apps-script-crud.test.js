@@ -163,7 +163,7 @@ async function createRuntime(options) {
     Utilities: { getUuid() { return 'audit-uuid'; } }
   });
 
-  for (const file of ['Code.gs', 'CRUD.gs']) {
+  for (const file of ['Code.gs', 'CRUD.gs', 'Macros.gs']) {
     const source = await readFile(new URL('../apps-script/' + file, import.meta.url), 'utf8');
     vm.runInContext(source, context, { filename: file });
   }
@@ -263,10 +263,10 @@ test('ping and doGet expose the deployed API version', async () => {
   const runtime = await createRuntime({ sheets: {} });
   const ping = runtime.call('ping', {});
   assert.equal(ping.ok, true);
-  assert.equal(ping.version, '2026-12-18-v7');
+  assert.equal(ping.version, '2026-12-18-v8');
   const get = JSON.parse(runtime.context.doGet().getContent());
   assert.equal(get.ok, true);
-  assert.equal(get.version, '2026-12-18-v7');
+  assert.equal(get.version, '2026-12-18-v8');
 });
 
 test('malformed JSON and non-object bodies are rejected as 400 before secret check', async () => {
@@ -294,6 +294,35 @@ test('shipping summary skips TEST and cancelled orders and counts only delayed v
   assert.equal(res.ok, true);
   assert.equal(res.delayed, 1);
   assert.equal(res.rows, 2);
+});
+
+test('listMacros returns the allowlisted macros and unknown macros are 400', async () => {
+  const runtime = await createRuntime({ sheets: {} });
+  const listed = runtime.call('listMacros', {});
+  assert.equal(listed.ok, true);
+  assert.deepEqual(listed.macros.map((m) => m.name).sort(), ['appendNote', 'dailySnapshot']);
+  const bad = JSON.parse(runtime.context.doPost({
+    postData: { contents: JSON.stringify({ secret: SECRET, action: 'runMacro', payload: { name: 'deleteEverything' } }) }
+  }).getContent());
+  assert.equal(bad.ok, false);
+  assert.equal(bad.status, 400);
+  assert.equal(bad.error, 'unknown_macro');
+});
+
+test('dailySnapshot macro updates today\'s existing Daily row instead of appending a duplicate', async () => {
+  const daily = createSheet('Daily', ['날짜', '주문건수', '매출', '공헌이익', '품절SKU', '미회신견적', '콘텐츠게시', '결정대기', '전일 대비 매출'], [
+    ['2026-12-18', '0', '0', '0', '9', '9', '9', '9', '']
+  ]);
+  const log = createSheet('Automation Log', ['Timestamp', 'Action', 'Status', 'Detail'], []);
+  const runtime = await createRuntime({ sheets: { Daily: daily, 'Automation Log': log } });
+  const res = runtime.call('runMacro', { name: 'dailySnapshot' });
+  assert.equal(res.ok, true);
+  assert.equal(res.macro, 'dailySnapshot');
+  assert.equal(res.row, 2);
+  assert.equal(daily.getLastRow(), 2);
+  const row = daily.getRange(2, 1, 1, 8).getDisplayValues()[0];
+  assert.equal(row[0], res.date);
+  assert.equal(row[4], '0');
 });
 
 test('repeated SKU is refused with the duplicate_id message intact', async () => {
