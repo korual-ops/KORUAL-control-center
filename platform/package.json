@@ -4,8 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node build.mjs",
-    "start": "node static-server.mjs"
+    "build": "node --test test/*.test.js && node build.mjs",
+    "start": "node static-server.mjs",
+    "test": "node --test test/*.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",
