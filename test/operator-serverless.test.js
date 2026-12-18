@@ -218,10 +218,18 @@ test('a pre-drained request stream (Vercel malformed JSON runtime behavior) answ
 
 test('a Vercel lazy req.body getter that throws ApiError on malformed JSON answers 400 INVALID_JSON', async () => {
   // Live behaviour after PR #71 (2026-12-18): @vercel/node reads the body and
-  // defines `req.body` as a getter; malformed JSON throws from the getter as
-  // { name:'ApiError', statusCode:400, message:'Invalid JSON' } — no `type`,
+  // defines `req.body` as a getter; malformed JSON throws its ApiError out of
+  // it. The class is exactly `class ApiError extends Error { constructor(s, m)
+  // { super(m); this.statusCode = s; } }` — `name` stays 'Error', no `type`,
   // no `status`, not a SyntaxError. body-parser touches the getter and the
   // throw lands in the error handler, which answered 500 before this.
+  class VercelApiError extends Error {
+    constructor(statusCode, message) {
+      super(message);
+      this.statusCode = statusCode;
+    }
+  }
+  assert.equal(new VercelApiError(400, 'Invalid JSON').name, 'Error', 'the real class does not set a name');
   const env = { NODE_ENV: 'test', KORUAL_OPERATOR_BFF_ENABLED: 'true', ALLOWED_ORIGINS: ORIGIN };
   const { app } = createOperatorApp({ service: fakeService(), env });
   const server = await listen((req, res) => {
@@ -237,10 +245,7 @@ test('a Vercel lazy req.body getter that throws ApiError on malformed JSON answe
           try {
             parsed = raw ? JSON.parse(raw) : {};
           } catch (error) {
-            const apiError = new Error('Invalid JSON');
-            apiError.name = 'ApiError';
-            apiError.statusCode = 400;
-            throw apiError;
+            throw new VercelApiError(400, 'Invalid JSON');
           }
           Object.defineProperty(req, 'body', { configurable: true, writable: true, value: parsed });
           return parsed;

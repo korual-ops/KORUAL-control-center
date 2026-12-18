@@ -34,9 +34,12 @@ const MAX_SESSION_BODY_BYTES = 8 * 1024;
  * has already read the body before the handler (PR #69) and, when the stream is
  * left drained, body-parser throws `stream.not.readable` (PR #71). The live
  * check after #71 (2026-12-18) showed a third shape: the runtime defines
- * `req.body` as a lazy getter and malformed JSON throws `ApiError` out of it —
- * `{ name: 'ApiError', statusCode: 400, message: 'Invalid JSON' }`, with no
- * `status`, no `type`, and not a SyntaxError. body-parser touches the getter
+ * `req.body` as a lazy getter and malformed JSON throws its `ApiError` out of
+ * it. That class is `class ApiError extends Error { constructor(s, m) { super(m);
+ * this.statusCode = s; } }` — it sets no `name` (so `name === 'Error'`), and has
+ * no `status`, no `type`, and is not a SyntaxError. Matching on `name` missed it
+ * (PR #73), so the shape is matched by what the runtime actually sets: a 400
+ * `statusCode` with a JSON-parse message. body-parser touches the getter
  * (`req.body = req.body || {}`) and the throw lands in our error handler, so it
  * must be recognised here or it answers 500.
  */
@@ -44,7 +47,8 @@ export function isInvalidJsonBodyError(error) {
   if (!error) return false;
   if (error.type === 'entity.parse.failed' || (error instanceof SyntaxError && error.status === 400)) return true;
   if (error.type === 'stream.not.readable' || error.code === 'ERR_STREAM_PREMATURE_CLOSE' || error.code === 'ERR_STREAM_DESTROYED') return true;
-  if (error.name === 'ApiError' && Number(error.statusCode) === 400) {
+  const statusCode = Number(error.statusCode ?? error.status);
+  if (statusCode === 400) {
     return /invalid json|unexpected token|unexpected end of json/i.test(String(error.message || ''));
   }
   return false;
