@@ -47,6 +47,18 @@ async function readJson(response) {
   catch { return { ok: false, error: 'BAD_UPSTREAM_RESPONSE' }; }
 }
 
+/**
+ * Apps Script가 200으로 감싸지 않고 직접 돌려준 HTTP 상태를 보존한다.
+ * 업스트림 429(할당량)를 502로 바꿔 버리면 호출자가 재시도 여부를 판단할 수 없다.
+ */
+function upstreamReplyStatus(response, data) {
+  const status = Number(response && response.status) || 0;
+  if (response && response.ok && data?.ok !== false) return 200;
+  if (status === 429) return 429;
+  if (status >= 400 && status < 500) return status;
+  return 502;
+}
+
 export function createKorualHandler(options = {}) {
   const timeoutMs = Number.isFinite(options.upstreamTimeoutMs) && options.upstreamTimeoutMs > 0
     ? options.upstreamTimeoutMs : UPSTREAM_TIMEOUT_MS;
@@ -112,7 +124,7 @@ export function createKorualHandler(options = {}) {
         // resolved let an upstream that sends headers and then stalls hold the
         // request until the platform killed it.
         const data = await readJson(response);
-        return res.status(response.ok && data?.ok !== false ? 200 : 502).json(data);
+        return res.status(upstreamReplyStatus(response, data)).json(data);
       } finally {
         clearTimeout(timer);
       }
@@ -126,4 +138,4 @@ export function createKorualHandler(options = {}) {
 
 export default createKorualHandler();
 
-export { ALLOWED_ACTIONS, UPSTREAM_TIMEOUT_MS, normalizeAction, authorizedInternalRequest };
+export { ALLOWED_ACTIONS, UPSTREAM_TIMEOUT_MS, normalizeAction, authorizedInternalRequest, upstreamReplyStatus };
