@@ -286,6 +286,9 @@ test('upstream throttle and client errors keep their status instead of becoming 
   assert.equal(upstreamReplyStatus({ ok: true, status: 200 }, { ok: true }), 200);
   assert.equal(upstreamReplyStatus({ ok: false, status: 429 }, { error: 'RATE' }), 429);
   assert.equal(upstreamReplyStatus({ ok: false, status: 400 }, { error: 'BAD' }), 400);
+  assert.equal(upstreamReplyStatus({ ok: true, status: 200 }, { ok: false, status: 409, error: 'duplicate_id' }), 409);
+  assert.equal(upstreamReplyStatus({ ok: true, status: 200 }, { ok: false, status: 404, error: 'record_not_found' }), 404);
+  assert.equal(upstreamReplyStatus({ ok: true, status: 200 }, { ok: false, status: 401, error: 'unauthorized' }), 401);
   assert.equal(upstreamReplyStatus({ ok: false, status: 500 }, { error: 'BOOM' }), 502);
   assert.equal(upstreamReplyStatus({ ok: false, status: 503 }, { error: 'DOWN' }), 502);
 

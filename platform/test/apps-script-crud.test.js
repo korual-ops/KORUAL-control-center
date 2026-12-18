@@ -228,12 +228,40 @@ test('absolute references and quoted text are not moved by the shift', async () 
   assert.equal(value, '=F3-E3-(F3*G3)+$H$2+SUM($A3:A3)+IF(F3>"A2","A2","")');
 });
 
-test('a repeated SKU is refused and the sheet is not touched', async () => {
+test('summary excludes TEST orders and reads recent content from Content tab', async () => {
+  const kst = new Date(Date.now() + 9 * 3600 * 1000);
+  const today = kst.toISOString().slice(0, 10);
+  const orders = createSheet('Orders', ['주문일', '채널', '주문번호', 'SKU', '수량', '결제금액', '공헌이익'], [
+    [today, 'Cafe24', '20261218-0001', 'P000000N', '1', 42000, 30000],
+    [today, 'Cafe24', 'TEST-1', 'P000000N', '1', 99999, 99999],
+    ['2026-11-30', 'Cafe24', '20261130-0001', 'P000000N', '1', 10000, 5000]
+  ]);
+  const inventory = createSheet('Inventory', ['SKU', '상품명', '재고', '상태'], [
+    ['P000000N', 'KORUAL BATH TOWEL 1장', 0, '품절']
+  ]);
+  const content = createSheet('Content', ['날짜', '채널', '카테고리', '상품명', '상태'], [
+    [today, 'Threads', '리빙/타월', 'KORUAL 타월 소개', '게시']
+  ]);
+  const runtime = await createRuntime({ sheets: { Orders: orders, Inventory: inventory, Content: content } });
+
+  const result = runtime.call('summary', {});
+  assert.equal(result.ok, true);
+  assert.equal(result.today.orders, 1);
+  assert.equal(result.today.sales, 42000);
+  assert.equal(result.today.margin, 30000);
+  assert.equal(result.recentOrders.length, 2, 'a TEST- order must not appear in recentOrders');
+  assert.equal(result.recentOrders.some(function (o) { return String(o['주문번호']).indexOf('TEST-') === 0; }), false);
+  assert.equal(result.soldOut.count, 1);
+  assert.equal(result.recentContent[0]['상품명'], 'KORUAL 타월 소개');
+});
+
+test('repeated SKU is refused with the duplicate_id message intact', async () => {
   const products = productSheet();
   const runtime = await createRuntime({ sheets: { Products: products } });
   const before = products.grid.length;
   const response = runtime.call('createRecord', { entity: 'products', record: { SKU: 'P000000N', '상품명': '중복' } });
   assert.equal(response.ok, false);
+  assert.equal(response.status, 409);
   assert.equal(response.error, 'duplicate_id');
   assert.equal(products.grid.length, before);
 });

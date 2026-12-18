@@ -21,6 +21,18 @@ const CONFIG = {
   secret: PROPS.getProperty('KORUAL_GAS_SECRET')
 };
 
+/* 시크릿 비교는 길이·문자 차이를 매칭 카운트에 모아 끝까지 돌린다. */
+function sameSecret_(given, expected) {
+  const left = String(given || '');
+  const right = String(expected || '');
+  let diff = left.length ^ right.length;
+  const max = Math.max(left.length, right.length);
+  for (let i = 0; i < max; i += 1) {
+    diff |= (left.charCodeAt(i) || 0) ^ (right.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
 function json_(data, status) {
   return ContentService.createTextOutput(JSON.stringify(Object.assign({ status: status || 200 }, data)))
     .setMimeType(ContentService.MimeType.JSON);
@@ -33,7 +45,7 @@ function doGet() {
 function doPost(e) {
   try {
     const body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
-    if (!CONFIG.secret || body.secret !== CONFIG.secret) return json_({ ok: false, error: 'unauthorized' }, 401);
+    if (!CONFIG.secret || !sameSecret_(body.secret, CONFIG.secret)) return json_({ ok: false, error: 'unauthorized' }, 401);
     const actions = {
       ping: function () { return { ok: true, message: 'KORUAL API online' }; },
       summary: summary_,
@@ -49,7 +61,15 @@ function doPost(e) {
     if (!actions[body.action]) return json_({ ok: false, error: 'unsupported_action' }, 400);
     return json_(actions[body.action]());
   } catch (err) {
-    return json_({ ok: false, error: String((err && err.message) || err) }, 500);
+    const message = String((err && err.message) || err);
+    const known = {
+      unsupported_entity: 400,
+      missing_id: 400,
+      delete_column_missing: 400,
+      duplicate_id: 409,
+      record_not_found: 404
+    };
+    return json_({ ok: false, error: message }, known[message] || 500);
   }
 }
 
@@ -75,7 +95,7 @@ function summary_() {
   const recent = [];
   orders.rows.forEach(function (row) {
     const id = String(pick_(orders.headers, row, '주문번호') || pick_(orders.headers, row, '주문ID') || '').trim();
-    if (!id) return;
+    if (!id || /^TEST-/i.test(id)) return;
     const date = kstDate_(pick_(orders.headers, row, '주문일'));
     const amount = number_(pick_(orders.headers, row, '결제금액'));
     const margin = number_(pick_(orders.headers, row, '공헌이익'));
@@ -110,18 +130,33 @@ function summary_() {
     });
   });
 
-  const products = readTab_('Products');
   const uploads = [];
-  products.rows.forEach(function (row) {
-    const sku = String(pick_(products.headers, row, 'SKU') || '').trim();
-    if (!sku) return;
-    uploads.push({
-      '날짜': kstDate_(pick_(products.headers, row, '수정일')),
-      '카테고리': String(pick_(products.headers, row, '카테고리') || pick_(products.headers, row, '채널') || ''),
-      '상품명': String(pick_(products.headers, row, '상품명') || ''),
-      '상태': String(pick_(products.headers, row, '상태') || '')
+  const contentTab = readTab_('Content');
+  if (contentTab.rows.length) {
+    contentTab.rows.forEach(function (row) {
+      const date = String(pick_(contentTab.headers, row, '날짜') || '').slice(0, 10);
+      const name = String(pick_(contentTab.headers, row, '상품명') || '').trim();
+      if (!date && !name) return;
+      uploads.push({
+        '날짜': date,
+        '카테고리': String(pick_(contentTab.headers, row, '카테고리') || pick_(contentTab.headers, row, '채널') || ''),
+        '상품명': name,
+        '상태': String(pick_(contentTab.headers, row, '상태') || '')
+      });
     });
-  });
+  } else {
+    const products = readTab_('Products');
+    products.rows.forEach(function (row) {
+      const sku = String(pick_(products.headers, row, 'SKU') || '').trim();
+      if (!sku) return;
+      uploads.push({
+        '날짜': kstDate_(pick_(products.headers, row, '수정일')),
+        '카테고리': String(pick_(products.headers, row, '카테고리') || pick_(products.headers, row, '채널') || ''),
+        '상품명': String(pick_(products.headers, row, '상품명') || ''),
+        '상태': String(pick_(products.headers, row, '상태') || '')
+      });
+    });
+  }
 
   return {
     ok: true,

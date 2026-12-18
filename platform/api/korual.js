@@ -54,6 +54,9 @@ async function readJson(response) {
 function upstreamReplyStatus(response, data) {
   const status = Number(response && response.status) || 0;
   if (response && response.ok && data?.ok !== false) return 200;
+  // Apps Script ContentService는 항상 HTTP 200을 쓰므로, 본문의 status를 존중한다.
+  const declared = Number(data && data.status);
+  if (Number.isFinite(declared) && declared >= 400 && declared < 500) return declared;
   if (status === 429) return 429;
   if (status >= 400 && status < 500) return status;
   return 502;
