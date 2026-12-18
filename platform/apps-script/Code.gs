@@ -15,7 +15,7 @@
  * 배열/0으로 두고, 화면이 "—"로 판단한다.
  */
 
-const API_VERSION = '2026-12-18-v10';
+const API_VERSION = '2026-12-18-v11';
 const PROPS = PropertiesService.getScriptProperties();
 const CONFIG = {
   spreadsheetId: PROPS.getProperty('KORUAL_SPREADSHEET_ID'),
@@ -55,6 +55,7 @@ function doPost(e) {
   }
   try {
     if (!CONFIG.secret || !sameSecret_(body.secret, CONFIG.secret)) return json_({ ok: false, error: 'unauthorized' }, 401);
+    const action = typeof body.action === 'string' ? body.action : '';
     const actions = {
       ping: function () { return { ok: true, message: 'KORUAL API online', version: API_VERSION }; },
       summary: summary_,
@@ -69,8 +70,15 @@ function doPost(e) {
       updateRecord: function () { return crudUpdate_(body.payload); },
       deleteRecord: function () { return crudDelete_(body.payload); }
     };
-    if (!actions[body.action]) return json_({ ok: false, error: 'unsupported_action' }, 400);
-    return json_(actions[body.action]());
+    /* Object.prototype의 toString·constructor 같은 키가 action으로 들어와
+       함수가 실행되지 않도록 own-property만 허용한다. */
+    if (!Object.prototype.hasOwnProperty.call(actions, action)) {
+      return json_({ ok: false, error: 'unsupported_action' }, 400);
+    }
+    if (body.payload !== undefined && body.payload !== null && (typeof body.payload !== 'object' || Array.isArray(body.payload))) {
+      return json_({ ok: false, error: 'invalid_payload' }, 400);
+    }
+    return json_(actions[action]());
   } catch (err) {
     const message = String((err && err.message) || err);
     const known = {
@@ -82,7 +90,8 @@ function doPost(e) {
       daily_sheet_missing: 500,
       daily_headers_missing: 500,
       duplicate_id: 409,
-      record_not_found: 404
+      record_not_found: 404,
+      spreadsheet_not_configured: 500
     };
     return json_({ ok: false, error: message }, known[message] || 500);
   }
@@ -209,7 +218,11 @@ function kstDate_(value) {
     const pad = function (n) { return (n < 10 ? '0' : '') + n; };
     return kst.getUTCFullYear() + '-' + pad(kst.getUTCMonth() + 1) + '-' + pad(kst.getUTCDate());
   }
-  return String(value === undefined || value === null ? '' : value).slice(0, 10).replace(/[./]/g, '-');
+  const raw = String(value === undefined || value === null ? '' : value).trim();
+  /* '2026. 12. 18', '2026/12/18', '2026-12-18T...' 같은 표기를 모두 yyyy-MM-dd로 맞춘다. */
+  const m = raw.match(/^(\d{4})[.\/-]\s*(\d{1,2})[.\/-]\s*(\d{1,2})/);
+  if (m) return m[1] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[3]).slice(-2);
+  return raw.slice(0, 10).replace(/[./]/g, '-');
 }
 
 function number_(value) {
@@ -231,7 +244,7 @@ function shipping_() {
   const values = sh.getDataRange().getDisplayValues();
   const headers = values.shift().map(function (v) { return String(v).trim().toLowerCase(); });
   const idx = headers.findIndex(function (h) { return /status|상태|배송/.test(h); });
-  const idIdx = headers.findIndex(function (h) { return /주문번호|주문id|주문id/.test(h); });
+  const idIdx = headers.findIndex(function (h) { return /주문번호|주문id|order\s*id/i.test(h); });
   const rows = values.filter(function (r) {
     if (!r.some(function (cell) { return String(cell || '').trim(); })) return false;
     const id = idIdx < 0 ? '' : String(r[idIdx] || '').trim();

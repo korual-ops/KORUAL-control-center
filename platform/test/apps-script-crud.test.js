@@ -263,10 +263,10 @@ test('ping and doGet expose the deployed API version', async () => {
   const runtime = await createRuntime({ sheets: {} });
   const ping = runtime.call('ping', {});
   assert.equal(ping.ok, true);
-  assert.equal(ping.version, '2026-12-18-v10');
+  assert.equal(ping.version, '2026-12-18-v11');
   const get = JSON.parse(runtime.context.doGet().getContent());
   assert.equal(get.ok, true);
-  assert.equal(get.version, '2026-12-18-v10');
+  assert.equal(get.version, '2026-12-18-v11');
 });
 
 test('malformed JSON and non-object bodies are rejected as 400 before secret check', async () => {
@@ -409,4 +409,33 @@ test('an Orders row is written with every sheet column and nothing else', async 
   assert.equal(orders.grid.length, 2);
   const values = orders.grid[1].map(function (cell) { return cell.v; });
   assert.deepEqual(values.slice(0, 8), ['ORD-20261212-ABC123', '2026-12-12', '자사몰', 'P000000N', 'KORUAL BATH TOWEL 1장(케이스 포함)', '1', '42000', '결제완료']);
+});
+
+test('action dispatch rejects prototype keys and non-object payloads', async () => {
+  const runtime = await createRuntime({ sheets: {} });
+  for (const action of ['toString', 'constructor', '__proto__', 'hasOwnProperty']) {
+    const res = runtime.call(action, {});
+    assert.equal(res.ok, false);
+    assert.equal(res.status, 400);
+    assert.equal(res.error, 'unsupported_action');
+  }
+  const badPayload = JSON.parse(runtime.context.doPost({
+    postData: { contents: JSON.stringify({ secret: SECRET, action: 'summary', payload: [] }) }
+  }).getContent());
+  assert.equal(badPayload.ok, false);
+  assert.equal(badPayload.status, 400);
+  assert.equal(badPayload.error, 'invalid_payload');
+});
+
+test('summary_ normalizes dotted date strings in KST', async () => {
+  const now = new Date(Date.now() + 9 * 3600 * 1000);
+  const day = now.getUTCFullYear() + '.' + (now.getUTCMonth() + 1) + '.' + now.getUTCDate();
+  const orders = createSheet('Orders', ORDERS_HEADERS, [[
+    'ORD-20261218-1', day, '자사몰', 'P000000N', 'KORUAL BATH TOWEL 1장', '1', '42000', '결제완료', '', '', ''
+  ]]);
+  const runtime = await createRuntime({ sheets: { Orders: orders } });
+  const result = runtime.call('summary', {});
+  assert.equal(result.ok, true);
+  assert.equal(result.today.orders, 1);
+  assert.equal(result.today.sales, 42000);
 });
