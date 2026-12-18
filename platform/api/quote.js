@@ -32,6 +32,14 @@ import {
 const MAX_EXCLUDES = 8;
 const MAX_BUNDLE = 8;
 const MAX_REGIONS = 3;
+/** How long one PostgREST read may take before the endpoint gives up.
+ *
+ * The reads used to have no ceiling at all: an unresponsive Supabase kept the
+ * function alive until the platform killed it, and the caller received the
+ * platform's timeout page instead of the JSON error shape this endpoint
+ * promises. quote-store.mjs already caps its insert at 5s; the reads now use
+ * the same budget and answer 502 UPSTREAM_TIMEOUT. */
+const UPSTREAM_TIMEOUT_MS = 5000;
 const PRIORITY = new Set(['balanced', 'price', 'trust', 'speed']);
 /** Characters PostgREST's `or=(...)` logic tree treats as syntax. A value that
  * holds one has to be double-quoted (with `\` and `"` escaped) or the parser
@@ -104,12 +112,23 @@ export function regionOrFilter(region) {
   return '(' + conditions.join(',') + ')';
 }
 
-async function rest(env, fetchImpl, path, params = {}) {
+async function rest(env, fetchImpl, path, params = {}, timeoutMs = UPSTREAM_TIMEOUT_MS) {
   const { url, key } = cfg(env);
   const q = new URLSearchParams(params);
-  const res = await fetchImpl(`${url}/rest/v1/${path}${q.toString() ? '?' + q : ''}`, {
-    headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json' },
-  });
+  const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+    ? AbortSignal.timeout(timeoutMs)
+    : undefined;
+  let res;
+  try {
+    res = await fetchImpl(`${url}/rest/v1/${path}${q.toString() ? '?' + q : ''}`, {
+      headers: { apikey: key, Authorization: `Bearer ${key}`, Accept: 'application/json' },
+      signal,
+    });
+  } catch (error) {
+    const name = String(error?.name || '');
+    if (name === 'TimeoutError' || name === 'AbortError') throw new Error('UPSTREAM_TIMEOUT');
+    throw new Error('UPSTREAM_UNAVAILABLE');
+  }
   if (!res.ok) throw new Error(`UPSTREAM_${res.status}`);
   return res.json();
 }
@@ -138,7 +157,7 @@ function ranked(quotes, mode) {
   return [...quotes].sort(by);
 }
 
-async function handleQuotes(env, fetchImpl, body) {
+async function handleQuotes(env, fetchImpl, body, timeoutMs = UPSTREAM_TIMEOUT_MS) {
   const request = normalizeRequest(body);
 
   if (!request.service && !request.raw) {
@@ -153,7 +172,7 @@ async function handleQuotes(env, fetchImpl, body) {
     select: 'id,slug,name,active',
     active: 'eq.true',
     limit: '50',
-  });
+  }, timeoutMs);
   // 자유 문장(raw)만 온 경우("20평 아파트 입주청소 견적")에도 서비스를 찾는다.
   const category =
     resolveServiceCategory(request.service, categories) ||
@@ -180,7 +199,7 @@ async function handleQuotes(env, fetchImpl, body) {
   };
   const regionFilter = regionOrFilter(request.region);
   if (regionFilter) params.or = regionFilter;
-  const rows = await rest(env, fetchImpl, 'providers', params);
+  const rows = await rest(env, fetchImpl, 'providers', params, timeoutMs);
   // 서버 필터가 그대로 먹지 않는 경우(연산자·인코딩)에도 무관 업체가 새지 않도록 한 번 더 거른다.
   const providers = (Array.isArray(rows) ? rows : []).filter((p) => providerOffersCategory(p, category.id));
   if (providers.length === 0) {
@@ -204,7 +223,7 @@ async function handleQuotes(env, fetchImpl, body) {
     status: `in.(${QUOTABLE_STATUSES.join(',')})`,
     quote_expires_at: `gt.${new Date().toISOString()}`,
     limit: '100',
-  });
+  }, timeoutMs);
 
   const exclude = new Set(request.exclude_provider_keys);
   const byId = new Map(providers.map((p) => [p.id, p]));
@@ -265,6 +284,8 @@ export function createQuoteHandler(options) {
   const input = options || {};
   const env = input.env || process.env;
   const fetchImpl = input.fetchImpl || function () { return globalThis.fetch.apply(null, arguments); };
+  const upstreamTimeoutMs = Number.isFinite(input.upstreamTimeoutMs) && input.upstreamTimeoutMs > 0
+    ? input.upstreamTimeoutMs : UPSTREAM_TIMEOUT_MS;
   const limiter = input.limiter || createApiRateLimiter({
     env: env,
     surface: 'quote',
@@ -312,7 +333,7 @@ export function createQuoteHandler(options) {
     }
 
     try {
-      if (action === 'quotes') return res.status(200).json(await handleQuotes(env, fetchImpl, body.value));
+      if (action === 'quotes') return res.status(200).json(await handleQuotes(env, fetchImpl, body.value, upstreamTimeoutMs));
       return res.status(200).json({ ok: true, service: 'korual-quote' });
     } catch (error) {
       const code = String(error?.message || 'QUOTE_FAILED');
@@ -331,3 +352,5 @@ export default function handler(req, res) {
   if (!defaultHandler) defaultHandler = createQuoteHandler();
   return defaultHandler.handle(req, res);
 }
+
+export { UPSTREAM_TIMEOUT_MS };

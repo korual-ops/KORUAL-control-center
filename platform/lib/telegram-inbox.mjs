@@ -18,6 +18,7 @@
  */
 
 const TABLE = 'tg_inbox';
+const DEFAULT_TIMEOUT_MS = 5000;
 
 export const INBOX_TABLE = TABLE;
 
@@ -25,6 +26,7 @@ export function createTelegramInboxStore(options) {
   const input = options || {};
   const env = input.env || process.env;
   const fetchImpl = input.fetchImpl || fetch;
+  const timeoutMs = Number.isFinite(input.timeoutMs) && input.timeoutMs > 0 ? input.timeoutMs : DEFAULT_TIMEOUT_MS;
 
   const rawUrl = String(env.SUPABASE_URL || '').trim();
   const key = String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_KEY || '').trim();
@@ -51,6 +53,13 @@ export function createTelegramInboxStore(options) {
      */
     async insert(record) {
       if (!endpoint || !key) return { ok: false, code: 'INBOX_NOT_CONFIGURED' };
+      // Without a ceiling an unresponsive PostgREST held the webhook until the
+      // platform killed it: no row, no 503, and Telegram waited for an answer
+      // that never came. Fail at 5s so the handler can answer 503 and let the
+      // retry land the row (update_id is the primary key).
+      const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(timeoutMs)
+        : undefined;
       let response;
       try {
         response = await fetchImpl(endpoint, {
@@ -62,9 +71,12 @@ export function createTelegramInboxStore(options) {
             Prefer: 'return=representation,resolution=ignore-duplicates'
           },
           body: JSON.stringify(record),
-          redirect: 'error'
+          redirect: 'error',
+          signal: signal
         });
       } catch (error) {
+        const name = String(error?.name || '');
+        if (name === 'TimeoutError' || name === 'AbortError') return { ok: false, code: 'INBOX_TIMEOUT' };
         return { ok: false, code: 'INBOX_UNAVAILABLE' };
       }
       if (!response.ok) {
