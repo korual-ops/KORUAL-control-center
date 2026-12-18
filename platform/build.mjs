@@ -34,6 +34,10 @@ const files = [
   'success-layer.css',
   // Premium brand layer (2026-12-13): loaded last, owns the palette and rhythm.
   'premium.css',
+  'experience.css',
+  'experience-planner.js',
+  'experience-i18n.js',
+  'experience-ui.js',
   'site.js',
   // One definition of domains, categories and services; read by site.js,
   // ui-v3.js and success-layer.js.
