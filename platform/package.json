@@ -4,9 +4,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "node --test test/*.test.js && node build.mjs",
+    "build": "npm test && node build.mjs",
     "start": "node static-server.mjs",
-    "test": "node --test test/*.test.js"
+    "test": "node --test --experimental-test-coverage --test-coverage-lines=90 --test-coverage-branches=75 --test-coverage-functions=85 test/*.test.js",
+    "test:fast": "node --test test/*.test.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.57.0",
