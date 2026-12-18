@@ -9,6 +9,9 @@ await mkdir(dist, { recursive: true });
 
 const files = [
   'index.html',
+  'meta.js',
+  'style.css',
+  'app.js',
   'simulator.html',
   'simulator.js',
   'simulator-model.js',
