@@ -115,6 +115,18 @@ function readUpdate(body) {
   return { updateId: updateId, kind: 'other', chatId: null, text: '', messageId: null, callbackId: null };
 }
 
+function allowedChatIds(env) {
+  const set = new Set();
+  for (const key of ['TELEGRAM_ALLOWED_CHAT_IDS', 'TELEGRAM_SCHEDULE_CHAT_ID']) {
+    const raw = String((env || {})[key] || '');
+    for (const part of raw.split(',')) {
+      const id = part.trim();
+      if (id) set.add(id);
+    }
+  }
+  return set;
+}
+
 /**
  * @param {object} [options] { env, store, fetchImpl, now, ackText }
  */
@@ -194,7 +206,8 @@ export function createTelegramWebhookHandler(options) {
       // 받는 사람이 누구인지 모르면 아무것도 저장하지 않는다.
       return res.status(200).json({ ok: false, error: 'CHAT_NOT_CONFIGURED' });
     }
-    if (update.chatId === null || String(update.chatId) !== owner) {
+    const allowed = allowedChatIds(env);
+    if (update.chatId === null || (String(update.chatId) !== owner && !allowed.has(String(update.chatId)))) {
       return res.status(200).json({ ok: true, ignored: 'foreign_chat' });
     }
 

@@ -126,6 +126,26 @@ test('대표가 아닌 chat은 200으로 흘려보내고 저장도 ack도 하지
   assert.equal(fetchImpl.calls.length, 0);
 });
 
+test('허용된 일정 그룹 chat은 큐에 넣고 그 chat으로 ack한다', async () => {
+  const store = fakeStore();
+  const fetchImpl = fakeFetch();
+  const group = '-1001234567890';
+  const handler = handlerFor({ store, fetchImpl, env: { TELEGRAM_ALLOWED_CHAT_IDS: group } });
+  const request = {
+    method: 'POST',
+    headers: { 'x-telegram-bot-api-secret-token': SECRET },
+    body: { update_id: 11, message: { message_id: 2, chat: { id: Number(group) }, text: '/today' } }
+  };
+  const res = await call(handler, request);
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.queued, true);
+  assert.equal(res.body.acked, true);
+  assert.equal(store.inserts.length, 1);
+  assert.equal(store.inserts[0].chat_id, Number(group));
+  assert.equal(fetchImpl.calls[0].body.chat_id, Number(group));
+});
+
 test('대표 메시지는 큐에 넣고 짧은 ack를 보낸다', async () => {
   const store = fakeStore();
   const fetchImpl = fakeFetch();
