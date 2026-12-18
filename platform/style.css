@@ -271,3 +271,65 @@ html[data-theme="dark"], .ks-dark {
   .ks-cat-grid { gap: 18px; }
   .ks-offer-grid { gap: 18px; }
 }
+
+/* ---------- P0 token aliases and additional components (2026-12-18) ---------- */
+:root {
+  --color-primary: #121212;
+  --color-secondary: #242424;
+  --color-gold: #C5A46D;
+  --color-gold-light: #E8D6B3;
+  --color-background: #F8F8F6;
+  --color-surface: #FFFFFF;
+  --color-text: #171717;
+  --color-muted: #656565;
+  --color-border: #E5E5E5;
+  --color-success: #147A50;
+  --color-warning: #986000;
+  --color-error: #C62828;
+  --color-info: #2457A7;
+  --ks-font-latin: "Inter", "Pretendard", "Noto Sans KR", sans-serif;
+  --ks-font-jp: "Noto Sans JP", "Pretendard", sans-serif;
+  --ks-font-sc: "Noto Sans SC", "Pretendard", sans-serif;
+}
+.ks-superapp { font-size: 16px; line-height: 1.6; }
+.ks-superapp .ks-muted, .ks-superapp .ks-section-note, .ks-superapp .ks-tagline { font-size: 13px; }
+.ks-superapp .ks-cat-desc, .ks-superapp .ks-offer-facts, .ks-superapp .ks-status-row { font-size: 13px; }
+.ks-superapp .ks-chip, .ks-superapp .ks-badge { font-size: 13px; }
+.ks-superapp .ks-btn { font-size: 14px; }
+.ks-superapp input, .ks-superapp select { font-size: 14px; }
+.ks-superapp .ks-newsletter, .ks-superapp .ks-footer { font-size: 13px; }
+.ks-quick-search { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+.ks-quick-search .ks-chip { min-height: 36px; white-space: normal; text-align: left; }
+.ks-parsed { margin: 0 0 18px; }
+.ks-parsed-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.ks-parsed-grid > div { border: 1px solid var(--ks-line); border-radius: var(--ks-radius-sm); padding: 10px; background: var(--ks-panel-soft); display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.ks-parsed-grid strong { font-size: 14px; overflow-wrap: anywhere; }
+.ks-filter-input { width: 110px; min-height: 36px; height: 36px; padding: 0 8px; }
+.ks-offer-reason { font-size: 12.5px; line-height: 1.5; color: var(--ks-ink-soft); border-top: 1px dashed var(--ks-line); padding-top: 8px; }
+.ks-compare-summary { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; font-size: 13px; }
+.ks-check { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.ks-footer { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; border-top: 1px solid var(--ks-line); margin-top: 28px; padding: 20px 0 calc(24px + env(safe-area-inset-bottom)); color: var(--ks-ink-soft); }
+.ks-footer strong { color: var(--ks-ink); font-family: var(--ks-font-serif); font-weight: 400; letter-spacing: 0.08em; }
+.ks-footer p { margin: 4px 0 0; }
+.ks-footer-links { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+.ks-footer-links a { font-size: 13px; color: var(--ks-ink-soft); }
+.ks-footer-links a:hover { color: var(--ks-gold); }
+.ks-superapp .ks-select:disabled, .ks-superapp .ks-input:disabled, .ks-superapp .ks-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.ks-superapp .ks-input[aria-invalid="true"], .ks-superapp .ks-search-input[aria-invalid="true"] { border-color: var(--ks-error); }
+.ks-superapp .ks-chip:focus-visible, .ks-superapp .ks-suggest-btn:focus-visible { background: var(--ks-panel-soft); outline: 2px solid var(--ks-gold); }
+.ks-superapp .ks-btn-ghost:active, .ks-superapp .ks-chip:active { transform: translateY(1px); }
+@media (max-width: 768px) {
+  .ks-superapp { padding-bottom: 24px; }
+  .ks-parsed-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .ks-filter-input { width: calc(50% - 4px); flex: 1 1 44%; }
+  .ks-filter-bar { align-items: stretch; }
+  .ks-filter-bar > label { width: 100%; }
+  .ks-filter-bar > label .ks-select { width: 100%; }
+  .ks-compare-bar { bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+@media (max-width: 360px) {
+  .ks-parsed-grid { grid-template-columns: 1fr; }
+  .ks-superapp { font-size: 15px; }
+  .ks-superapp .ks-brand { font-size: 20px; }
+}
+html[data-theme="dark"] .ks-superapp { background: transparent; }
