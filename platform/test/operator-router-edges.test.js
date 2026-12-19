@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import express from 'express';
 import cookieParser from 'cookie-parser';
 import { createOperatorRouter, isInvalidJsonBodyError } from '../lib/operator/operator-router.mjs';
+import { cookieName } from '../lib/operator/operator-session.mjs';
 import { createFakeSupabase } from '../../test/helpers/fake-supabase.mjs';
 
 const ORIGIN = 'https://admin.example';
@@ -171,24 +172,57 @@ test('isInvalidJsonBodyError recognises the runtime error shapes and nothing els
   assert.equal(isInvalidJsonBodyError({ statusCode: 400 }), false);
 });
 
-test('createOperatorRouter with no options uses process.env and answers 503 when the flag is off', async (t) => {
+// createOperatorRouter() without an env option reads process.env on each
+// request, so the two tests below hold the variable in place until the request
+// settles and restore it afterwards. Restoring before the fetch made the
+// flag-off test depend on the caller's environment: it passed in CI, where the
+// variable is unset, and failed in the Vercel production build, where it is
+// 'true' (#90).
+
+test('createOperatorRouter with no env option reads process.env: a missing flag answers 503 BFF_DISABLED', async (t) => {
   const saved = process.env.KORUAL_OPERATOR_BFF_ENABLED;
   delete process.env.KORUAL_OPERATOR_BFF_ENABLED;
-  const app = express();
-  app.use(express.json());
-  app.use(cookieParser());
-  app.use('/operator/api', createOperatorRouter());
-  const server = await new Promise((resolve) => {
-    const listener = app.listen(0, () => resolve(listener));
-  });
-  t.after(() => new Promise((resolve) => server.close(resolve)));
-  if (saved !== undefined) process.env.KORUAL_OPERATOR_BFF_ENABLED = saved;
   try {
+    const app = express();
+    app.use(express.json());
+    app.use(cookieParser());
+    app.use('/operator/api', createOperatorRouter());
+    const server = await new Promise((resolve) => {
+      const listener = app.listen(0, () => resolve(listener));
+    });
+    t.after(() => new Promise((resolve) => server.close(resolve)));
     const response = await fetch(`http://127.0.0.1:${server.address().port}/operator/api/session`, {
       headers: { 'x-korual-operator': '1', cookie: 'korual_op_dev=x' }
     });
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { ok: false, error: 'BFF_DISABLED' });
+  } finally {
+    if (saved === undefined) delete process.env.KORUAL_OPERATOR_BFF_ENABLED;
+    else process.env.KORUAL_OPERATOR_BFF_ENABLED = saved;
+  }
+});
+
+test('createOperatorRouter with no env option reads process.env: an enabled flag reaches the session lookup', async (t) => {
+  const saved = process.env.KORUAL_OPERATOR_BFF_ENABLED;
+  process.env.KORUAL_OPERATOR_BFF_ENABLED = 'true';
+  try {
+    const app = express();
+    app.use(express.json());
+    app.use(cookieParser());
+    // No db is injected, so a request that passes the feature flag falls into
+    // the session lookup and fails there instead of at the feature flag.
+    app.use('/operator/api', createOperatorRouter({ log: { error() {}, warn() {}, info() {} } }));
+    const server = await new Promise((resolve) => {
+      const listener = app.listen(0, () => resolve(listener));
+    });
+    t.after(() => new Promise((resolve) => server.close(resolve)));
+    // The session cookie name follows NODE_ENV (production builds use the
+    // __Host- prefix), so read it from the same environment as the router.
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/operator/api/session`, {
+      headers: { 'x-korual-operator': '1', cookie: `${cookieName(process.env)}=x` }
+    });
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { ok: false, error: 'SESSION_LOOKUP_FAILED' });
   } finally {
     if (saved === undefined) delete process.env.KORUAL_OPERATOR_BFF_ENABLED;
     else process.env.KORUAL_OPERATOR_BFF_ENABLED = saved;
