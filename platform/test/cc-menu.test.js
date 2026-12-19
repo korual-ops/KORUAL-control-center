@@ -1,0 +1,284 @@
+/* /cc 필수 6개 카테고리 메뉴 — 모델과 화면 배치.
+ *
+ * 대표가 정한 6개 카테고리가 메뉴 순서이자 화면 구조다. 여기서 고정하는 것:
+ *  1) 카테고리 6개의 이름·순서·항목이 menu-model.js 한 곳에 있다.
+ *  2) dashboard.html의 탭·패널·항목(data-item)이 모델과 정확히 같다.
+ *  3) 기존 패널 id(대기 견적·파이프라인·KPI 등)를 지우거나 이름을 바꾸지 않았다.
+ *  4) 데이터가 없는 항목은 연결됐다고 적지 않는다(준비 중·일부 연결).
+ */
+
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+
+import {
+  CATEGORIES,
+  STATE_LABELS,
+  DEFAULT_CATEGORY,
+  categoryById,
+  resolveRoute,
+  categoryItemKeys,
+  menuSummary
+} from '../public/cc/menu-model.js';
+
+const CC = new URL('../public/cc/', import.meta.url);
+const read = (name) => readFile(new URL(name, CC), 'utf8');
+
+const dashboard = await read('dashboard.html');
+const menuJs = await read('menu.js');
+const menuCss = await read('menu.css');
+const menuModel = await read('menu-model.js');
+const pipelineJs = await read('pipeline.js');
+const appJs = await read('app.js');
+const pipelineCss = await read('pipeline.css');
+
+test('the six essential categories are in the brief order with the brief names', () => {
+  assert.deepEqual(CATEGORIES.map((c) => c.id), ['home', 'orders', 'finance', 'channels', 'docs', 'system']);
+  assert.deepEqual(CATEGORIES.map((c) => c.no), ['01', '02', '03', '04', '05', '06']);
+  assert.deepEqual(CATEGORIES.map((c) => c.label), [
+    '홈 · 오늘',
+    '주문 · 물류 · 재고',
+    '매출 · 결산 · 경비',
+    '채널 · 마케팅',
+    '자료 · 서류함',
+    '시스템 · 보안'
+  ]);
+  // 카테고리 설명은 대표가 준 항목을 그대로 담는다.
+  assert.match(CATEGORIES[0].summary, /오늘 브리핑/);
+  assert.match(CATEGORIES[0].summary, /결정대기/);
+  assert.match(CATEGORIES[0].summary, /마감 알림/);
+  assert.match(CATEGORIES[0].summary, /정기 자동화 상태/);
+  assert.match(CATEGORIES[1].summary, /채널별 주문·출고/);
+  assert.match(CATEGORIES[1].summary, /SKU 재고·품절/);
+  assert.match(CATEGORIES[1].summary, /송월샵·포장재 발주/);
+  assert.match(CATEGORIES[1].summary, /B2B 견적·정산/);
+  assert.match(CATEGORIES[2].summary, /일일 매출·매입/);
+  assert.match(CATEGORIES[2].summary, /월별 손익/);
+  assert.match(CATEGORIES[2].summary, /고정지출/);
+  assert.match(CATEGORIES[2].summary, /사업용 카드·부가세 매입 증빙/);
+  assert.match(CATEGORIES[3].summary, /자사몰·스마트스토어·그립 상품 상태/);
+  assert.match(CATEGORIES[3].summary, /쓰레드·쿠팡파트너스 실적/);
+  assert.match(CATEGORIES[4].summary, /사업자 서류함/);
+  assert.match(CATEGORIES[4].summary, /거래처 연락처/);
+  assert.match(CATEGORIES[4].summary, /B2B 제안서·견적 양식/);
+  assert.match(CATEGORIES[5].summary, /자동실행 스케줄/);
+  assert.match(CATEGORIES[5].summary, /토큰·비밀번호 보관/);
+  assert.match(CATEGORIES[5].summary, /활동 로그/);
+  assert.match(CATEGORIES[5].summary, /운영시트·DB 연동/);
+});
+
+test('each item has one of three states and never claims a source it does not have', () => {
+  const keys = [];
+  for (const category of CATEGORIES) {
+    assert.equal(typeof category.summary, 'string');
+    assert.ok(category.items.length > 0, category.id + ' has items');
+    for (const item of category.items) {
+      keys.push(item.key);
+      assert.ok(Object.prototype.hasOwnProperty.call(STATE_LABELS, item.state), item.key + ' state');
+      assert.equal(typeof item.label, 'string');
+      assert.equal(typeof item.source, 'string');
+      if (item.state === 'planned') {
+        assert.equal(item.source, '', 'planned item must not name a live source: ' + item.key);
+      } else {
+        assert.ok(item.source.length > 0, 'connected item needs a source: ' + item.key);
+      }
+    }
+  }
+  assert.equal(new Set(keys).size, keys.length, 'item keys are unique across the menu');
+  assert.deepEqual(STATE_LABELS, { live: '연결됨', partial: '일부 연결', planned: '준비 중' });
+
+  const summary = menuSummary();
+  assert.equal(summary.total, keys.length);
+  assert.equal(summary.live + summary.partial + summary.planned, summary.total);
+  assert.equal(summary.live, 8);
+  assert.ok(summary.planned > 0);
+});
+
+test('the model answers lookups and hash routes without touching the browser', () => {
+  assert.equal(DEFAULT_CATEGORY, 'home');
+  assert.equal(categoryById('orders').label, '주문 · 물류 · 재고');
+  assert.equal(categoryById(' ORDERS ').id, 'orders');
+  assert.equal(categoryById('nope'), null);
+  assert.equal(categoryById(''), null);
+  assert.equal(categoryById(null), null);
+  assert.equal(categoryById(undefined), null);
+
+  assert.deepEqual(resolveRoute(''), { category: 'home', anchor: '' });
+  assert.deepEqual(resolveRoute('#'), { category: 'home', anchor: '' });
+  assert.deepEqual(resolveRoute(null), { category: 'home', anchor: '' });
+  assert.deepEqual(resolveRoute('#finance'), { category: 'finance', anchor: '' });
+  assert.deepEqual(resolveRoute('docs'), { category: 'docs', anchor: '' });
+  // An inner element id is not a category: the page resolves it to its panel.
+  assert.deepEqual(resolveRoute('#pipeline'), { category: '', anchor: 'pipeline' });
+  assert.deepEqual(resolveRoute('#unknown-anchor'), { category: '', anchor: 'unknown-anchor' });
+
+  assert.deepEqual(categoryItemKeys('orders'), ['pipeline', 'invoice', 'quotes', 'inventory', 'recent-orders', 'supplier-orders']);
+  assert.deepEqual(categoryItemKeys('nope'), []);
+  assert.deepEqual(categoryItemKeys(null), []);
+
+  // The model is pure: no DOM, no network, no storage.
+  for (const banned of ['document.', 'window.', 'fetch(', 'localStorage', 'sessionStorage']) {
+    assert.equal(menuModel.includes(banned), false, 'menu-model.js must stay pure: ' + banned);
+  }
+});
+
+test('the dashboard tab list renders exactly the six categories in order', () => {
+  const nav = dashboard.match(/<nav[^>]*id="ccMenu"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(nav, 'ccMenu nav exists');
+  assert.match(nav[0], /role="tablist"/);
+  assert.match(nav[0], /aria-label="코루알 운영 카테고리"/);
+
+  const tabs = [...nav[1].matchAll(/<button\b[^>]*data-category-tab="([^"]+)"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => ({
+    id: m[1],
+    html: m[0],
+    text: m[2].replace(/<[^>]+>/g, '').trim()
+  }));
+  assert.deepEqual(tabs.map((t) => t.id), CATEGORIES.map((c) => c.id));
+  tabs.forEach((tab, index) => {
+    const category = CATEGORIES[index];
+    assert.match(tab.html, /role="tab"/);
+    assert.match(tab.html, new RegExp('id="tab-' + category.id + '"'));
+    assert.match(tab.html, new RegExp('aria-controls="panel-' + category.id + '"'));
+    assert.match(tab.html, new RegExp('type="button"'));
+    assert.equal(tab.text.replace(/\s+/g, ' ').trim(), category.no + category.label);
+  });
+  // First tab is selected, the rest are not, and roving tabindex lets tab key skip the rail.
+  assert.match(nav[1], /id="tab-home"[^>]*aria-selected="true"/);
+  assert.equal((dashboard.match(/aria-selected="false"/g) || []).length, CATEGORIES.length - 1);
+  assert.equal((dashboard.match(/tabindex="-1"/g) || []).length, CATEGORIES.length - 1);
+});
+
+test('each category has its own panel holding exactly that category\u2019s items', () => {
+  const panels = [...dashboard.matchAll(/<section class="cc-panel" id="panel-([^"]+)"[^>]*data-category-panel="([^"]+)"[^>]*>/g)].map((m) => ({
+    id: m[1],
+    category: m[2],
+    tag: m[0],
+    index: m.index
+  }));
+  assert.deepEqual(panels.map((p) => p.id), CATEGORIES.map((c) => c.id));
+  assert.deepEqual(panels.map((p) => p.category), CATEGORIES.map((c) => c.id));
+
+  const chunks = dashboard.split('<section class="cc-panel"').slice(1);
+  assert.equal(chunks.length, CATEGORIES.length);
+  chunks.forEach((chunk, index) => {
+    const category = CATEGORIES[index];
+    assert.match(chunk, new RegExp('^ id="panel-' + category.id + '"'));
+    const header = chunk.match(/^[^>]*>/)[0];
+    assert.match(header, /role="tabpanel"/);
+    assert.match(header, new RegExp('aria-labelledby="tab-' + category.id + '"'));
+    assert.match(header, /tabindex="0"/);
+    if (category.id === DEFAULT_CATEGORY) {
+      assert.equal(/\bhidden\b/.test(header), false, 'the default panel is visible');
+    } else {
+      assert.match(header, /\bhidden\b/, category.id + ' panel starts hidden');
+    }
+    // Category heading shows number, name and the brief description.
+    assert.ok(chunk.includes('<h1 class="cat-title">' + category.label + '</h1>'), category.id + ' title');
+    assert.ok(chunk.includes('<p class="cat-desc">' + category.summary + '</p>'), category.id + ' desc');
+
+    const items = [...chunk.matchAll(/data-item="([^"]+)"/g)].map((m) => m[1]);
+    assert.deepEqual([...new Set(items)].sort(), category.items.map((item) => item.key).sort(), category.id + ' items');
+    assert.equal(items.length, new Set(items).size, category.id + ' has no duplicate data-item');
+  });
+
+  // No data-item anywhere claims a key the model does not define.
+  const knownKeys = new Set(CATEGORIES.flatMap((c) => c.items.map((item) => item.key)));
+  for (const match of dashboard.matchAll(/data-item="([^"]+)"/g)) {
+    assert.ok(knownKeys.has(match[1]), 'unknown data-item: ' + match[1]);
+  }
+});
+
+test('all live dashboard bindings keep their ids after the reorganisation', () => {
+  const ids = [...dashboard.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
+  assert.equal(new Set(ids).size, ids.length, 'element ids are unique');
+  for (const id of [
+    'sheetSource', 'syncState', 'whoami', 'sheetLink', 'btnLogout', 'errorBox',
+    'todayLabel', 'kpiTodayOrders', 'kpiTodaySales', 'kpiTodayMargin',
+    'autoSheetsState', 'autoBffState', 'pipelineTodoCount', 'pipelineTodo',
+    'pipeline', 'pipelineBoard', 'pipelineScope', 'pipelineState',
+    'invoicePanel', 'invoiceCount', 'invoiceRows', 'invoiceStatus', 'pipelineNote',
+    'recentQuotes', 'quoteReplyHead', 'quoteActionStatus', 'kpiSoldOut', 'kpiOpenQuotes',
+    'recentOrders', 'kpiMonthSales', 'recentContent',
+    'systemSheetsState', 'systemBffState'
+  ]) {
+    assert.ok(ids.includes(id), 'missing id: ' + id);
+  }
+  // Saying which panel a live block sits in.
+  const orders = dashboard.slice(dashboard.indexOf('data-category-panel="orders"'), dashboard.indexOf('data-category-panel="finance"'));
+  for (const id of ['pipelineBoard', 'invoiceRows', 'recentQuotes', 'kpiSoldOut', 'kpiOpenQuotes', 'recentOrders']) {
+    assert.ok(orders.includes('id="' + id + '"'), id + ' lives in 주문 · 물류 · 재고');
+  }
+  const home = dashboard.slice(dashboard.indexOf('data-category-panel="home"'), dashboard.indexOf('data-category-panel="orders"'));
+  for (const id of ['kpiTodayOrders', 'kpiTodaySales', 'kpiTodayMargin', 'pipelineTodo']) {
+    assert.ok(home.includes('id="' + id + '"'), id + ' lives in 홈 · 오늘');
+  }
+  const finance = dashboard.slice(dashboard.indexOf('data-category-panel="finance"'), dashboard.indexOf('data-category-panel="channels"'));
+  assert.ok(finance.includes('id="kpiMonthSales"'));
+  const channels = dashboard.slice(dashboard.indexOf('data-category-panel="channels"'), dashboard.indexOf('data-category-panel="docs"'));
+  assert.ok(channels.includes('id="recentContent"'));
+});
+
+test('planned items are marked as not connected instead of showing invented numbers', () => {
+  for (const category of CATEGORIES) {
+    for (const item of category.items.filter((entry) => entry.state === 'planned')) {
+      const at = dashboard.indexOf('data-item="' + item.key + '"');
+      assert.notEqual(at, -1, item.key + ' is on the page');
+      const block = dashboard.slice(at, at + 1200);
+      assert.match(block, /class="pill tone-muted">준비 중</, item.key + ' is shown as 준비 중');
+    }
+  }
+  // A planned block must not contain a KPI placeholder that looks like a real number.
+  for (const key of ['deadlines', 'supplier-orders', 'monthly-pnl', 'fixed-costs', 'card-vat', 'threads-partners', 'business-docs', 'contacts', 'b2b-templates', 'automation-schedule', 'audit-log']) {
+    const at = dashboard.indexOf('data-item="' + key + '"');
+    const end = dashboard.indexOf('</section>', at);
+    const block = dashboard.slice(at, end);
+    assert.equal(/class="kpi"/.test(block), false, key + ' must not draw a KPI number');
+  }
+});
+
+test('the menu script switches tabs, follows hashes, supports the keyboard and exposes reveal', () => {
+  assert.match(menuJs, /import \{ CATEGORIES, DEFAULT_CATEGORY, resolveRoute \} from '\.\/menu-model\.js'/);
+  assert.match(menuJs, /setAttribute\('aria-selected'/);
+  assert.match(menuJs, /panel\.hidden = panel\.getAttribute\('data-category-panel'\) !== category/);
+  assert.match(menuJs, /addEventListener\('hashchange', openFromHash\)/);
+  assert.match(menuJs, /'ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp', 'Home', 'End'/);
+  assert.match(menuJs, /window\.KorualCcMenu = Object\.freeze/);
+  assert.match(menuJs, /reveal: function \(element\)/);
+  assert.match(menuJs, /history\.replaceState\(null, '', next\)/);
+  assert.match(menuJs, /closest\('\[data-category-panel\]'\)/);
+  // 화면 스크립트는 데이터를 부르거나 저장하지 않는다.
+  for (const banned of ['fetch(', 'localStorage', 'sessionStorage']) {
+    assert.equal(menuJs.includes(banned), false, 'menu.js must not call ' + banned);
+  }
+});
+
+test('cross-category guidance and live state hooks are wired', () => {
+  // '홈 · 오늘'의 할 일을 누르면 '주문 · 물류 · 재고' 패널을 연다.
+  assert.match(pipelineJs, /window\.KorualCcMenu/);
+  assert.match(pipelineJs, /menu\.reveal\(card\)/);
+  // Sheets·BFF 연결 상태는 헤더 배지와 두 카테고리의 상태 목록에 같이 적힌다.
+  assert.match(appJs, /setStateNode\("#autoSheetsState, #systemSheetsState"/);
+  assert.match(appJs, /setStateNode\("#autoBffState, #systemBffState", "연결됨", "ok"\)/);
+  assert.match(appJs, /querySelectorAll\("\[data-sheet-link\]"\)/);
+  assert.match(dashboard, /<script type="module" src="\/cc\/menu\.js"><\/script>/);
+  assert.match(dashboard, /<link rel="stylesheet" href="\/cc\/menu\.css">/);
+  // Only same-origin assets are loaded by the shell: /cc files and the operator console link.
+  for (const match of dashboard.matchAll(/(?:src|href)="(\/[^"]+)"/g)) {
+    assert.match(match[1], /^\/(?:cc\/|operator\.html$)/, 'local asset: ' + match[1]);
+  }
+});
+
+test('menu.css keeps the quiet luxury palette and has a phone layout', () => {
+  assert.match(menuCss, /\.cc-shell\s*\{[^}]*grid-template-columns:\s*232px minmax\(0, 1fr\)/);
+  assert.match(menuCss, /\.cc-menu\s*\{[^}]*position:\s*sticky/);
+  assert.match(menuCss, /@media \(max-width: 860px\)/);
+  assert.match(menuCss, /@media \(max-width: 480px\)/);
+  assert.match(menuCss, /overflow-x:\s*auto/);
+  assert.match(menuCss, /var\(--gold\)/);
+  assert.match(menuCss, /var\(--serif\)/);
+  assert.match(menuCss, /var\(--surface\)/);
+  assert.match(menuCss, /\.cc-tab\[aria-selected="true"\]/);
+  assert.match(menuCss, /\.cc-panel\[hidden\]\s*\{\s*display:\s*none/);
+  // Existing breakpoint of the pipeline board is untouched.
+  assert.match(pipelineCss, /@media \(max-width: 900px\)/);
+});

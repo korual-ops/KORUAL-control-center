@@ -1,0 +1,138 @@
+/* /cc 필수 6개 카테고리 메뉴 — 모델 (순수 함수, DOM·네트워크·저장소 없음)
+ *
+ * 대표가 정한 운영 카테고리 6개가 /cc 대시보드의 메뉴 순서이자 화면 구조다.
+ * 이 파일은 그 구조(카테고리·항목·데이터 연결 상태)를 값으로만 들고 있고,
+ * 브라우저에서는 `/cc/menu.js`가, 테스트에서는
+ * `platform/test/cc-menu.test.js`가 같은 파일을 읽는다.
+ *
+ * 이 파일이 지키는 것
+ * - **순서와 이름을 한 곳에 둔다.** dashboard.html의 탭·패널과 이 모델이
+ *   어긋나면 테스트가 먼저 실패한다.
+ * - **연결되지 않은 것을 연결됐다고 쓰지 않는다.** 각 항목의 state는
+ *   `live`(지금 실제 값이 온다), `partial`(일부만 실제 값·나머지는 안내),
+ *   `planned`(연결된 API 없음) 셋뿐이다.
+ */
+
+export const DEFAULT_CATEGORY = 'home';
+
+/** 항목의 데이터 연결 상태와 화면에 쓰는 말. */
+export const STATE_LABELS = Object.freeze({
+  live: '연결됨',
+  partial: '일부 연결',
+  planned: '준비 중'
+});
+
+/** 필수 6개 카테고리. 배열 순서가 곧 메뉴 순서다. */
+export const CATEGORIES = Object.freeze([
+  Object.freeze({
+    id: 'home',
+    no: '01',
+    label: '홈 · 오늘',
+    summary: '오늘 브리핑, 결정대기, 마감 알림, 정기 자동화 상태',
+    items: Object.freeze([
+      Object.freeze({ key: 'briefing', label: '오늘 브리핑', state: 'live', source: '운영시트 summary — 오늘 주문·매출·공헌이익' }),
+      Object.freeze({ key: 'decisions', label: '결정 대기', state: 'live', source: '주문 파이프라인 — 대표님이 할 일' }),
+      Object.freeze({ key: 'automation-status', label: '정기 자동화 상태', state: 'partial', source: 'Sheets · Apps Script 연결 배지, 운영자 BFF 세션, 2분 자동 갱신' }),
+      Object.freeze({ key: 'deadlines', label: '마감 알림', state: 'planned', source: '' })
+    ])
+  }),
+  Object.freeze({
+    id: 'orders',
+    no: '02',
+    label: '주문 · 물류 · 재고',
+    summary: '채널별 주문·출고, SKU 재고·품절, 송월샵·포장재 발주, B2B 견적·정산',
+    items: Object.freeze([
+      Object.freeze({ key: 'pipeline', label: '채널별 주문·출고', state: 'live', source: '운영시트 Orders 전체 · Inventory 품절·부족' }),
+      Object.freeze({ key: 'invoice', label: '송장 출력·등록', state: 'live', source: '운영자 BFF automation/updateRecord — Orders.송장번호' }),
+      Object.freeze({ key: 'quotes', label: 'B2B 견적·정산', state: 'live', source: 'public.b2b_quote_requests — GET·PATCH /api/operator/b2b-quotes' }),
+      Object.freeze({ key: 'inventory', label: 'SKU 재고·품절', state: 'live', source: '운영시트 summary — 품절·부족 SKU 수' }),
+      Object.freeze({ key: 'recent-orders', label: '최근 주문', state: 'live', source: '운영시트 summary — 최근 주문 10건' }),
+      Object.freeze({ key: 'supplier-orders', label: '송월샵·포장재 발주', state: 'planned', source: '' })
+    ])
+  }),
+  Object.freeze({
+    id: 'finance',
+    no: '03',
+    label: '매출 · 결산 · 경비',
+    summary: '일일 매출·매입, 월별 손익, 고정지출(구독·호스팅), 사업용 카드·부가세 매입 증빙',
+    items: Object.freeze([
+      Object.freeze({ key: 'monthly-sales', label: '이번 달 매출', state: 'live', source: '운영시트 summary — 이번 달 매출' }),
+      Object.freeze({ key: 'daily-sales', label: '일일 매출·매입', state: 'partial', source: '오늘 매출·공헌이익은 홈 · 오늘 브리핑, 매입은 연결 전' }),
+      Object.freeze({ key: 'monthly-pnl', label: '월별 손익', state: 'planned', source: '' }),
+      Object.freeze({ key: 'fixed-costs', label: '고정지출(구독·호스팅)', state: 'planned', source: '' }),
+      Object.freeze({ key: 'card-vat', label: '사업용 카드·부가세 매입 증빙', state: 'planned', source: '' })
+    ])
+  }),
+  Object.freeze({
+    id: 'channels',
+    no: '04',
+    label: '채널 · 마케팅',
+    summary: '자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적',
+    items: Object.freeze([
+      Object.freeze({ key: 'channel-products', label: '상품 상태·최근 업로드', state: 'partial', source: '운영시트 Content(또는 Products) 최근 업로드·상태, 채널별 실시간 상태는 연결 전' }),
+      Object.freeze({ key: 'threads-partners', label: '쓰레드·쿠팡파트너스 실적', state: 'planned', source: '' })
+    ])
+  }),
+  Object.freeze({
+    id: 'docs',
+    no: '05',
+    label: '자료 · 서류함',
+    summary: '사업자 서류함(등록증·통신판매·납세증명 등), 거래처 연락처, B2B 제안서·견적 양식',
+    items: Object.freeze([
+      Object.freeze({ key: 'business-docs', label: '사업자 서류함(등록증·통신판매·납세증명 등)', state: 'planned', source: '' }),
+      Object.freeze({ key: 'contacts', label: '거래처 연락처', state: 'planned', source: '' }),
+      Object.freeze({ key: 'b2b-templates', label: 'B2B 제안서·견적 양식', state: 'planned', source: '' })
+    ])
+  }),
+  Object.freeze({
+    id: 'system',
+    no: '06',
+    label: '시스템 · 보안',
+    summary: '자동실행 스케줄, 토큰·비밀번호 보관, 활동 로그, 운영시트·DB 연동',
+    items: Object.freeze([
+      Object.freeze({ key: 'automation-schedule', label: '자동실행 스케줄', state: 'planned', source: '' }),
+      Object.freeze({ key: 'secrets', label: '토큰·비밀번호 보관', state: 'partial', source: '운영자 BFF httpOnly 세션 쿠키 — 브라우저 저장소에 토큰 없음' }),
+      Object.freeze({ key: 'audit-log', label: '활동 로그', state: 'planned', source: '' }),
+      Object.freeze({ key: 'sheet-db', label: '운영시트·DB 연동', state: 'partial', source: 'Sheets · Apps Script 연결 상태, 운영자 BFF(Supabase 세션·권한)' })
+    ])
+  })
+]);
+
+/** id로 카테고리를 찾는다. 없으면 null. */
+export function categoryById(id) {
+  const key = String(id == null ? '' : id).trim().toLowerCase();
+  if (!key) return null;
+  return CATEGORIES.find((category) => category.id === key) || null;
+}
+
+/**
+ * 위치 해시(`#orders`, `#pipeline` 등)를 [카테고리, 안쪽 요소]로 나눈다.
+ * 카테고리 id면 그 카테고리를 열고, 그 밖의 값은 화면 안 요소 id로 보고
+ * 브라우저가 그 요소가 속한 패널을 찾게 category를 비워 둔다.
+ * 빈 해시면 기본 카테고리(홈 · 오늘)다.
+ */
+export function resolveRoute(hash) {
+  const raw = String(hash == null ? '' : hash).replace(/^#/, '').trim();
+  if (!raw) return { category: DEFAULT_CATEGORY, anchor: '' };
+  const direct = categoryById(raw);
+  if (direct) return { category: direct.id, anchor: '' };
+  return { category: '', anchor: raw };
+}
+
+/** 카테고리 하나의 항목 키 목록. 없는 카테고리면 빈 배열. */
+export function categoryItemKeys(id) {
+  const category = categoryById(id);
+  return category ? category.items.map((item) => item.key) : [];
+}
+
+/** 연결 상태별 항목 수. 화면·보고에서 "연결된 것"과 "준비 중"을 셀 때 쓴다. */
+export function menuSummary() {
+  const counts = { total: 0, live: 0, partial: 0, planned: 0 };
+  for (const category of CATEGORIES) {
+    for (const item of category.items) {
+      counts.total += 1;
+      counts[item.state] += 1;
+    }
+  }
+  return counts;
+}

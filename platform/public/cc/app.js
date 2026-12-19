@@ -269,11 +269,22 @@
 
   function setDash(sel) { setKpi(sel, dash, false); }
 
+  function setStateNode(sel, text, kind) {
+    var nodes = document.querySelectorAll(sel);
+    for (var i = 0; i < nodes.length; i += 1) {
+      nodes[i].textContent = text;
+      nodes[i].setAttribute("data-state", kind || "");
+    }
+  }
+
   function setSheetSource(ok, detail) {
     var el = $("#sheetSource");
-    if (!el) return;
-    el.className = "badge " + (ok ? "ok" : "bad");
-    el.textContent = ok ? ("Sheets · Apps Script" + (detail ? " " + detail : "")) : "Sheets 미연결";
+    if (el) {
+      el.className = "badge " + (ok ? "ok" : "bad");
+      el.textContent = ok ? ("Sheets · Apps Script" + (detail ? " " + detail : "")) : "Sheets 미연결";
+    }
+    // 홈 · 오늘('정기 자동화 상태')과 시스템 · 보안('운영시트 · DB 연동')에 같은 상태를 적는다.
+    setStateNode("#autoSheetsState, #systemSheetsState", ok ? ("연결됨" + (detail ? " · " + detail : "")) : "미연결", ok ? "ok" : "bad");
   }
 
   function markSummaryUnavailable(note) {
@@ -324,6 +335,11 @@
   function start(user, capabilities) {
     var sheetLink = $("#sheetLink");
     if (sheetLink && window.KORUAL_CONFIG && window.KORUAL_CONFIG.sheetUrl) sheetLink.href = window.KORUAL_CONFIG.sheetUrl;
+    var sheetLinks = document.querySelectorAll("[data-sheet-link]");
+    for (var s = 0; s < sheetLinks.length; s += 1) {
+      if (window.KORUAL_CONFIG && window.KORUAL_CONFIG.sheetUrl) sheetLinks[s].href = window.KORUAL_CONFIG.sheetUrl;
+    }
+    setStateNode("#autoBffState, #systemBffState", "연결됨", "ok");
     var role = String((capabilities && capabilities.role) || (user && user.role) || "").toUpperCase();
     canReplyQuotes = role === "ADMIN";
     var replyHead = $("#quoteReplyHead");
@@ -364,6 +380,7 @@
         });
       }).catch(function () {
         badge("연결 실패", "bad");
+        setStateNode("#autoBffState, #systemBffState", "연결 실패", "bad");
         fail("서버에 연결하지 못했습니다. 잠시 뒤 새로고침해 주세요.");
       });
     }
@@ -379,6 +396,7 @@
     var code = (res.body || {}).error || ("HTTP_" + res.status);
     setText("#todayLabel", new Date().toLocaleDateString("ko-KR"));
     badge("연결 실패", "bad");
+    setStateNode("#autoBffState, #systemBffState", "연결 실패 (" + code + ")", "bad");
     fail("운영자 API에 연결하지 못했습니다 (" + code + ").");
     if (code === "SERVICE_NOT_CONFIGURED" || code === "BFF_DISABLED") {
       // 설정 문제는 로그인 화면으로 되돌려도 같으므로 화면에 이유를 남긴다.
@@ -386,6 +404,7 @@
     }
   }).catch(function () {
     badge("연결 실패", "bad");
+    setStateNode("#autoBffState, #systemBffState", "연결 실패", "bad");
     fail("서버에 연결하지 못했습니다.");
   });
 })();

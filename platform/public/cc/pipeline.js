@@ -143,7 +143,14 @@ function renderTodo(model) {
     jump.addEventListener('click', (event) => {
       event.preventDefault();
       const card = document.querySelector('[data-stage="' + item.stage + '"]');
-      if (card) card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (!card) return;
+      // 할 일은 '홈 · 오늘'에, 단계 카드는 '주문 · 물류 · 재고'에 있다.
+      // 카드가 숨은 패널에 있으면 그 패널을 먼저 연다.
+      const menu = window.KorualCcMenu;
+      const revealed = menu && typeof menu.reveal === 'function' ? menu.reveal(card) : '';
+      const scroll = () => card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      if (revealed) requestAnimationFrame(scroll);
+      else scroll();
     });
     line.appendChild(jump);
     line.appendChild(el('b', 'todo-count', item.count + '건'));
