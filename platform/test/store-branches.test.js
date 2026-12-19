@@ -23,6 +23,22 @@ function withGlobal(name, value, fn) {
   }
 }
 
+
+const SUPABASE_ENV_KEYS = ['SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_KEY', 'NEXT_PUBLIC_SUPABASE_URL'];
+
+/** Run with the Supabase env vars removed — root CI sets them for other tests. */
+async function withoutSupabaseEnv(fn) {
+  const saved = {};
+  for (const key of SUPABASE_ENV_KEYS) { saved[key] = process.env[key]; delete process.env[key]; }
+  try {
+    return await fn();
+  } finally {
+    for (const key of SUPABASE_ENV_KEYS) {
+      if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
+    }
+  }
+}
+
 async function withGlobalAsync(name, value, fn) {
   const saved = Object.getOwnPropertyDescriptor(globalThis, name);
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
@@ -35,10 +51,12 @@ async function withGlobalAsync(name, value, fn) {
 }
 
 test('quote store: no env / no args is simply not configured and refuses inserts', async () => {
-  const none = createSupabaseQuoteStore();
-  assert.equal(none.configured, false);
-  assert.equal(none.endpoint, null);
-  assert.deepEqual(await none.insert({ request_code: 'BQ-1' }), { ok: false, code: 'QUOTE_STORE_NOT_CONFIGURED' });
+  await withoutSupabaseEnv(async () => {
+    const none = createSupabaseQuoteStore();
+    assert.equal(none.configured, false);
+    assert.equal(none.endpoint, null);
+    assert.deepEqual(await none.insert({ request_code: 'BQ-1' }), { ok: false, code: 'QUOTE_STORE_NOT_CONFIGURED' });
+  });
 
   const empty = createSupabaseQuoteStore({ env: {}, timeoutMs: 0, fetchImpl: async () => { throw new Error('must not be called'); } });
   assert.equal(empty.configured, false);
@@ -131,10 +149,12 @@ test('quote store: works without AbortSignal.timeout at all', async () => {
 
 test('telegram inbox: no args / no env is not configured; invalid URLs do not configure it', async () => {
   assert.equal(INBOX_TABLE, 'tg_inbox');
-  const none = createTelegramInboxStore();
-  assert.equal(none.configured, false);
-  assert.equal(none.endpoint, null);
-  assert.deepEqual(await none.insert({ update_id: 1 }), { ok: false, code: 'INBOX_NOT_CONFIGURED' });
+  await withoutSupabaseEnv(async () => {
+    const none = createTelegramInboxStore();
+    assert.equal(none.configured, false);
+    assert.equal(none.endpoint, null);
+    assert.deepEqual(await none.insert({ update_id: 1 }), { ok: false, code: 'INBOX_NOT_CONFIGURED' });
+  });
 
   const empty = createTelegramInboxStore({ env: {}, timeoutMs: -1, fetchImpl: async () => { throw new Error('must not be called'); } });
   assert.equal(empty.configured, false);

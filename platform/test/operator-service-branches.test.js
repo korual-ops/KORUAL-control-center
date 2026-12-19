@@ -84,26 +84,35 @@ function serviceWith(overrides = {}) {
 }
 
 test('missing Supabase or JWT settings are reported and every operation degrades honestly', async () => {
-  const bare = createOperatorService();
-  assert.equal(bare.configured, false);
-  assert.ok(bare.missing.includes('SUPABASE'));
+  // Root CI exports SUPABASE_URL/SECRET/JWT for other tests: clear them while
+  // checking what happens when the settings are actually absent.
+  const ENV_KEYS = ['SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'JWT_SECRET', 'MAX_FAIL', 'LOCK_MINUTES'];
+  const saved = {};
+  for (const key of ENV_KEYS) { saved[key] = process.env[key]; delete process.env[key]; }
+  try {
+    const bare = createOperatorService();
+    assert.equal(bare.configured, false);
+    assert.ok(bare.missing.includes('SUPABASE'));
 
-  const bareFromOptions = createOperatorService({});
-  assert.equal(bareFromOptions.db, null);
-  assert.deepEqual(bareFromOptions.missing.sort(), ['JWT_SECRET', 'SUPABASE']);
-  assert.equal(bareFromOptions.configured, false);
+    const bareFromOptions = createOperatorService({});
+    assert.equal(bareFromOptions.db, null);
+    assert.deepEqual(bareFromOptions.missing.sort(), ['JWT_SECRET', 'SUPABASE']);
+    assert.equal(bareFromOptions.configured, false);
 
-  const bare0 = createOperatorService();
-  assert.equal(bare0.maxFail, 5);
-  assert.equal(bare0.lockMinutes, 15);
-  const bare1 = Object.assign(bareFromOptions, { db: null });
+    assert.equal(bare.maxFail, 5);
+    assert.equal(bare.lockMinutes, 15);
 
-  await assert.rejects(() => bare1.getProfileByIdentifier('korual'), /SUPABASE_NOT_CONFIGURED/);
-  await assert.rejects(() => bare1.getProfileById('u-1'), /SUPABASE_NOT_CONFIGURED/);
-  assert.equal(await bare1.auditLogin({ email: 'x' }), undefined);
-  assert.deepEqual(await bare1.authenticate({ username: 'korual', password: 'x' }), {
-    ok: false, status: 503, code: 'SERVICE_NOT_CONFIGURED'
-  });
+    await assert.rejects(() => bareFromOptions.getProfileByIdentifier('korual'), /SUPABASE_NOT_CONFIGURED/);
+    await assert.rejects(() => bareFromOptions.getProfileById('u-1'), /SUPABASE_NOT_CONFIGURED/);
+    assert.equal(await bareFromOptions.auditLogin({ email: 'x' }), undefined);
+    assert.deepEqual(await bareFromOptions.authenticate({ username: 'korual', password: 'x' }), {
+      ok: false, status: 503, code: 'SERVICE_NOT_CONFIGURED'
+    });
+  } finally {
+    for (const key of ENV_KEYS) {
+      if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
+    }
+  }
 
   const noJwt = createOperatorService({
     env: { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'k', JWT_SECRET: 'CHANGE_ME' },

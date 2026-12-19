@@ -88,8 +88,9 @@ test('b2b quote build defaults its clock and code, and requestCode accepts epoch
 });
 
 test('b2b-quote handler defaults: disabled by env, default export answers 503 FEATURE_DISABLED', async () => {
-  const saved = process.env.KORUAL_B2B_QUOTE_ENABLED;
-  delete process.env.KORUAL_B2B_QUOTE_ENABLED;
+  const KEYS = ['KORUAL_B2B_QUOTE_ENABLED', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_KEY', 'NEXT_PUBLIC_SUPABASE_URL'];
+  const saved = {};
+  for (const key of KEYS) { saved[key] = process.env[key]; delete process.env[key]; }
   try {
     const handlerNoArgs = createB2BQuoteHandler();
     assert.equal(handlerNoArgs.store.configured, false);
@@ -104,8 +105,9 @@ test('b2b-quote handler defaults: disabled by env, default export answers 503 FE
     });
     assert.equal(resDefault.statusCode, 503);
   } finally {
-    if (saved === undefined) delete process.env.KORUAL_B2B_QUOTE_ENABLED;
-    else process.env.KORUAL_B2B_QUOTE_ENABLED = saved;
+    for (const key of KEYS) {
+      if (saved[key] === undefined) delete process.env[key]; else process.env[key] = saved[key];
+    }
   }
 });
 
