@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import express from 'express';
-import cookieParser from 'cookie-parser';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+// Resolve dependencies from the caller's package root so the harness runs both in
+// the root test job (express in root node_modules) and in the platform-only CI job.
+const requireFromCwd = createRequire(path.join(process.cwd(), 'package.json'));
+const express = requireFromCwd('express');
+const cookieParser = requireFromCwd('cookie-parser');
 import { createOperatorRouter } from '../platform/lib/operator/operator-router.mjs';
 import { createFakeSupabase } from './helpers/fake-supabase.mjs';
 
