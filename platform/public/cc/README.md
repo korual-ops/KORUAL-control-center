@@ -5,9 +5,12 @@
 
 ```
 index.html      로그인 화면
-dashboard.html  대시보드 (KPI · 4단계 주문 파이프라인 · 대기 견적 · 최근 주문 · 최근 업로드)
+dashboard.html  대시보드 (필수 6개 카테고리 메뉴 · KPI · 4단계 주문 파이프라인 · 대기 견적 · 최근 주문 · 최근 업로드)
 style.css       블랙·골드 스타일
 pipeline.css    주문 파이프라인 보드 배치(데스크톱 4열 → 900px 이하 2열 → 600px 이하 1열)
+menu.css        필수 6개 카테고리 메뉴 배치(데스크톱 왼쪽 레일 → 860px 이하 가로 스크롤 탭)
+menu-model.js   카테고리 6개·항목·데이터 연결 상태(순수 함수, DOM·네트워크 없음, Node 테스트가 같이 읽는다)
+menu.js         카테고리 탭 전환·해시 주소(#orders)·키보드 이동 (모듈 스크립트, 데이터를 바꾸지 않는다)
 pipeline.js     보드 그리기·자료 조회·송장번호 등록 (모듈 스크립트)
 pipeline-model.js  단계 판정·집계 순수 함수 (DOM·네트워크 없음, Node 테스트가 같이 읽는다)
 auth.js         로그인 (POST /api/operator/session)
@@ -58,13 +61,33 @@ code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않�
   `orders` 행의 `송장번호` 한 칸만 쓴다(ADMIN 전용, CSRF 쿠키 + `Idempotency-Key`).
   재고 수량 전량은 아직 API에 없어, 재고 판정은 요약 API가 주는 품절·부족 표시(최대 5건)까지다.
 
+## 필수 6개 카테고리 메뉴 (2026-12-19)
+
+대시보드를 대표가 정한 운영 카테고리 6개로 나눴다. 왼쪽(모바일 860px 이하는 위쪽 가로 스크롤) 탭으로
+옮기고, 주소 해시(`#home`·`#orders`·`#finance`·`#channels`·`#docs`·`#system`)로 바로 열 수 있다.
+기존 패널 id와 API 호출은 그대로 두었고, 아직 데이터가 없는 항목은 숫자를 만들지 않고
+`준비 중`(또는 `일부 연결`)으로 적는다. 연결 상태의 정의는 `menu-model.js` 한 곳에 있다.
+
+| # | 카테고리 | 지금 실제 값이 오는 항목 | 준비 중·일부 연결 항목 |
+| --- | --- | --- | --- |
+| 01 | 홈 · 오늘 | 오늘 브리핑(오늘 주문·매출·공헌이익), 결정 대기(대표님이 할 일) | 정기 자동화 상태(일부: Sheets·BFF 연결 표시), 마감 알림 |
+| 02 | 주문 · 물류 · 재고 | 채널별 주문·출고 파이프라인, 송장 출력·등록, B2B 견적·정산(대기 견적 회신), SKU 재고·품절, 최근 주문 | 송월샵·포장재 발주 |
+| 03 | 매출 · 결산 · 경비 | 이번 달 매출 | 일일 매출·매입(일부: 오늘 매출은 홈 · 오늘), 월별 손익, 고정지출(구독·호스팅), 사업용 카드·부가세 매입 증빙 |
+| 04 | 채널 · 마케팅 | — | 상품 상태·최근 업로드(일부: 운영시트 Content/Products), 쓰레드·쿠팡파트너스 실적 |
+| 05 | 자료 · 서류함 | — | 사업자 서류함, 거래처 연락처, B2B 제안서·견적 양식 |
+| 06 | 시스템 · 보안 | — | 자동실행 스케줄, 토큰·비밀번호 보관(일부: httpOnly 세션 쿠키 적용), 활동 로그, 운영시트·DB 연동(일부: 연결 상태 표시) |
+
+- 카테고리 이름·순서·항목 목록은 `dashboard.html`의 `data-category-tab`·`data-category-panel`·`data-item`과
+  `menu-model.js`의 `CATEGORIES`가 같은지 테스트(`platform/test/cc-menu.test.js`)가 확인한다.
+- '홈 · 오늘'의 할 일을 누르면 '주문 · 물류 · 재고' 패널을 연 뒤 해당 단계 카드로 스크롤한다(`window.KorualCcMenu.reveal`).
+
 ## 로컬에서 확인
 
 ```bash
 # 1) platform 디렉터리 빌드 (dist/cc 생성)
 cd platform && npm install && npm run build
 # 2) 확인
-ls dist/cc            # index.html dashboard.html pipeline.* app.js auth.js config.js style.css
+ls dist/cc            # index.html dashboard.html menu.* pipeline.* app.js auth.js config.js style.css
 ```
 
 브라우저에서 열려면 `/api/operator`가 같은 출처에 있어야 한다. 로컬 정적 서버만으로는

@@ -1,0 +1,184 @@
+/* /cc 필수 6개 카테고리 메뉴 (dashboard.html). style.css · pipeline.css 뒤에 읽는다.
+ * 색·서체는 style.css의 변수 그대로 쓰고, 여기서는 메뉴와 카테고리 배치만 정한다.
+ * 데스크톱: 왼쪽 카테고리 레일 + 오른쪽 패널
+ * 860px 이하: 위쪽 가로 스크롤 탭 + 아래 패널(스택)
+ */
+
+body.wide { max-width: 1240px; }
+
+.cc-shell {
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  gap: 26px;
+  align-items: start;
+}
+.cc-main { min-width: 0; }
+
+/* 왼쪽 카테고리 레일 */
+.cc-menu {
+  position: sticky;
+  top: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.cc-tab {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  width: 100%;
+  padding: 13px 14px;
+  background: var(--surface);
+  border: 0;
+  color: var(--dim);
+  font-family: inherit;
+  font-size: 12.5px;
+  letter-spacing: .02em;
+  line-height: 1.4;
+  text-align: left;
+}
+.cc-tab-no {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: .12em;
+  color: var(--gold);
+  opacity: .55;
+  flex-shrink: 0;
+}
+.cc-tab-label { min-width: 0; }
+.cc-tab:hover { color: var(--ink); background: var(--surface-2); }
+.cc-tab[aria-selected="true"] {
+  color: var(--gold);
+  background: var(--surface-2);
+}
+.cc-tab[aria-selected="true"] .cc-tab-no { opacity: 1; }
+.cc-tab[aria-selected="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--gold);
+}
+.cc-tab:focus-visible { outline: 2px solid var(--gold); outline-offset: -2px; }
+
+/* 카테고리 패널 */
+.cc-panel[hidden] { display: none; }
+.cc-panel:focus { outline: none; }
+.cat-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+  margin-bottom: 22px;
+}
+.cat-no {
+  font-family: var(--mono);
+  font-size: 30px;
+  line-height: 1;
+  color: var(--gold);
+  letter-spacing: .04em;
+}
+.cat-title {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: .06em;
+  color: var(--ink);
+  margin: 0 0 6px;
+}
+.cat-desc {
+  font-size: 12px;
+  color: var(--dim);
+  line-height: 1.6;
+  margin: 0;
+}
+.cat-block { margin-bottom: 24px; }
+.block-note {
+  font-size: 11.5px;
+  color: var(--dim);
+  line-height: 1.7;
+  margin: 10px 2px 0;
+}
+.cat-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 26px; }
+
+/* 연결 전 항목 — 없는 숫자를 만들지 않고, 무엇이 없는지 적는다 */
+.slot-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+.slot {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 12px 14px;
+  background: var(--surface);
+  font-size: 12.5px;
+}
+.slot-label { color: var(--ink); }
+.slot-note { color: var(--dim); font-size: 11.5px; line-height: 1.6; flex-basis: 100%; }
+
+/* 상태 목록 (정기 자동화 · 운영시트·DB 연동) */
+.status-list { list-style: none; margin: 0; padding: 0; }
+.status-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 12.5px;
+}
+.status-list li:last-child { border-bottom: 0; }
+.status-list span { color: var(--dim); }
+.status-list b { font-weight: 600; color: var(--ink); text-align: right; }
+.status-list b[data-state="ok"] { color: var(--good); }
+.status-list b[data-state="bad"] { color: var(--bad); }
+
+.todo-panel { margin-top: 0; }
+
+.kpi-inline { border: 0; border-radius: 0; }
+.kpis-single { grid-template-columns: minmax(180px, 280px); }
+
+@media (max-width: 860px) {
+  .cc-shell { display: block; }
+  .cc-menu {
+    position: sticky;
+    top: 0;
+    z-index: 10;
+    flex-direction: row;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scroll-snap-type: x proximity;
+    margin: 0 -18px 18px;
+    border-left: 0;
+    border-right: 0;
+    border-radius: 0;
+    background: var(--surface);
+  }
+  .cc-tab {
+    flex: 0 0 auto;
+    width: auto;
+    white-space: nowrap;
+    padding: 13px 14px;
+    border-bottom: 2px solid transparent;
+    scroll-snap-align: start;
+  }
+  .cc-tab[aria-selected="true"] { border-bottom-color: var(--gold); }
+  .cc-tab[aria-selected="true"]::before { display: none; }
+  .cat-no { font-size: 24px; }
+  .cat-title { font-size: 18px; }
+}
+
+@media (max-width: 480px) {
+  .cc-tab { padding: 12px 12px; font-size: 12px; }
+  .cc-tab-no { display: none; }
+  .cat-head { gap: 10px; }
+  .cat-no { display: none; }
+  .kpis-single { grid-template-columns: 1fr; }
+}

@@ -7,6 +7,7 @@
 <title>KORUAL CONTROL CENTER</title>
 <link rel="stylesheet" href="/cc/style.css">
 <link rel="stylesheet" href="/cc/pipeline.css">
+<link rel="stylesheet" href="/cc/menu.css">
 </head>
 <body class="wide">
 <header class="top">
@@ -15,93 +16,378 @@
     <span class="badge" id="sheetSource" title="Google Apps Script가 운영시트에서 읽은 요약">Sheets 확인 중…</span>
     <span class="badge" id="syncState">연결 중…</span>
     <span id="whoami"></span>
-    <a class="ghost link-ghost" id="sheetLink" href="https://docs.google.com/spreadsheets/d/1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s/edit" target="_blank" rel="noopener">운영시트</a>
+    <a class="ghost link-ghost" id="sheetLink" data-sheet-link href="https://docs.google.com/spreadsheets/d/1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s/edit" target="_blank" rel="noopener">운영시트</a>
     <button class="ghost" id="btnLogout" type="button">로그아웃</button>
   </div>
 </header>
 
 <div class="error" id="errorBox" hidden></div>
 
-<section>
-  <h2>오늘 · <span id="todayLabel"></span></h2>
-  <div class="kpis">
-    <dl class="kpi"><dt>주문</dt><dd><span id="kpiTodayOrders">0</span><span>건</span></dd></dl>
-    <dl class="kpi"><dt>매출</dt><dd><span id="kpiTodaySales">0원</span></dd></dl>
-    <dl class="kpi"><dt>공헌이익</dt><dd><span id="kpiTodayMargin">0원</span></dd></dl>
-    <dl class="kpi"><dt>이번 달 매출</dt><dd><span id="kpiMonthSales">0원</span></dd></dl>
-  </div>
-</section>
+<div class="cc-shell">
+  <nav class="cc-menu" id="ccMenu" role="tablist" aria-label="코루알 운영 카테고리" aria-orientation="vertical">
+    <button type="button" class="cc-tab" id="tab-home" role="tab" aria-controls="panel-home" aria-selected="true" data-category-tab="home"><span class="cc-tab-no">01</span><span class="cc-tab-label">홈 · 오늘</span></button>
+    <button type="button" class="cc-tab" id="tab-orders" role="tab" aria-controls="panel-orders" aria-selected="false" tabindex="-1" data-category-tab="orders"><span class="cc-tab-no">02</span><span class="cc-tab-label">주문 · 물류 · 재고</span></button>
+    <button type="button" class="cc-tab" id="tab-finance" role="tab" aria-controls="panel-finance" aria-selected="false" tabindex="-1" data-category-tab="finance"><span class="cc-tab-no">03</span><span class="cc-tab-label">매출 · 결산 · 경비</span></button>
+    <button type="button" class="cc-tab" id="tab-channels" role="tab" aria-controls="panel-channels" aria-selected="false" tabindex="-1" data-category-tab="channels"><span class="cc-tab-no">04</span><span class="cc-tab-label">채널 · 마케팅</span></button>
+    <button type="button" class="cc-tab" id="tab-docs" role="tab" aria-controls="panel-docs" aria-selected="false" tabindex="-1" data-category-tab="docs"><span class="cc-tab-no">05</span><span class="cc-tab-label">자료 · 서류함</span></button>
+    <button type="button" class="cc-tab" id="tab-system" role="tab" aria-controls="panel-system" aria-selected="false" tabindex="-1" data-category-tab="system"><span class="cc-tab-no">06</span><span class="cc-tab-label">시스템 · 보안</span></button>
+  </nav>
 
-<section id="pipeline" aria-labelledby="pipelineTitle">
-  <div class="pipe-head">
-    <h2 id="pipelineTitle">주문 파이프라인</h2>
-    <div class="pipe-head-right">
-      <span class="pipe-scope" id="pipelineScope"></span>
-      <span class="badge" id="pipelineState">불러오는 중…</span>
-    </div>
-  </div>
-  <div class="pipe-board" id="pipelineBoard" aria-live="polite"></div>
-  <div class="pipe-foot">
-    <div class="pipe-todo-head">대표님이 할 일<b id="pipelineTodoCount">—</b></div>
-    <ul class="pipe-todo" id="pipelineTodo"></ul>
-  </div>
-  <div class="panel pipe-invoice" id="invoicePanel" hidden>
-    <div class="pipe-invoice-head">
-      <h3>송장 미등록 <span id="invoiceCount">—</span>건</h3>
-      <p>운영시트 Orders의 배송상태가 ‘출고준비’인데 송장번호가 비어 있는 주문입니다. 번호를 넣고 등록하면 그 행의 송장번호만 바뀝니다(ADMIN 전용, 운영자 BFF 경유).</p>
-    </div>
-    <div class="scroll">
-      <table>
-        <thead><tr><th>주문일</th><th>채널</th><th>주문번호</th><th>SKU</th><th>수량</th><th>배송상태</th><th>송장번호 등록</th></tr></thead>
-        <tbody id="invoiceRows"></tbody>
-      </table>
-    </div>
-    <p id="invoiceStatus" role="status" aria-live="polite"></p>
-  </div>
-  <p class="pipe-note" id="pipelineNote"></p>
-</section>
+  <main class="cc-main" id="ccMain">
 
-<section class="grid2">
-  <div>
-    <h2>대기 견적</h2>
-    <div class="panel scroll">
-      <table>
-        <thead><tr><th>접수일</th><th>호텔/업체</th><th>수량</th><th>금액</th><th>상태</th><th id="quoteReplyHead" hidden>회신</th></tr></thead>
-        <tbody id="recentQuotes"></tbody>
-      </table>
-    </div>
-    <p class="quote-action" id="quoteActionStatus" role="status" aria-live="polite"></p>
-  </div>
-  <div>
-    <h2>재고 경고</h2>
-    <div class="panel">
-      <div class="kpis" style="border:0;background:transparent;gap:12px">
-        <dl class="kpi" style="border:1px solid var(--line);border-radius:3px"><dt>품절/부족</dt><dd><span id="kpiSoldOut">0</span><span>SKU</span></dd></dl>
-        <dl class="kpi" style="border:1px solid var(--line);border-radius:3px"><dt>대기 견적</dt><dd><span id="kpiOpenQuotes">0</span><span>건</span></dd></dl>
+    <!-- 01 홈 · 오늘 -->
+    <section class="cc-panel" id="panel-home" role="tabpanel" aria-labelledby="tab-home" data-category-panel="home" tabindex="0">
+      <div class="cat-head">
+        <span class="cat-no">01</span>
+        <div>
+          <h1 class="cat-title">홈 · 오늘</h1>
+          <p class="cat-desc">오늘 브리핑, 결정대기, 마감 알림, 정기 자동화 상태</p>
+        </div>
       </div>
-    </div>
-  </div>
-</section>
 
-<section>
-  <h2>최근 주문</h2>
-  <div class="panel scroll">
-    <table>
-      <thead><tr><th>주문일</th><th>채널</th><th>주문번호</th><th>SKU</th><th>수량</th><th>결제금액</th><th>배송상태</th></tr></thead>
-      <tbody id="recentOrders"></tbody>
-    </table>
-  </div>
-</section>
+      <section class="cat-block" data-item="briefing">
+        <h2>오늘 브리핑 · <span id="todayLabel"></span></h2>
+        <div class="kpis">
+          <dl class="kpi"><dt>오늘 주문</dt><dd><span id="kpiTodayOrders">0</span><span>건</span></dd></dl>
+          <dl class="kpi"><dt>오늘 매출</dt><dd><span id="kpiTodaySales">0원</span></dd></dl>
+          <dl class="kpi"><dt>공헌이익</dt><dd><span id="kpiTodayMargin">0원</span></dd></dl>
+        </div>
+        <p class="block-note">운영시트 Orders·Dashboard 요약(Apps Script)에서 매일 갱신합니다. 값이 없으면 0 대신 —로 표시합니다.</p>
+      </section>
 
-<section>
-  <h2>최근 업로드</h2>
-  <div class="panel scroll">
-    <table>
-      <thead><tr><th>날짜</th><th>카테고리</th><th>상품명</th><th>상태</th></tr></thead>
-      <tbody id="recentContent"></tbody>
-    </table>
-  </div>
-</section>
+      <div class="grid2">
+        <section class="cat-block" data-item="decisions">
+          <h2>결정 대기 · 대표님이 할 일</h2>
+          <div class="pipe-foot todo-panel">
+            <div class="pipe-todo-head">대표님이 할 일<b id="pipelineTodoCount">—</b></div>
+            <ul class="pipe-todo" id="pipelineTodo"></ul>
+          </div>
+        </section>
+
+        <section class="cat-block" data-item="automation-status">
+          <h2>정기 자동화 상태</h2>
+          <div class="panel">
+            <ul class="status-list">
+              <li><span>운영시트 요약 (Apps Script)</span><b id="autoSheetsState" data-state="">확인 중…</b></li>
+              <li><span>운영자 BFF 세션</span><b id="autoBffState" data-state="">확인 중…</b></li>
+              <li><span>화면 자동 갱신</span><b data-state="ok">2분마다</b></li>
+            </ul>
+          </div>
+        </section>
+      </div>
+
+      <section class="cat-block" data-item="deadlines">
+        <h2>마감 알림</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">마감 알림</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">일정·발주 마감 데이터가 아직 연결되지 않았습니다. 연결되면 여기에 표시됩니다.</span>
+          </li>
+        </ul>
+      </section>
+    </section>
+
+    <!-- 02 주문 · 물류 · 재고 -->
+    <section class="cc-panel" id="panel-orders" role="tabpanel" aria-labelledby="tab-orders" data-category-panel="orders" tabindex="0" hidden>
+      <div class="cat-head">
+        <span class="cat-no">02</span>
+        <div>
+          <h1 class="cat-title">주문 · 물류 · 재고</h1>
+          <p class="cat-desc">채널별 주문·출고, SKU 재고·품절, 송월샵·포장재 발주, B2B 견적·정산</p>
+        </div>
+      </div>
+
+      <section id="pipeline" class="cat-block" data-item="pipeline" aria-labelledby="pipelineTitle">
+        <div class="pipe-head">
+          <h2 id="pipelineTitle">주문 파이프라인</h2>
+          <div class="pipe-head-right">
+            <span class="pipe-scope" id="pipelineScope"></span>
+            <span class="badge" id="pipelineState">불러오는 중…</span>
+          </div>
+        </div>
+        <div class="pipe-board" id="pipelineBoard" aria-live="polite"></div>
+        <div class="panel pipe-invoice" id="invoicePanel" data-item="invoice" hidden>
+          <div class="pipe-invoice-head">
+            <h3>송장 미등록 <span id="invoiceCount">—</span>건</h3>
+            <p>운영시트 Orders의 배송상태가 ‘출고준비’인데 송장번호가 비어 있는 주문입니다. 번호를 넣고 등록하면 그 행의 송장번호만 바뀝니다(ADMIN 전용, 운영자 BFF 경유).</p>
+          </div>
+          <div class="scroll">
+            <table>
+              <thead><tr><th>주문일</th><th>채널</th><th>주문번호</th><th>SKU</th><th>수량</th><th>배송상태</th><th>송장번호 등록</th></tr></thead>
+              <tbody id="invoiceRows"></tbody>
+            </table>
+          </div>
+          <p id="invoiceStatus" role="status" aria-live="polite"></p>
+        </div>
+        <p class="pipe-note" id="pipelineNote"></p>
+      </section>
+
+      <section class="cat-block" data-item="quotes">
+        <h2>대기 견적 · B2B 견적·정산</h2>
+        <div class="panel scroll">
+          <table>
+            <thead><tr><th>접수일</th><th>호텔/업체</th><th>수량</th><th>금액</th><th>상태</th><th id="quoteReplyHead" hidden>회신</th></tr></thead>
+            <tbody id="recentQuotes"></tbody>
+          </table>
+        </div>
+        <p class="quote-action" id="quoteActionStatus" role="status" aria-live="polite"></p>
+      </section>
+
+      <section class="cat-block" data-item="inventory">
+        <h2>재고 경고 · SKU 재고·품절</h2>
+        <div class="panel">
+          <div class="kpis kpi-inline">
+            <dl class="kpi"><dt>품절/부족</dt><dd><span id="kpiSoldOut">0</span><span>SKU</span></dd></dl>
+            <dl class="kpi"><dt>대기 견적</dt><dd><span id="kpiOpenQuotes">0</span><span>건</span></dd></dl>
+          </div>
+        </div>
+        <p class="block-note">운영시트 Inventory의 품절·부족 SKU(최대 5건)와 B2B 대기 견적 수입니다. 재고 수량 전량은 아직 API에 없습니다.</p>
+      </section>
+
+      <section class="cat-block" data-item="recent-orders">
+        <h2>최근 주문</h2>
+        <div class="panel scroll">
+          <table>
+            <thead><tr><th>주문일</th><th>채널</th><th>주문번호</th><th>SKU</th><th>수량</th><th>결제금액</th><th>배송상태</th></tr></thead>
+            <tbody id="recentOrders"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="cat-block" data-item="supplier-orders">
+        <h2>송월샵 · 포장재 발주</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">발주 현황</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">송월샵·포장재 발주 API가 아직 연결되지 않았습니다. 지금은 운영시트에서 확인합니다.</span>
+          </li>
+        </ul>
+      </section>
+    </section>
+
+    <!-- 03 매출 · 결산 · 경비 -->
+    <section class="cc-panel" id="panel-finance" role="tabpanel" aria-labelledby="tab-finance" data-category-panel="finance" tabindex="0" hidden>
+      <div class="cat-head">
+        <span class="cat-no">03</span>
+        <div>
+          <h1 class="cat-title">매출 · 결산 · 경비</h1>
+          <p class="cat-desc">일일 매출·매입, 월별 손익, 고정지출(구독·호스팅), 사업용 카드·부가세 매입 증빙</p>
+        </div>
+      </div>
+
+      <section class="cat-block" data-item="monthly-sales">
+        <h2>이번 달 매출</h2>
+        <div class="kpis kpis-single">
+          <dl class="kpi"><dt>이번 달 매출</dt><dd><span id="kpiMonthSales">0원</span></dd></dl>
+        </div>
+        <p class="block-note">운영시트 summary의 이번 달 결제금액 합계입니다.</p>
+      </section>
+
+      <section class="cat-block" data-item="daily-sales">
+        <h2>일일 매출 · 매입</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">오늘 매출 · 공헌이익</span>
+            <span class="pill tone-info">홈 · 오늘</span>
+            <span class="slot-note">오늘 주문·매출·공헌이익은 <a href="#home">홈 · 오늘</a> 브리핑에 표시됩니다.</span>
+          </li>
+          <li class="slot">
+            <span class="slot-label">오늘 매입</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">매입 데이터가 아직 연결되지 않았습니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="cat-block" data-item="monthly-pnl">
+        <h2>월별 손익</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">월별 손익</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">월별 손익 API가 아직 연결되지 않았습니다. 지금은 운영시트에서 확인합니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="cat-block" data-item="fixed-costs">
+        <h2>고정지출(구독 · 호스팅)</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">고정지출</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">구독·호스팅 고정지출 데이터가 아직 연결되지 않았습니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="cat-block" data-item="card-vat">
+        <h2>사업용 카드 · 부가세 매입 증빙</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">매입 증빙</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">사업용 카드·부가세 매입 증빙 자료가 아직 연결되지 않았습니다.</span>
+          </li>
+        </ul>
+      </section>
+    </section>
+
+    <!-- 04 채널 · 마케팅 -->
+    <section class="cc-panel" id="panel-channels" role="tabpanel" aria-labelledby="tab-channels" data-category-panel="channels" tabindex="0" hidden>
+      <div class="cat-head">
+        <span class="cat-no">04</span>
+        <div>
+          <h1 class="cat-title">채널 · 마케팅</h1>
+          <p class="cat-desc">자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적</p>
+        </div>
+      </div>
+
+      <section class="cat-block" data-item="channel-products">
+        <h2>상품 상태 · 최근 업로드</h2>
+        <div class="panel scroll">
+          <table>
+            <thead><tr><th>날짜</th><th>카테고리</th><th>상품명</th><th>상태</th></tr></thead>
+            <tbody id="recentContent"></tbody>
+          </table>
+        </div>
+        <p class="block-note">운영시트 Content(또는 Products) 탭의 최근 업로드·상태입니다. 자사몰·스마트스토어·그립의 실시간 상품 상태는 아직 연결되지 않았습니다.</p>
+      </section>
+
+      <section class="cat-block" data-item="threads-partners">
+        <h2>쓰레드 · 쿠팡파트너스 실적</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">쓰레드·쿠팡파트너스</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">쓰레드 게시·쿠팡파트너스 실적 데이터가 아직 연결되지 않았습니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <div class="cat-links">
+        <a class="ghost link-ghost" href="/operator.html">운영 콘솔 열기</a>
+        <a class="ghost link-ghost" data-sheet-link href="https://docs.google.com/spreadsheets/d/1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s/edit" target="_blank" rel="noopener">운영시트 열기</a>
+      </div>
+    </section>
+
+    <!-- 05 자료 · 서류함 -->
+    <section class="cc-panel" id="panel-docs" role="tabpanel" aria-labelledby="tab-docs" data-category-panel="docs" tabindex="0" hidden>
+      <div class="cat-head">
+        <span class="cat-no">05</span>
+        <div>
+          <h1 class="cat-title">자료 · 서류함</h1>
+          <p class="cat-desc">사업자 서류함(등록증·통신판매·납세증명 등), 거래처 연락처, B2B 제안서·견적 양식</p>
+        </div>
+      </div>
+
+      <section class="cat-block" data-item="business-docs">
+        <h2>사업자 서류함</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">등록증 · 통신판매 · 납세증명 등</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">서류함 화면이 아직 연결되지 않았습니다. 지금은 운영시트·드라이브에서 확인합니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="cat-block" data-item="contacts">
+        <h2>거래처 연락처</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">거래처 연락처</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">거래처 연락처 데이터가 아직 연결되지 않았습니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="cat-block" data-item="b2b-templates">
+        <h2>B2B 제안서 · 견적 양식</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">제안서·견적 양식</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">B2B 제안서·견적 양식 보관함이 아직 연결되지 않았습니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <div class="cat-links">
+        <a class="ghost link-ghost" data-sheet-link href="https://docs.google.com/spreadsheets/d/1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s/edit" target="_blank" rel="noopener">운영시트 열기</a>
+      </div>
+    </section>
+
+    <!-- 06 시스템 · 보안 -->
+    <section class="cc-panel" id="panel-system" role="tabpanel" aria-labelledby="tab-system" data-category-panel="system" tabindex="0" hidden>
+      <div class="cat-head">
+        <span class="cat-no">06</span>
+        <div>
+          <h1 class="cat-title">시스템 · 보안</h1>
+          <p class="cat-desc">자동실행 스케줄, 토큰·비밀번호 보관, 활동 로그, 운영시트·DB 연동</p>
+        </div>
+      </div>
+
+      <section class="cat-block" data-item="automation-schedule">
+        <h2>자동실행 스케줄</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">정기 자동실행 목록</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">자동실행 스케줄 목록 API가 아직 연결되지 않았습니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="cat-block" data-item="secrets">
+        <h2>토큰 · 비밀번호 보관</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">운영자 세션</span>
+            <span class="pill tone-ok">적용됨</span>
+            <span class="slot-note">httpOnly 세션 쿠키(__Host-korual_op)로만 유지하고, 브라우저 저장소(localStorage·sessionStorage)에 토큰을 남기지 않습니다.</span>
+          </li>
+          <li class="slot">
+            <span class="slot-label">비밀번호·토큰 금고</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">금고 목록 화면 연동은 아직 없습니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="cat-block" data-item="audit-log">
+        <h2>활동 로그</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">운영자 활동 로그</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">활동 로그 조회 화면이 아직 연결되지 않았습니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="cat-block" data-item="sheet-db">
+        <h2>운영시트 · DB 연동</h2>
+        <div class="panel">
+          <ul class="status-list">
+            <li><span>운영시트 요약 (Apps Script)</span><b id="systemSheetsState" data-state="">확인 중…</b></li>
+            <li><span>운영자 BFF 세션 (Supabase)</span><b id="systemBffState" data-state="">확인 중…</b></li>
+            <li><span>데이터 경로</span><b data-state="ok">/api/operator (BFF)</b></li>
+          </ul>
+        </div>
+      </section>
+
+      <div class="cat-links">
+        <a class="ghost link-ghost" href="/operator.html">운영 콘솔 열기</a>
+        <a class="ghost link-ghost" data-sheet-link href="https://docs.google.com/spreadsheets/d/1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s/edit" target="_blank" rel="noopener">운영시트 열기</a>
+      </div>
+    </section>
+
+  </main>
+</div>
 
 <footer>
   <span>KORUAL CONTROL CENTER · 운영자 BFF(세션 인증)</span>
@@ -110,6 +396,7 @@
 
 <script src="/cc/config.js"></script>
 <script src="/cc/app.js"></script>
+<script type="module" src="/cc/menu.js"></script>
 <script type="module" src="/cc/pipeline.js"></script>
 </body>
 </html>
