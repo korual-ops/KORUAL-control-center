@@ -14,8 +14,11 @@ const testFiles = readdirSync(path.join(PLATFORM, 'test'))
   .sort()
   .map((f) => `test/${f}`);
 
+// Node 24 defaults the test reporter to `spec` (ℹ/✔ lines) instead of TAP.
+// Pin TAP so the per-file coverage table below parses the same on Node 22 and 24.
 const args = [
   '--test',
+  '--test-reporter=tap',
   '--experimental-test-coverage',
   '--test-coverage-lines=90',
   '--test-coverage-branches=75',
