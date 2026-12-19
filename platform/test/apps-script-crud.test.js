@@ -311,14 +311,19 @@ test('listMacros returns the allowlisted macros and unknown macros are 400', asy
 });
 
 test('dailySnapshot macro updates today\'s existing Daily row instead of appending a duplicate', async () => {
+  /* The macro keys the Daily row on the KST date at run time, so the fixture
+   * must use today's KST date rather than a fixed calendar day. */
+  const kst = new Date(Date.now() + 9 * 3600 * 1000);
+  const today = kst.toISOString().slice(0, 10);
   const daily = createSheet('Daily', ['날짜', '주문건수', '매출', '공헌이익', '품절SKU', '미회신견적', '콘텐츠게시', '결정대기', '전일 대비 매출'], [
-    ['2026-12-18', '0', '0', '0', '9', '9', '9', '9', '']
+    [today, '0', '0', '0', '9', '9', '9', '9', '']
   ]);
   const log = createSheet('Automation Log', ['Timestamp', 'Action', 'Status', 'Detail'], []);
   const runtime = await createRuntime({ sheets: { Daily: daily, 'Automation Log': log } });
   const res = runtime.call('runMacro', { name: 'dailySnapshot' });
   assert.equal(res.ok, true);
   assert.equal(res.macro, 'dailySnapshot');
+  assert.equal(res.date, today);
   assert.equal(res.row, 2);
   assert.equal(daily.getLastRow(), 2);
   const row = daily.getRange(2, 1, 1, 8).getDisplayValues()[0];
