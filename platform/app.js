@@ -9,6 +9,9 @@
   var META = window.KORUAL_META || window.KORUAL_SUPERAPP_META;
   if (!META) return;
   var CFG = window.KORUAL_CONFIG || META.config || {};
+  var SCHEMA = window.KORUAL_SCHEMA || null;
+  var CORE = window.KORUAL_SUPERAPP_CORE || null;
+  if (SCHEMA) { var configCheck = SCHEMA.validateConfig(META); if (!configCheck.ok && window.console) console.error('[KORUAL schema] config invalid:', configCheck.errors); }
   var root = document.getElementById('ksSuperapp');
   if (!root) return;
 
@@ -29,6 +32,12 @@
     promoIndex: 0, compareOpen: false, notifOpen: false, diffOnly: false,
     api: { status: 'checking', detail: '확인 중', at: '', version: '' },
   };
+  if (SCHEMA) {
+    var clean = SCHEMA.sanitizeStoredState(META, { lang: state.lang, role: state.role, filters: state.filters, favorites: state.favorites, compare: state.compare, recent: state.recent, savedConditions: state.savedConditions, parsed: state.parsed });
+    state.lang = clean.value.lang; state.role = clean.value.role; state.filters = clean.value.filters;
+    state.favorites = clean.value.favorites; state.compare = clean.value.compare; state.recent = clean.value.recent;
+    state.savedConditions = clean.value.savedConditions; state.parsed = clean.value.parsed;
+  }
   if (!META.locales[state.lang]) state.lang = 'ko';
   var suggestTimer = null;
 
@@ -80,85 +89,24 @@
   }
   function saveDraft(text) {
     var title = String(text || '').trim().slice(0, 90) || '요청 초안';
-    state.drafts = [{ id: 'd' + Date.now(), title: title, status: 'DRAFT', at: nowLabel() }].concat(state.drafts).slice(0, 10);
+    var now = nowLabel();
+    if (META.validationRules && META.validationRules.duplicateProtection) {
+      var existing = state.drafts.filter(function (d) { return d && d.title === title; })[0];
+      if (existing) { existing.at = now; existing.status = 'DRAFT'; state.drafts = [existing].concat(state.drafts.filter(function (d) { return d !== existing; })).slice(0, 10); write('ks_requests', state.drafts); return; }
+    }
+    state.drafts = [{ id: 'd' + Date.now(), title: title, status: 'DRAFT', at: now }].concat(state.drafts).slice(0, 10);
     write('ks_requests', state.drafts);
   }
 
   /* ---------- Natural language → structured conditions (rule-based fallback) ---------- */
-  function nextWeekday(target) {
-    var now = new Date(); var day = now.getDay(); var diff = (target - day + 7) % 7; if (diff === 0) diff = 7;
-    var d = new Date(now.getTime()); d.setDate(now.getDate() + diff);
-    return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
-  }
-  function parseQuery(text) {
-    var q = String(text || '').trim();
-    var out = { raw: q, category: null, serviceId: null, location: null, date: null, time: null, maxBudget: null, currency: 'KRW', intent: 'search', missing: [] };
-    if (!q) { out.missing.push('query'); return out; }
-    var low = q.toLowerCase();
-    var dayMap = { '일요일': 0, '월요일': 1, '화요일': 2, '수요일': 3, '목요일': 4, '금요일': 5, '토요일': 6, 'sunday': 0, 'monday': 1, 'tuesday': 2, 'wednesday': 3, 'thursday': 4, 'friday': 5, 'saturday': 6 };
-    Object.keys(dayMap).forEach(function (k) { if (low.indexOf(k) >= 0 && !out.date) out.date = nextWeekday(dayMap[k]); });
-    if (/오전|아침|am\b/i.test(q)) out.time = '오전';
-    else if (/오후|낮|pm\b/i.test(q)) out.time = '오후';
-    else if (/저녁|night/i.test(q)) out.time = '저녁';
-    var m = q.match(/(\d[\d,]*)\s*만\s*원/); if (m) out.maxBudget = Number(m[1].replace(/,/g, '')) * 10000;
-    if (!out.maxBudget && (m = q.match(/(\d[\d,]*)\s*원/))) out.maxBudget = Number(m[1].replace(/,/g, ''));
-    var locs = ['영종도', '인천', '서울', '부산', '제주', '송도', '해운대', '운서동', '중산동', '영종동'];
-    for (var i = 0; i < locs.length; i += 1) { if (q.indexOf(locs[i]) >= 0) { out.location = locs[i] === '운서동' || locs[i] === '중산동' || locs[i] === '영종동' ? '인천 영종도' : locs[i]; break; } }
-    if (!out.location) { var lm = q.match(/([가-힣A-Za-z]{2,8}(?:시|도|구|동))\s*(?:에서|근처|주변)?/); if (lm && !/서비스|가능한|토요일|일요일/.test(lm[1])) out.location = lm[1]; }
-    var matchedService = null;
-    META.categories.forEach(function (c) { (c.services || []).forEach(function (s) { if (!matchedService && (q.indexOf(s.ko) >= 0 || (s.en && low.indexOf(s.en.toLowerCase()) >= 0))) matchedService = { cat: c, svc: s }; }); });
-    if (!matchedService) { for (var c = 0; c < META.categories.length; c += 1) { var cat = META.categories[c]; if (q.indexOf(loc(cat.name)) >= 0 || (cat.keywords || []).some(function (k) { return q.indexOf(k) >= 0; })) { matchedService = { cat: cat, svc: null }; break; } } }
-    if (matchedService) { out.category = matchedService.cat.id; out.serviceId = matchedService.svc ? matchedService.svc.id : null; }
-    if (/비교|견적|찾아|추천|알려|가능한/.test(q)) out.intent = 'compare';
-    if (!out.category) out.missing.push('category');
-    if (!out.location) out.missing.push('location');
-    if (!out.date) out.missing.push('date');
-    return out;
-  }
-
-  /* ---------- Recommendation scoring (configurable weights) ---------- */
-  function totalOf(o) { return (o.extraFee === null || o.extraFee === undefined) ? null : Number(o.price || 0) + Number(o.extraFee || 0); }
-  function scoreOffer(o, parsed) {
-    var offers = META.sampleOffers.map(totalOf).filter(function (v) { return typeof v === 'number'; });
-    var minT = Math.min.apply(null, offers), maxT = Math.max.apply(null, offers);
-    var total = totalOf(o);
-    var normalized = {
-      totalCost: total === null ? 0 : (maxT === minT ? 1 : 1 - (total - minT) / (maxT - minT)),
-      conditionMatch: (parsed && parsed.category ? (o.category === parsed.category ? 1 : 0) : 0.6) + (parsed && parsed.maxBudget && total !== null ? (total <= parsed.maxBudget ? 0.1 : -0.2) : 0),
-      trust: Math.min(1, (o.rating / 5) * (0.6 + 0.4 * Math.min(1, Math.log((o.reviews || 0) + 1) / Math.log(100)))),
-      schedule: parsed && parsed.time && String(o.schedule).indexOf(parsed.time) >= 0 ? 1 : (parsed && parsed.date ? 0.4 : 0.7),
-      distance: Math.max(0, 1 - (o.distanceKm || 0) / 20),
-      cancellation: o.cancellable ? 1 : 0,
-      response: Math.max(0, 1 - (o.responseMinutes || 60) / 120),
-      completeness: (o.completeness || 0) / 100,
-    };
-    normalized.conditionMatch = Math.max(0, Math.min(1, normalized.conditionMatch));
-    var totalScore = 0; var reasons = [];
-    META.recommendationWeights.forEach(function (w) { var v = normalized[w.id] || 0; totalScore += v * w.weight; if (v >= 0.75) reasons.push(w.label); });
-    return { score: Math.round(totalScore), reasons: reasons.slice(0, 3), normalized: normalized };
-  }
-
+  function parseQuery(text) { return CORE ? CORE.parseQuery(text, META, state.lang) : { raw: String(text || '').trim(), category: null, serviceId: null, location: null, date: null, time: null, maxBudget: null, currency: 'KRW', intent: 'search', missing: ['query'] }; }
+  function totalOf(o) { return CORE ? CORE.totalOf(o) : ((o && o.extraFee !== null && o.extraFee !== undefined) ? Number(o.price || 0) + Number(o.extraFee || 0) : null); }
+  function scoreOffer(o, parsed) { return CORE ? CORE.scoreOffer(o, parsed, META) : { score: 0, reasons: [], normalized: {} }; }
   function filteredOffers() {
-    var parsed = state.parsed;
-    var f = state.filters;
-    var list = META.sampleOffers.filter(function (o) {
-      if (state.domain !== 'all' && o.category !== state.domain) return false;
-      if (parsed && parsed.category && o.category !== parsed.category) return false;
-      if (parsed && parsed.serviceId && o.serviceId && parsed.serviceId !== o.serviceId && o.serviceId !== 'hotelgoods') return false;
-      if (f.minPrice !== '' && Number(o.price) < Number(f.minPrice)) return false;
-      if (f.maxPrice !== '' && Number(o.price) > Number(f.maxPrice)) return false;
-      if (f.minRating !== '' && Number(o.rating) < Number(f.minRating)) return false;
-      if (f.maxDistance !== '' && Number(o.distanceKm) > Number(f.maxDistance)) return false;
-      return true;
-    }).map(function (o) { return Object.assign({}, o, { _score: scoreOffer(o, parsed) }); });
-    return list.sort(function (a, b) {
-      if (state.sort === 'price') return (totalOf(a) === null ? Infinity : totalOf(a)) - (totalOf(b) === null ? Infinity : totalOf(b));
-      if (state.sort === 'rating') return b.rating - a.rating;
-      if (state.sort === 'distance') return a.distanceKm - b.distanceKm;
-      if (state.sort === 'schedule') return String(a.schedule).localeCompare(String(b.schedule));
-      return b._score.score - a._score.score;
-    });
+    if (!CORE) return [];
+    return CORE.filterOffers(META.sampleOffers, { domain: state.domain, parsed: state.parsed, filters: state.filters, sort: state.sort, meta: META, schema: SCHEMA });
   }
+
   function suggestions(q) {
     q = String(q || '').trim().toLowerCase(); if (!q) return [];
     var out = [];
@@ -178,7 +126,8 @@
   /* ---------- API health ---------- */
   var apiTimer = null;
   function checkApi() {
-    state.api = { status: 'checking', detail: t('checking'), at: '' }; renderApi();
+    state.api = { status: 'checking', detail: t('checking'), at: '', version: '' }; renderApi();
+    if (typeof fetch !== 'function') { state.api = { status: 'error', detail: t('needsCheck'), at: nowLabel(), version: '' }; renderApi(); return; }
     if (apiTimer) clearTimeout(apiTimer);
     var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     apiTimer = setTimeout(function () { if (ctrl) ctrl.abort(); }, META.api.timeoutMs || 8000);
@@ -237,11 +186,16 @@
       '<div class="ks-promo-actions"><button class="ks-btn ks-btn-sm" type="button" data-ks="promo-go">' + esc(p.action) + '</button><span class="ks-promo-nav"><button type="button" data-ks="promo-prev" aria-label="이전">‹</button><button type="button" data-ks="promo-next" aria-label="다음">›</button></span></div></div>' +
       '<div class="ks-promo-image"><img src="' + esc(p.image) + '" alt="' + esc(p.title) + '" loading="lazy" decoding="async" /></div></section>';
   }
+  function categorySummary(c) {
+    var list = c.services || []; var counts = { available: 0, inquiry: 0, planned: 0 };
+    list.forEach(function (s) { if (counts[s.status] !== undefined) counts[s.status] += 1; });
+    return '<div class="ks-cat-summary"><span>' + esc(t('available')) + ' ' + counts.available + '</span><span>' + esc(t('inquiry')) + ' ' + counts.inquiry + '</span><span>' + esc(t('planned')) + ' ' + counts.planned + '</span><span class="ks-muted">' + list.length + ' services</span></div>';
+  }
   function categoriesHtml() {
     return '<section class="ks-section" aria-labelledby="ksCatTitle"><div class="ks-section-head"><h3 id="ksCatTitle">' + esc(t('categories')) + '</h3><button type="button" class="ks-btn ks-btn-ghost ks-btn-sm" data-ks="domain" data-domain="all">' + esc(t('viewAll')) + '</button></div>' +
       '<div class="ks-cat-grid">' + META.categories.map(function (c) {
         return '<article class="ks-cat-card" data-cat="' + esc(c.id) + '"><div class="ks-cat-media"><img src="' + esc(c.image) + '" alt="' + esc(loc(c.name)) + '" loading="lazy" decoding="async" width="640" height="480" /></div><div class="ks-cat-body">' +
-          '<div class="ks-cat-title"><h4>' + esc(loc(c.name)) + '</h4>' + badge(c.status) + '</div><p class="ks-cat-desc">' + esc(loc(c.description)) + '</p><div class="ks-chips">' +
+          '<div class="ks-cat-title"><h4>' + esc(loc(c.name)) + '</h4>' + badge(c.status) + '</div><p class="ks-cat-desc">' + esc(loc(c.description)) + '</p>' + categorySummary(c) + '<div class="ks-chips">' +
           (c.services || []).map(function (s) { return '<button type="button" class="ks-chip' + (s.status === 'planned' ? ' is-planned' : '') + '" data-ks="service" data-service="' + esc(s.id) + '" data-cat="' + esc(c.id) + '" title="' + esc(statusLabel(s.status)) + '">' + esc(svcName(s)) + ' ' + badge(s.status) + '</button>'; }).join('') + '</div></div></article>';
       }).join('') + '</div></section>';
   }
@@ -269,7 +223,7 @@
           '<div class="ks-offer-actions"><button class="ks-btn ks-btn-sm" type="button" data-ks="compare" data-offer="' + esc(o.id) + '">' + esc(selected ? t('inCompare') : t('addCompare')) + '</button>' +
           '<button class="ks-btn ks-btn-ghost ks-btn-sm ks-fav' + (fav ? ' is-active' : '') + '" type="button" data-ks="fav" data-offer="' + esc(o.id) + '" aria-pressed="' + (fav ? 'true' : 'false') + '">' + (fav ? '♥' : '♡') + ' ' + esc(t('favorites')) + '</button>' +
           '<button class="ks-btn ks-btn-ghost ks-btn-sm" type="button" data-ks="offer-request" data-offer="' + esc(o.id) + '">' + esc(t('request')) + '</button></div></article>';
-      }).join('') + '</div>' : '<div class="ks-empty">' + esc(t('confirmNeeded')) + ' · ' + esc(t('sampleNote')) + '</div>') + '</section>';
+      }).join('') + '</div>' : '<div class="ks-empty">' + esc(t('confirmNeeded')) + ' · ' + esc(t('sampleNote')) + '<div style="margin-top:10px"><button type="button" class="ks-btn ks-btn-ghost ks-btn-sm" data-ks="clear-parsed">' + esc(t('reset')) + '</button></div></div>') + '</section>';
   }
   function personalHtml() {
     return '<section class="ks-section ks-two-col" aria-label="' + esc(t('personalization')) + '"><div class="ks-panel" id="ksFavoritesPanel"><h3>' + esc(t('favorites')) + '</h3>' +
@@ -338,7 +292,7 @@
     var focusId = document.activeElement && document.activeElement.id;
     root.innerHTML = headerHtml() + notifHtml() + quickCategoriesHtml() + promoHtml() + parsedHtml() + categoriesHtml() + offersHtml() + personalHtml() + requestsHtml() + statusHtml() + compareBarHtml() + compareModalHtml() + footerHtml();
     renderApi(); bind();
-    if (focusId === 'ksSearchInput') { var inp = document.getElementById('ksSearchInput'); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); } }
+    if (focusId === 'ksSearchInput') { var inp = document.getElementById('ksSearchInput'); if (inp) { inp.focus(); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {} } }
   }
   function bind() {
     var lang = document.getElementById('ksLang'); if (lang) lang.addEventListener('change', function () { state.lang = lang.value; write('ks_lang', state.lang); document.documentElement.lang = state.lang; renderAll(); });
@@ -365,7 +319,9 @@
       e.preventDefault();
       var q = input.value.trim(); if (!q) { input.focus(); return; }
       state.query = q; addRecent(q);
-      state.parsed = parseQuery(q); state.parsedSource = 'rule-based';
+      state.parsed = parseQuery(q);
+      if (SCHEMA && !SCHEMA.validateParsedCondition(state.parsed).ok) { state.parsed = null; toast(t('confirmNeeded')); }
+      state.parsedSource = 'rule-based';
       write('ks_parsed', state.parsed);
       if (state.parsed.category) state.domain = 'all';
       renderAll();
@@ -405,6 +361,13 @@
   }
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (state.compareOpen || state.notifOpen)) { state.compareOpen = false; state.notifOpen = false; renderAll(); } });
 
+  window.KORUAL_SUPERAPP_CORE = { parseQuery: parseQuery, scoreOffer: scoreOffer, totalOf: totalOf, filteredOffers: filteredOffers, filterOffers: CORE ? CORE.filterOffers : null, saveDraft: saveDraft };
   root.innerHTML = '<div class="ks-skeleton" style="height:44px;margin:16px 0"></div><div class="ks-skeleton" style="height:150px;margin-bottom:20px"></div><div class="ks-skeleton" style="height:220px"></div>';
-  setTimeout(function () { renderAll(); checkApi(); }, 0);
+  setTimeout(function () {
+    try { renderAll(); } catch (e) {
+      if (window.console) console.error('[KORUAL render]', e);
+      root.innerHTML = '<div class="ks-empty">KORUAL 서비스를 불러오지 못했어요. 잠시 후 다시 시도해 주세요.</div>';
+    }
+    try { checkApi(); } catch (e2) { if (window.console) console.error('[KORUAL api]', e2); }
+  }, 0);
 })();
