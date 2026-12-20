@@ -157,6 +157,7 @@ test('the stored row keeps the price snapshot and its retention date', () => {
   assert.equal(record.total_amount, 249000);
   assert.equal(record.unit_amount, 8300);
   assert.equal(record.consent_version, CONSENT_VERSION);
+  assert.equal(CONSENT_VERSION, '2026-12-20');
   assert.equal(record.consented_at, NOW.toISOString());
   assert.equal(record.purge_after, '2027-06-10');
   assert.equal(RETENTION_DAYS, 180);

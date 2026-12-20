@@ -30,15 +30,17 @@
    * they drift, because a consent line that cites a different version than the
    * row records is not consent to the text the person read. */
   const CONSENT = Object.freeze({
-    version: '2026-12-13',
+    version: '2026-12-20',
     purpose: 'B2B 타월 견적 안내 및 주문 상담',
     retention_days: 180
   });
 
   const NOTICE = Object.freeze([
-    { label: '수집 항목', text: '회사명, 담당자 성명, 연락처, 납품 지역, 희망일, 요청 수량, 메모' },
+    { label: '수집 항목', text: '회사·숙소명, 담당자 성명, 연락처(전화), 납품 지역, 희망 납품일(선택), 요청 수량, 요청 내용(선택)' },
     { label: '수집 목적', text: CONSENT.purpose + ' (견적 산정과 납품 일정 확인)' },
-    { label: '보유 기간', text: '접수일로부터 ' + CONSENT.retention_days + '일. 기간이 지나면 파기하며, 종료·취소된 요청은 파기 대상입니다.' },
+    { label: '보유 기간', text: '접수일로부터 ' + CONSENT.retention_days + '일. 기간이 지나면 상태와 관계없이 지체 없이 삭제하며, 상담이 종료·취소된 요청은 그때 바로 삭제합니다.' },
+    { label: '파기 방법', text: '전자적 파일 형태로 저장된 개인정보는 복구할 수 없는 방법으로 삭제합니다.' },
+    { label: '수집하지 않는 것', text: '주민등록번호, 카드·계좌 정보, 상세 주소, 여권 정보는 받지 않습니다. 결제는 이 화면에서 일어나지 않습니다.' },
     { label: '거부 권한', text: '동의를 거부할 수 있습니다. 다만 견적 산정에 필요한 정보이므로 거부하면 견적을 드릴 수 없습니다.' },
     { label: '처리 위탁', text: '저장은 견적 접수 시스템(Supabase, 클라우드 데이터베이스)에 하며, 담당자 외에는 열람하지 않습니다.' },
     { label: '문의처', text: '코루알 개인정보 보호책임자 김양수 · korual@naver.com · 0507-1342-7713' }

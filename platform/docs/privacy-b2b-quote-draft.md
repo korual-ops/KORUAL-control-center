@@ -8,7 +8,7 @@ status: draft
 - 작성: 2026-12-12, KORUAL 운영 보조
 - 목적: `POST /api/b2b-quote`(B2B 타월 견적 접수)와 `platform/product.html`의 견적 폼을 **켜기 전에** 필요한 최소한의 고지·동의 문구를 확정하기 위한 초안
 - 상태: **게시 전 대표 확인 필요.** 이 파일은 초안이며, 확정 전에는 `KORUAL_B2B_QUOTE_ENABLED`를 켜지 않습니다(코드 기본값 `false`).
-- 근거: `platform/lib/b2b-quote.mjs`의 `CONSENT_VERSION = '2026-12-11'`, `CONSENT_PURPOSE`, `RETENTION_DAYS = 180`, 그리고 `platform/db/migrations/20261211_b2b_quote_requests_v1.sql`의 `purge_after`·`purge_expired_b2b_quotes()`
+- 근거: `platform/lib/b2b-quote.mjs`의 `CONSENT_VERSION = '2026-12-20'`, `CONSENT_PURPOSE`, `RETENTION_DAYS = 180`, 그리고 `platform/db/migrations/20261211_b2b_quote_requests_v1.sql`·`20261220_b2b_quote_purge_v2.sql`의 `purge_after`·`purge_expired_b2b_quotes()`
 
 ---
 
@@ -16,7 +16,7 @@ status: draft
 
 > **위 개인정보 수집·이용 안내를 확인했으며, 견적 안내를 위한 수집·이용에 동의합니다. (보유 180일)**
 
-체크박스는 기본 해제 상태이며, 동의하지 않으면 서버가 `CONSENT_REQUIRED`로 저장하지 않습니다. 동의 시점과 문구 버전(`consent_version = 2026-12-11`)이 행에 함께 기록되어, 나중에 "어떤 문구에 동의했는지"를 확인할 수 있습니다.
+체크박스는 기본 해제 상태이며, 동의하지 않으면 서버가 `CONSENT_REQUIRED`로 저장하지 않습니다. 동의 시점과 문구 버전(`consent_version = 2026-12-20`)이 행에 함께 기록되어, 나중에 "어떤 문구에 동의했는지"를 확인할 수 있습니다.
 
 ## 2. 수집·이용 내역
 
@@ -25,8 +25,8 @@ status: draft
 | 수집 항목 | 회사·숙소명, 담당자 성명, 연락처(전화), 납품 지역, 희망 납품일(선택), 요청 수량, 요청 내용(선택) |
 | 수집 목적 | B2B 타월 견적 안내 및 주문 상담 — 단가 산정, 납품 일정 확인, 회신 연락 |
 | 수집하지 않는 것 | 주민등록번호, 계좌·카드 정보, 상세 주소, 여권 정보. 결제는 이 화면에서 발생하지 않습니다. |
-| 보유 기간 | 접수일로부터 **180일** (`purge_after`). 기간이 지나면 파기합니다. |
-| 파기 방법 | `public.purge_expired_b2b_quotes()`가 `purge_after <= 오늘` 이고 상태가 `CLOSED`·`CANCELLED`인 행을 삭제합니다. 진행 중(`REQUESTED`·`CONTACTED`·`QUOTED`·`ORDERED`)인 요청은 상담이 끝날 때까지 보존합니다. |
+| 보유 기간 | 접수일로부터 **180일** (`purge_after`). 기간이 지나면 상태와 관계없이 지체 없이 삭제하며, 상담이 종료·취소된 요청은 그때 바로 삭제합니다. |
+| 파기 방법 | 전자적 파일 형태로 저장된 개인정보는 복구할 수 없는 방법으로 삭제합니다. `public.purge_expired_b2b_quotes()`(`20261220_b2b_quote_purge_v2.sql`)가 `purge_after <= 오늘`이거나 상태가 `CLOSED`·`CANCELLED`인 행을 삭제합니다. |
 | 동의 거부 권한 | 동의를 거부할 수 있습니다. 다만 회사명·연락처가 없으면 견적을 산정해 회신할 수 없습니다. |
 | 처리 위탁 | 저장: Supabase(Postgres). 접근 권한은 서비스 역할 키를 가진 서버(BFF)와 운영자 콘솔의 ADMIN·MANAGER에게만 있습니다. 테이블은 RLS를 켜고 정책을 두지 않아 anon/authenticated 키로는 읽을 수 없습니다. |
 | 문의처 | **확정 필요** — 대표 연락처·이메일을 게시 문구에 넣어야 합니다. |
