@@ -93,7 +93,19 @@ test('the consent block matches the version the server stores with the quote', (
       html.includes('<th scope="row">' + line.label + '</th>'),
       `개인정보 수집·이용 안내에 '${line.label}' 행이 없습니다`
     );
+    assert.ok(
+      html.includes('<th scope="row">' + line.label + '</th><td>' + line.text + '</td>'),
+      `개인정보 수집·이용 안내 '${line.label}' 행의 문구가 스크립트와 다릅니다`
+    );
   }
+  const byLabel = Object.fromEntries(block.lines.map((line) => [line.label, line.text]));
+  assert.equal(byLabel['수집 항목'], '회사·숙소명, 담당자 성명, 연락처(전화), 납품 지역, 희망 납품일(선택), 요청 수량, 요청 내용(선택)');
+  assert.match(byLabel['보유 기간'], /상태와 관계없이 지체 없이 삭제/);
+  assert.match(byLabel['보유 기간'], /종료·취소된 요청은 그때 바로 삭제/);
+  assert.match(byLabel['파기 방법'], /복구할 수 없는 방법으로 삭제/);
+  assert.match(byLabel['수집하지 않는 것'], /주민등록번호, 카드·계좌 정보, 상세 주소, 여권 정보/);
+  // The memo field warns against entering sensitive data.
+  assert.match(html, /주민등록번호·카드번호 같은 민감한 정보는 적지 마세요\./);
 });
 
 test('the consent checkbox has a name a screen reader can read', () => {
