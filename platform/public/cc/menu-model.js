@@ -67,9 +67,11 @@ export const CATEGORIES = Object.freeze([
     id: 'channels',
     no: '04',
     label: '채널 · 마케팅',
-    summary: '자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적',
+    summary: '자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적, 와디즈 2027 펀딩·Cafe24 자사몰 점검',
     items: Object.freeze([
       Object.freeze({ key: 'channel-products', label: '상품 상태·최근 업로드', state: 'partial', source: '운영시트 Content(또는 Products) 최근 업로드·상태, 채널별 실시간 상태는 연결 전' }),
+      Object.freeze({ key: 'cafe24-store', label: 'Cafe24 자사몰', state: 'planned', source: '' }),
+      Object.freeze({ key: 'wadiz-funding', label: '와디즈 2027 펀딩', state: 'planned', source: '' }),
       Object.freeze({ key: 'threads-partners', label: '쓰레드·쿠팡파트너스 실적', state: 'planned', source: '' })
     ])
   }),
@@ -77,11 +79,13 @@ export const CATEGORIES = Object.freeze([
     id: 'docs',
     no: '05',
     label: '자료 · 서류함',
-    summary: '사업자 서류함(등록증·통신판매·납세증명 등), 거래처 연락처, B2B 제안서·견적 양식',
+    summary: '사업자 서류함(등록증·통신판매·납세증명 등), 거래처 연락처, B2B 제안서·견적 양식, KORUAL_CLOUD 드라이브 허브',
     items: Object.freeze([
       Object.freeze({ key: 'business-docs', label: '사업자 서류함(등록증·통신판매·납세증명 등)', state: 'planned', source: '' }),
+      Object.freeze({ key: 'korual-cloud', label: 'KORUAL_CLOUD (구글 드라이브 허브)', state: 'partial', source: 'KORUAL_CLOUD 폴더 링크 — 본인 2계정 전용 · 비민감 사업 문서 17건 · 매일 23:00 자동 동기화(실시간 건수 조회 API는 연결 전)' }),
       Object.freeze({ key: 'contacts', label: '거래처 연락처', state: 'planned', source: '' }),
-      Object.freeze({ key: 'b2b-templates', label: 'B2B 제안서·견적 양식', state: 'planned', source: '' })
+      Object.freeze({ key: 'b2b-templates', label: 'B2B 제안서·견적 양식', state: 'planned', source: '' }),
+      Object.freeze({ key: 'b2b-welcome-kit', label: 'B2B 웰컴키트·작업지시서 초안', state: 'planned', source: '' })
     ])
   }),
   Object.freeze({
