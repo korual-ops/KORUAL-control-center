@@ -91,6 +91,9 @@ test('each item has one of three states and never claims a source it does not ha
   assert.equal(summary.total, keys.length);
   assert.equal(summary.live + summary.partial + summary.planned, summary.total);
   assert.equal(summary.live, 8);
+  assert.equal(summary.partial, 6);
+  assert.equal(summary.planned, 14);
+  assert.equal(summary.total, 28);
   assert.ok(summary.planned > 0);
 });
 
@@ -228,11 +231,80 @@ test('planned items are marked as not connected instead of showing invented numb
     }
   }
   // A planned block must not contain a KPI placeholder that looks like a real number.
-  for (const key of ['deadlines', 'supplier-orders', 'monthly-pnl', 'fixed-costs', 'card-vat', 'threads-partners', 'business-docs', 'contacts', 'b2b-templates', 'automation-schedule', 'audit-log']) {
+  for (const key of ['deadlines', 'supplier-orders', 'monthly-pnl', 'fixed-costs', 'card-vat', 'threads-partners', 'business-docs', 'cafe24-store', 'wadiz-funding', 'contacts', 'b2b-templates', 'b2b-welcome-kit', 'automation-schedule', 'audit-log']) {
     const at = dashboard.indexOf('data-item="' + key + '"');
     const end = dashboard.indexOf('</section>', at);
     const block = dashboard.slice(at, end);
     assert.equal(/class="kpi"/.test(block), false, key + ' must not draw a KPI number');
+  }
+});
+
+test('the channel hub lists Cafe24 and Wadiz honestly with the dated check notes', () => {
+  const channels = categoryById('channels');
+  const byKey = Object.fromEntries(channels.items.map((item) => [item.key, item]));
+  assert.equal(byKey['cafe24-store'].state, 'planned');
+  assert.equal(byKey['wadiz-funding'].state, 'planned');
+
+  const cafe24At = dashboard.indexOf('data-item="cafe24-store"');
+  const cafe24Block = dashboard.slice(cafe24At, dashboard.indexOf('</section>', cafe24At));
+  assert.match(cafe24Block, /리마인드 Me/);
+  assert.match(cafe24Block, /2027-01-20/);
+  assert.match(cafe24Block, /D-30/);
+  // 연동되지 않은 상태를 연결됐다고 적지 않는다.
+  assert.match(cafe24Block, /class="pill tone-muted">준비 중</);
+  assert.match(cafe24Block, /실시간 연동은 아직 없습니다/);
+
+  const wadizAt = dashboard.indexOf('data-item="wadiz-funding"');
+  const wadizBlock = dashboard.slice(wadizAt, dashboard.indexOf('</section>', wadizAt));
+  assert.match(wadizBlock, /준비중\(1\/1 오픈예약 대기\)/);
+  assert.match(wadizBlock, /라이트 7%/);
+  assert.match(wadizBlock, /12\/31/);
+  assert.match(wadizBlock, /클릭 금지/);
+  assert.match(wadizBlock, /class="pill tone-muted">준비 중</);
+  assert.match(channels.summary, /와디즈 2027 펀딩/);
+  assert.match(channels.summary, /Cafe24 자사몰/);
+});
+
+test('the docs hub links KORUAL_CLOUD and states its limits without personal data', async () => {
+  const docs = categoryById('docs');
+  const byKey = Object.fromEntries(docs.items.map((item) => [item.key, item]));
+  assert.equal(byKey['korual-cloud'].state, 'partial');
+  assert.equal(byKey['b2b-welcome-kit'].state, 'planned');
+  assert.match(byKey['korual-cloud'].source, /KORUAL_CLOUD/);
+
+  const cloudId = '1rYwyIhqJWr_EHXQ0s2TieEZiwyGB2cWH';
+  const cloudUrl = 'https://drive.google.com/drive/folders/' + cloudId;
+
+  const cloudAt = dashboard.indexOf('data-item="korual-cloud"');
+  const cloudBlock = dashboard.slice(cloudAt, dashboard.indexOf('</section>', cloudAt));
+  assert.match(cloudBlock, /본인 2계정 전용/);
+  assert.match(cloudBlock, /비민감 사업 문서 17건/);
+  assert.match(cloudBlock, /매일 23:00 자동 동기화/);
+  assert.match(cloudBlock, /실시간 건수 조회 API는 아직 연결되지 않았습니다/);
+  assert.match(cloudBlock, new RegExp('data-cloud-link href="' + cloudUrl + '"'));
+
+  const kitAt = dashboard.indexOf('data-item="b2b-welcome-kit"');
+  const kitBlock = dashboard.slice(kitAt, dashboard.indexOf('</section>', kitAt));
+  assert.match(kitBlock, /승인 전 미발송/);
+  assert.match(kitBlock, /외부 발송·제출 기록은 없습니다/);
+  assert.match(kitBlock, /class="pill tone-muted">준비 중</);
+
+  // 헤더에 KORUAL_CLOUD 바로가기가 있고, config.js의 cloudUrl로 채운다(운영시트 sheetUrl과 같은 패턴).
+  const config = await read('config.js');
+  assert.match(config, new RegExp("cloudUrl:\\s*'" + cloudUrl + "'"));
+  assert.match(dashboard, new RegExp('id="cloudLink" data-cloud-link href="' + cloudUrl + '"'));
+  assert.match(appJs, /querySelectorAll\("\[data-cloud-link\]"\)/);
+  assert.match(appJs, /\$\("#cloudLink"\)/);
+  assert.match(appJs, /KORUAL_CONFIG\.cloudUrl/);
+  assert.match(dashboard, /data-cloud-link[^>]*>KORUAL_CLOUD 열기</);
+});
+
+test('the cc hub ships no email address, phone number or personal case text', async () => {
+  const files = await Promise.all(['menu-model.js', 'config.js', 'dashboard.html', 'app.js'].map(read));
+  for (const text of files) {
+    assert.equal(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/.test(text), false, 'email address in cc files');
+    assert.equal(/01[016789]-?\d{3,4}-?\d{4}/.test(text), false, 'phone number in cc files');
+    assert.equal(/에어코리아|소명|대법원|인사위원회|징계/.test(text), false, 'personal case text in cc files');
   }
 });
 

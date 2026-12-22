@@ -339,6 +339,12 @@
     for (var s = 0; s < sheetLinks.length; s += 1) {
       if (window.KORUAL_CONFIG && window.KORUAL_CONFIG.sheetUrl) sheetLinks[s].href = window.KORUAL_CONFIG.sheetUrl;
     }
+    var cloudLink = $("#cloudLink");
+    if (cloudLink && window.KORUAL_CONFIG && window.KORUAL_CONFIG.cloudUrl) cloudLink.href = window.KORUAL_CONFIG.cloudUrl;
+    var cloudLinks = document.querySelectorAll("[data-cloud-link]");
+    for (var c = 0; c < cloudLinks.length; c += 1) {
+      if (window.KORUAL_CONFIG && window.KORUAL_CONFIG.cloudUrl) cloudLinks[c].href = window.KORUAL_CONFIG.cloudUrl;
+    }
     setStateNode("#autoBffState, #systemBffState", "연결됨", "ok");
     var role = String((capabilities && capabilities.role) || (user && user.role) || "").toUpperCase();
     canReplyQuotes = role === "ADMIN";

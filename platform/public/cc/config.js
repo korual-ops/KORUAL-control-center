@@ -17,5 +17,7 @@ window.KORUAL_CONFIG = {
   appName: 'KORUAL CONTROL CENTER',
   version: '2.0.1',
   //  운영시트 v2 — Apps Script 요약과 같은 시트
-  sheetUrl: 'https://docs.google.com/spreadsheets/d/1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s/edit'
+  sheetUrl: 'https://docs.google.com/spreadsheets/d/1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s/edit',
+  //  KORUAL_CLOUD — 구글 드라이브 허브(본인 2계정 전용, 비민감 사업 문서만)
+  cloudUrl: 'https://drive.google.com/drive/folders/1rYwyIhqJWr_EHXQ0s2TieEZiwyGB2cWH'
 };

@@ -15,7 +15,7 @@ pipeline.js     보드 그리기·자료 조회·송장번호 등록 (모듈 스
 pipeline-model.js  단계 판정·집계 순수 함수 (DOM·네트워크 없음, Node 테스트가 같이 읽는다)
 auth.js         로그인 (POST /api/operator/session)
 app.js          대시보드 (세션 확인 → 견적 조회 → 2분 자동 갱신, 로그아웃)
-config.js       ★ API 주소(apiBase = /api/operator)
+config.js       ★ API 주소(apiBase = /api/operator), 운영시트·KORUAL_CLOUD 링크
 code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않는다
 ```
 
@@ -73,13 +73,14 @@ code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않�
 | 01 | 홈 · 오늘 | 오늘 브리핑(오늘 주문·매출·공헌이익), 결정 대기(대표님이 할 일) | 정기 자동화 상태(일부: Sheets·BFF 연결 표시), 마감 알림 |
 | 02 | 주문 · 물류 · 재고 | 채널별 주문·출고 파이프라인, 송장 출력·등록, B2B 견적·정산(대기 견적 회신), SKU 재고·품절, 최근 주문 | 송월샵·포장재 발주 |
 | 03 | 매출 · 결산 · 경비 | 이번 달 매출 | 일일 매출·매입(일부: 오늘 매출은 홈 · 오늘), 월별 손익, 고정지출(구독·호스팅), 사업용 카드·부가세 매입 증빙 |
-| 04 | 채널 · 마케팅 | — | 상품 상태·최근 업로드(일부: 운영시트 Content/Products), 쓰레드·쿠팡파트너스 실적 |
-| 05 | 자료 · 서류함 | — | 사업자 서류함, 거래처 연락처, B2B 제안서·견적 양식 |
+| 04 | 채널 · 마케팅 | — | 상품 상태·최근 업로드(일부: 운영시트 Content/Products), Cafe24 자사몰(리마인드 Me 2027-01-20 종료 D-30 점검 메모), 와디즈 2027 펀딩(준비중 · 1/1 오픈예약 대기 · 라이트 7% 요금제), 쓰레드·쿠팡파트너스 실적 |
+| 05 | 자료 · 서류함 | — | 사업자 서류함, KORUAL_CLOUD 구글 드라이브 허브(일부: 폴더 링크 · 본인 2계정 전용 · 비민감 사업 문서 17건 · 매일 23:00 자동 동기화, 실시간 건수 API는 연결 전), 거래처 연락처, B2B 제안서·견적 양식, B2B 웰컴키트·작업지시서 초안(승인 전 미발송) |
 | 06 | 시스템 · 보안 | — | 자동실행 스케줄, 토큰·비밀번호 보관(일부: httpOnly 세션 쿠키 적용), 활동 로그, 운영시트·DB 연동(일부: 연결 상태 표시) |
 
 - 카테고리 이름·순서·항목 목록은 `dashboard.html`의 `data-category-tab`·`data-category-panel`·`data-item`과
   `menu-model.js`의 `CATEGORIES`가 같은지 테스트(`platform/test/cc-menu.test.js`)가 확인한다.
 - '홈 · 오늘'의 할 일을 누르면 '주문 · 물류 · 재고' 패널을 연 뒤 해당 단계 카드로 스크롤한다(`window.KorualCcMenu.reveal`).
+- 헤더와 '자료 · 서류함'의 `KORUAL_CLOUD` 링크(`#cloudLink`, `[data-cloud-link]`)는 `config.js`의 `cloudUrl`에서 채운다(운영시트 `sheetUrl`과 같은 방식). `config.js`·`dashboard.html`에는 개인 이메일·전화번호·민감 파일명을 넣지 않는다.
 
 ## 로컬에서 확인
 

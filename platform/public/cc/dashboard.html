@@ -17,6 +17,7 @@
     <span class="badge" id="syncState">연결 중…</span>
     <span id="whoami"></span>
     <a class="ghost link-ghost" id="sheetLink" data-sheet-link href="https://docs.google.com/spreadsheets/d/1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s/edit" target="_blank" rel="noopener">운영시트</a>
+    <a class="ghost link-ghost" id="cloudLink" data-cloud-link href="https://drive.google.com/drive/folders/1rYwyIhqJWr_EHXQ0s2TieEZiwyGB2cWH" target="_blank" rel="noopener">KORUAL_CLOUD</a>
     <button class="ghost" id="btnLogout" type="button">로그아웃</button>
   </div>
 </header>
@@ -241,7 +242,7 @@
         <span class="cat-no">04</span>
         <div>
           <h1 class="cat-title">채널 · 마케팅</h1>
-          <p class="cat-desc">자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적</p>
+          <p class="cat-desc">자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적, 와디즈 2027 펀딩·Cafe24 자사몰 점검</p>
         </div>
       </div>
 
@@ -254,6 +255,28 @@
           </table>
         </div>
         <p class="block-note">운영시트 Content(또는 Products) 탭의 최근 업로드·상태입니다. 자사몰·스마트스토어·그립의 실시간 상품 상태는 아직 연결되지 않았습니다.</p>
+      </section>
+
+      <section class="cat-block" data-item="cafe24-store">
+        <h2>Cafe24 자사몰</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">리마인드 Me 종료 2027-01-20 (D-30)</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">Cafe24 자사몰 주문·상품 실시간 연동은 아직 없습니다(주문은 운영시트에서 확인). 점검 메모: 리마인드 Me가 2027-01-20(수) 종료되면 알림 발송이 모두 중단되므로, 종료 전에 카페24 CRM 기본 기능(자동 알림 메시지·오디언스·메시지 캠페인)으로 옮기고 통계는 엑셀로 내려받아야 합니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="cat-block" data-item="wadiz-funding">
+        <h2>와디즈 2027 펀딩</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">준비중(1/1 오픈예약 대기)</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">2027-01-01 00:00 이후에 '오픈 예약하기'를 눌러야 라이트 7% 요금제(이용 7% + 결제·정산 3% + 99,000원, VAT 별도)가 적용됩니다. 12/31 이전에 누르면 구 요금제(12%)가 적용되니 클릭 금지. 펀딩 실행킷 초안만 있고 외부 제출·예약 클릭은 하지 않았습니다.</span>
+          </li>
+        </ul>
       </section>
 
       <section class="cat-block" data-item="threads-partners">
@@ -279,7 +302,7 @@
         <span class="cat-no">05</span>
         <div>
           <h1 class="cat-title">자료 · 서류함</h1>
-          <p class="cat-desc">사업자 서류함(등록증·통신판매·납세증명 등), 거래처 연락처, B2B 제안서·견적 양식</p>
+          <p class="cat-desc">사업자 서류함(등록증·통신판매·납세증명 등), 거래처 연락처, B2B 제안서·견적 양식, KORUAL_CLOUD 드라이브 허브</p>
         </div>
       </div>
 
@@ -290,6 +313,17 @@
             <span class="slot-label">등록증 · 통신판매 · 납세증명 등</span>
             <span class="pill tone-muted">준비 중</span>
             <span class="slot-note">서류함 화면이 아직 연결되지 않았습니다. 지금은 운영시트·드라이브에서 확인합니다.</span>
+          </li>
+        </ul>
+      </section>
+
+      <section class="cat-block" data-item="korual-cloud">
+        <h2>KORUAL_CLOUD · 구글 드라이브 허브</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">KORUAL_CLOUD</span>
+            <span class="pill tone-info">일부 연결</span>
+            <span class="slot-note">본인 2계정 전용 · 비민감 사업 문서 17건 · 매일 23:00 자동 동기화. 17건은 2026-12-22 기준이고 실시간 건수 조회 API는 아직 연결되지 않았습니다. <a class="ghost link-ghost" data-cloud-link href="https://drive.google.com/drive/folders/1rYwyIhqJWr_EHXQ0s2TieEZiwyGB2cWH" target="_blank" rel="noopener">KORUAL_CLOUD 열기</a></span>
           </li>
         </ul>
       </section>
@@ -316,8 +350,20 @@
         </ul>
       </section>
 
+      <section class="cat-block" data-item="b2b-welcome-kit">
+        <h2>B2B 웰컴키트 · 작업지시서 초안</h2>
+        <ul class="slot-list">
+          <li class="slot">
+            <span class="slot-label">B2B 웰컴키트 제안서 · 위탁제조 작업지시서 초안</span>
+            <span class="pill tone-muted">준비 중</span>
+            <span class="slot-note">초안만 준비되어 승인 전 미발송 상태입니다. B2B 웰컴키트 제안서(2장 + 자수 + 마블 박스 + 감사카드, 24,000원 VAT 별도·최소 30세트)와 와디즈 위탁제조용 작업지시서 초안이 있으며, 외부 발송·제출 기록은 없습니다.</span>
+          </li>
+        </ul>
+      </section>
+
       <div class="cat-links">
         <a class="ghost link-ghost" data-sheet-link href="https://docs.google.com/spreadsheets/d/1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s/edit" target="_blank" rel="noopener">운영시트 열기</a>
+        <a class="ghost link-ghost" data-cloud-link href="https://drive.google.com/drive/folders/1rYwyIhqJWr_EHXQ0s2TieEZiwyGB2cWH" target="_blank" rel="noopener">KORUAL_CLOUD 열기</a>
       </div>
     </section>
 
