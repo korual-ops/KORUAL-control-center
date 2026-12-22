@@ -271,9 +271,9 @@
         description: { ko: '렌터카, 차량 관리·세차·정비, 공항 이동과 운송.', en: 'Rental cars, car care, airport transfer and transport.' },
         image: '/seoul-night.webp', icon: '◇', accent: '#7F7A6C', status: 'inquiry', keywords: ['렌터카', '차량', '세차', '정비', '공항 이동', '운송'],
         services: [
-          { id: 'rentcar2', ko: '렌터카', en: 'Rental car', status: 'planned', prompt: '렌터카 예약' },
+          { id: 'rentalcar', ko: '렌터카', en: 'Rental car', status: 'planned', prompt: '렌터카 예약' },
           { id: 'carcare', ko: '차량 관리·세차·정비', en: 'Car care & wash', status: 'planned', prompt: '차량 관리 서비스' },
-          { id: 'airport_transfer', ko: '공항 이동', en: 'Airport transfer', status: 'inquiry', prompt: '공항 이동 견적을 요청합니다. 출발지·인원·시간을 알려주세요.' },
+          { id: 'airport-transfer', ko: '공항 이동', en: 'Airport transfer', status: 'inquiry', prompt: '공항 이동 견적을 요청합니다. 출발지·인원·시간을 알려주세요.' },
           { id: 'freight', ko: '운송', en: 'Transport', status: 'inquiry', prompt: '운송 조건을 알려주세요. 출발지·도착지·물량을 작성해 주세요.' },
         ],
       },
