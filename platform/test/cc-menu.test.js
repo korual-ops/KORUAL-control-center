@@ -78,7 +78,14 @@ test('each item has one of three states and never claims a source it does not ha
       assert.equal(typeof item.label, 'string');
       assert.equal(typeof item.source, 'string');
       if (item.state === 'planned') {
-        assert.equal(item.source, '', 'planned item must not name a live source: ' + item.key);
+        // 준비 중 항목은 원칙적으로 연결원(source)이 없다.
+        // 예외: wadiz-funding은 화면의 준비 메모를 모델에도 같은 요약으로 둔다(상태는 planned 그대로).
+        if (item.key === 'wadiz-funding') {
+          assert.match(item.source, /실행킷 v3/);
+          assert.match(item.source, /API 연결 전/);
+        } else {
+          assert.equal(item.source, '', 'planned item must not name a live source: ' + item.key);
+        }
       } else {
         assert.ok(item.source.length > 0, 'connected item needs a source: ' + item.key);
       }
@@ -256,11 +263,21 @@ test('the channel hub lists Cafe24 and Wadiz honestly with the dated check notes
 
   const wadizAt = dashboard.indexOf('data-item="wadiz-funding"');
   const wadizBlock = dashboard.slice(wadizAt, dashboard.indexOf('</section>', wadizAt));
-  assert.match(wadizBlock, /준비중\(1\/1 오픈예약 대기\)/);
+  assert.match(wadizBlock, /준비중\(2027-01-01 00:00 이후 오픈 예약 · 12\/31 이전 클릭 금지\)/);
   assert.match(wadizBlock, /라이트 7%/);
   assert.match(wadizBlock, /12\/31/);
   assert.match(wadizBlock, /클릭 금지/);
   assert.match(wadizBlock, /class="pill tone-muted">준비 중</);
+  // 실행킷 v3(2026-12-24): 3단 가격·CPA 게이트·새소식 10건, 알림 250명 가정은 폐기.
+  assert.match(wadizBlock, /59,000 \/ 69,000 \/ 79,000원/);
+  assert.match(wadizBlock, /CPA 테스트 게이트/);
+  assert.match(wadizBlock, /CPA ≤ 2,000원/);
+  assert.match(wadizBlock, /5~10만 원/);
+  assert.match(wadizBlock, /새소식 10건 캘린더/);
+  assert.match(wadizBlock, /알림 250명 가정은 실측과 어긋나 폐기/);
+  assert.match(byKey['wadiz-funding'].source, /59,000 \/ 69,000 \/ 79,000원/);
+  assert.match(byKey['wadiz-funding'].source, /CPA ≤ 2,000원/);
+  assert.match(byKey['wadiz-funding'].source, /새소식 10건/);
   assert.match(channels.summary, /와디즈 2027 펀딩/);
   assert.match(channels.summary, /Cafe24 자사몰/);
 });
@@ -278,7 +295,11 @@ test('the docs hub links KORUAL_CLOUD and states its limits without personal dat
   const cloudAt = dashboard.indexOf('data-item="korual-cloud"');
   const cloudBlock = dashboard.slice(cloudAt, dashboard.indexOf('</section>', cloudAt));
   assert.match(cloudBlock, /본인 2계정 전용/);
-  assert.match(cloudBlock, /비민감 사업 문서 17건/);
+  assert.match(cloudBlock, /비민감 사업 문서 19건/);
+  assert.match(cloudBlock, /19건은 2026-12-23 기준/);
+  assert.equal(/17건/.test(cloudBlock), false, 'stale 17-count note removed from dashboard');
+  assert.equal(/17건/.test(byKey['korual-cloud'].source), false, 'stale 17-count note removed from model');
+  assert.match(byKey['korual-cloud'].source, /비민감 사업 문서 19건\(2026-12-23 기준\)/);
   assert.match(cloudBlock, /매일 23:00 자동 동기화/);
   assert.match(cloudBlock, /실시간 건수 조회 API는 아직 연결되지 않았습니다/);
   assert.match(cloudBlock, new RegExp('data-cloud-link href="' + cloudUrl + '"'));

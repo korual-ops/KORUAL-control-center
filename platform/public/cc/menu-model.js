@@ -71,7 +71,7 @@ export const CATEGORIES = Object.freeze([
     items: Object.freeze([
       Object.freeze({ key: 'channel-products', label: '상품 상태·최근 업로드', state: 'partial', source: '운영시트 Content(또는 Products) 최근 업로드·상태, 채널별 실시간 상태는 연결 전' }),
       Object.freeze({ key: 'cafe24-store', label: 'Cafe24 자사몰', state: 'planned', source: '' }),
-      Object.freeze({ key: 'wadiz-funding', label: '와디즈 2027 펀딩', state: 'planned', source: '' }),
+      Object.freeze({ key: 'wadiz-funding', label: '와디즈 2027 펀딩', state: 'planned', source: '실행킷 v3(2026-12-24) — 4장 3단 가격 59,000 / 69,000 / 79,000원 · 소액 CPA 테스트 게이트(CPA ≤ 2,000원, 5~10만 원) · 새소식 10건 캘린더 · 알림 250명 가정 폐기. 2027-01-01 00:00 이후 오픈 예약(라이트 7% 요금제), API 연결 전' }),
       Object.freeze({ key: 'threads-partners', label: '쓰레드·쿠팡파트너스 실적', state: 'planned', source: '' })
     ])
   }),
@@ -82,7 +82,7 @@ export const CATEGORIES = Object.freeze([
     summary: '사업자 서류함(등록증·통신판매·납세증명 등), 거래처 연락처, B2B 제안서·견적 양식, KORUAL_CLOUD 드라이브 허브',
     items: Object.freeze([
       Object.freeze({ key: 'business-docs', label: '사업자 서류함(등록증·통신판매·납세증명 등)', state: 'planned', source: '' }),
-      Object.freeze({ key: 'korual-cloud', label: 'KORUAL_CLOUD (구글 드라이브 허브)', state: 'partial', source: 'KORUAL_CLOUD 폴더 링크 — 본인 2계정 전용 · 비민감 사업 문서 17건 · 매일 23:00 자동 동기화(실시간 건수 조회 API는 연결 전)' }),
+      Object.freeze({ key: 'korual-cloud', label: 'KORUAL_CLOUD (구글 드라이브 허브)', state: 'partial', source: 'KORUAL_CLOUD 폴더 링크 — 본인 2계정 전용 · 비민감 사업 문서 19건(2026-12-23 기준) · 매일 23:00 자동 동기화(실시간 건수 조회 API는 연결 전)' }),
       Object.freeze({ key: 'contacts', label: '거래처 연락처', state: 'planned', source: '' }),
       Object.freeze({ key: 'b2b-templates', label: 'B2B 제안서·견적 양식', state: 'planned', source: '' }),
       Object.freeze({ key: 'b2b-welcome-kit', label: 'B2B 웰컴키트·작업지시서 초안', state: 'planned', source: '' })
@@ -127,6 +127,21 @@ export function resolveRoute(hash) {
 export function categoryItemKeys(id) {
   const category = categoryById(id);
   return category ? category.items.map((item) => item.key) : [];
+}
+
+/**
+ * `/api/version` 응답을 헤더 커밋 배지 문구로 바꾼다. 예: `main b61cb32`.
+ * 응답이 없거나 `ok !== true`이거나 커밋이 7자리 이상 hex가 아니면 빈 문자열.
+ * (커밋이 `unknown`이면 배지에 보여 줄 배포 정체성이 없다.)
+ */
+export function versionLabel(json) {
+  if (!json || typeof json !== 'object' || json.ok !== true) return '';
+  const commit = String(json.commit == null ? '' : json.commit).trim().toLowerCase();
+  if (!/^[0-9a-f]{7,40}$/.test(commit)) return '';
+  const short = commit.slice(0, 7);
+  const ref = String(json.ref == null ? '' : json.ref).trim();
+  const safeRef = /^[A-Za-z0-9._/-]{1,64}$/.test(ref) ? ref : '';
+  return safeRef ? safeRef + ' ' + short : short;
 }
 
 /** 연결 상태별 항목 수. 화면·보고에서 "연결된 것"과 "준비 중"을 셀 때 쓴다. */
