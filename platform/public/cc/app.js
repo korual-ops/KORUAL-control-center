@@ -9,6 +9,8 @@
  * 아직 이 배포에 연결되지 않아 "—"로 두고 그 사실을 화면에 적는다.
  * 없는 숫자를 0으로 보여 주지 않는다.
  */
+import { versionLabel } from './menu-model.js';
+
 (function () {
   "use strict";
 
@@ -394,6 +396,33 @@
     refresh();
     setInterval(refresh, 120000); // 2분마다 자동 갱신
   }
+
+  /* 헤더 커밋 배지 — `/api/version`이 알려 주는 실제 배포 커밋(예: main b61cb32).
+   * 실패해도 오류 상자·연결 배지는 건드리지 않고 조용히 '버전 확인 불가'로 둔다. */
+  function loadVersion() {
+    var el = $("#versionBadge");
+    if (!el) return;
+    function unavailable() {
+      el.textContent = "버전 확인 불가";
+      el.title = "배포된 커밋";
+    }
+    try {
+      fetch("/api/version", { cache: "no-store" })
+        .then(function (r) { return r.json(); })
+        .then(function (body) {
+          var label = versionLabel(body);
+          if (!label) { unavailable(); return; }
+          el.textContent = label;
+          var env = body && typeof body.environment === "string" ? body.environment : "";
+          el.title = "배포된 커밋" + (env ? " · " + env : "");
+        })
+        .catch(unavailable);
+    } catch (e) {
+      unavailable();
+    }
+  }
+
+  loadVersion();
 
   // 1) 세션이 살아 있는지 서버에 묻는다. 쿠키만으로 판단하지 않는다.
   request("/session").then(function (res) {
