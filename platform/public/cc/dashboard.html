@@ -55,6 +55,12 @@
           <dl class="kpi"><dt>공헌이익</dt><dd><span id="kpiTodayMargin">0원</span></dd></dl>
         </div>
         <p class="block-note">운영시트 Orders·Dashboard 요약(Apps Script)에서 매일 갱신합니다. 값이 없으면 0 대신 —로 표시합니다.</p>
+        <div class="panel sub-panel">
+          <ul class="status-list" id="briefingSheetKpi">
+            <li><span>운영시트 데일리 브리핑</span><b>확인 중…</b></li>
+          </ul>
+        </div>
+        <p class="block-note" id="briefingSheetNote">운영시트 Briefing 탭의 핵심 KPI(기준일·생성 시각)를 표시합니다.</p>
       </section>
 
       <div class="grid2">
@@ -64,6 +70,13 @@
             <div class="pipe-todo-head">대표님이 할 일<b id="pipelineTodoCount">—</b></div>
             <ul class="pipe-todo" id="pipelineTodo"></ul>
           </div>
+          <div class="panel scroll sub-panel">
+            <table>
+              <thead><tr><th>등록일</th><th>항목</th><th>기다리는 것</th><th>묵은 일</th></tr></thead>
+              <tbody id="sheetDecisions"></tbody>
+            </table>
+          </div>
+          <p class="block-note" id="sheetDecisionsNote">운영시트 Decisions 탭의 결정 대기를 표시합니다.</p>
         </section>
 
         <section class="cat-block" data-item="automation-status">
@@ -80,13 +93,14 @@
 
       <section class="cat-block" data-item="deadlines">
         <h2>마감 알림</h2>
-        <ul class="slot-list">
+        <ul class="slot-list" id="deadlineList">
           <li class="slot">
             <span class="slot-label">마감 알림</span>
-            <span class="pill tone-muted">준비 중</span>
-            <span class="slot-note">일정·발주 마감 데이터가 아직 연결되지 않았습니다. 연결되면 여기에 표시됩니다.</span>
+            <span class="pill tone-muted">확인 중</span>
+            <span class="slot-note">운영시트 Briefing 탭의 마감 행을 불러오는 중입니다.</span>
           </li>
         </ul>
+        <p class="block-note" id="deadlineNote">운영시트 Briefing 탭에서 D-·마감 표기가 있는 행만 마감으로 표시합니다. 마감 행이 없으면 빈 상태로 둡니다.</p>
       </section>
     </section>
 
@@ -282,13 +296,19 @@
 
       <section class="cat-block" data-item="threads-partners">
         <h2>쓰레드 · 쿠팡파트너스 실적</h2>
-        <ul class="slot-list">
-          <li class="slot">
-            <span class="slot-label">쓰레드·쿠팡파트너스</span>
-            <span class="pill tone-muted">준비 중</span>
-            <span class="slot-note">쓰레드 게시·쿠팡파트너스 실적 데이터가 아직 연결되지 않았습니다.</span>
-          </li>
-        </ul>
+        <div class="kpis">
+          <dl class="kpi"><dt>Threads 게시</dt><dd><span id="kpiThreadsPosts">—</span><span>건</span></dd></dl>
+          <dl class="kpi"><dt>조회수 합</dt><dd><span id="kpiThreadsViews">—</span></dd></dl>
+          <dl class="kpi"><dt>평균 조회</dt><dd><span id="kpiThreadsAvgViews">—</span></dd></dl>
+          <dl class="kpi"><dt>좋아요 · 댓글 · 리포스트</dt><dd><span id="kpiThreadsReactions">—</span></dd></dl>
+        </div>
+        <div class="panel scroll sub-panel">
+          <table>
+            <thead><tr><th>날짜</th><th>카테고리</th><th>상품명</th><th>조회</th><th>좋아요</th><th>댓글</th><th>리포스트</th></tr></thead>
+            <tbody id="threadsRecent"></tbody>
+          </table>
+        </div>
+        <p class="block-note" id="threadsNote">운영시트 Content 탭의 Threads 게시 행에서 집계합니다. 쿠팡파트너스 수익 데이터는 아직 연결되지 않았습니다.</p>
       </section>
 
       <div class="cat-links">
@@ -380,13 +400,18 @@
 
       <section class="cat-block" data-item="automation-schedule">
         <h2>자동실행 스케줄</h2>
-        <ul class="slot-list">
-          <li class="slot">
-            <span class="slot-label">정기 자동실행 목록</span>
-            <span class="pill tone-muted">준비 중</span>
-            <span class="slot-note">자동실행 스케줄 목록 API가 아직 연결되지 않았습니다.</span>
-          </li>
-        </ul>
+        <div class="kpis kpi-inline">
+          <dl class="kpi"><dt>가동</dt><dd><span id="kpiAutoActive">—</span><span>개</span></dd></dl>
+          <dl class="kpi"><dt>예약(1회)</dt><dd><span id="kpiAutoScheduled">—</span><span>개</span></dd></dl>
+          <dl class="kpi"><dt>비활성(일시정지·종료)</dt><dd><span id="kpiAutoInactive">—</span><span>개</span></dd></dl>
+        </div>
+        <div class="panel scroll sub-panel">
+          <table>
+            <thead><tr><th>자동화</th><th>주기</th><th>상태</th><th>다음 실행</th><th>마지막 실행</th></tr></thead>
+            <tbody id="autoScheduleRows"></tbody>
+          </table>
+        </div>
+        <p class="block-note" id="autoScheduleNote">운영시트 Automations 탭에서 가동·예약 상태와 다음/마지막 실행을 표시합니다(상위 20개).</p>
       </section>
 
       <section class="cat-block" data-item="secrets">

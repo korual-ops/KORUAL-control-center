@@ -13,9 +13,14 @@
  * summary는 대시보드 KPI(오늘 주문·매출·공헌이익, 이번 달 매출, 품절/부족 SKU,
  * 최근 주문, 최근 업로드)를 한 번에 돌려준다. 값이 없는 칸은 0이 아니라 빈
  * 배열/0으로 두고, 화면이 "—"로 판단한다.
+ *
+ * 2026-12-25-v12: /cc 메뉴가 읽지 않던 운영시트 탭 세 개(Briefing·Automations·
+ * Decisions)와 Content의 Threads 실적을 summary에 추가했다(automations·decisions·
+ * briefing·deadlines·threads). 새 블록은 탭이 없거나 비어도 예외 없이 빈 값으로
+ * 돌려주고, 탭 읽기 실패는 각각 try/catch로 막아 기존 요약 필드가 깨지지 않는다.
  */
 
-const API_VERSION = '2026-12-18-v11';
+const API_VERSION = '2026-12-25-v12';
 const PROPS = PropertiesService.getScriptProperties();
 const CONFIG = {
   spreadsheetId: PROPS.getProperty('KORUAL_SPREADSHEET_ID'),
@@ -155,7 +160,8 @@ function summary_() {
   });
 
   const uploads = [];
-  const contentTab = readTab_('Content');
+  /* v12: Content는 표시값으로 읽어 업로드 목록과 Threads 집계에 같이 쓴다. */
+  const contentTab = readDisplayTab_('Content');
   if (contentTab.rows.length) {
     contentTab.rows.forEach(function (row) {
       const date = String(pick_(contentTab.headers, row, '날짜') || '').slice(0, 10);
@@ -182,6 +188,26 @@ function summary_() {
     });
   }
 
+  /* 2026-12-25-v12 — Briefing·Automations·Decisions·Content(Threads) 연결.
+     새 블록은 각각 try/catch로 따로 감싸, 한 탭을 못 읽어도 기존 요약은 그대로 돌아간다.
+     탭이 없거나 비어 있으면 빈 값(0/[]/빈 문자열, inactive는 null)이고 화면이 그 사실을
+     '—'·안내로 보여 준다. 없는 마감을 만들어내지 않는다(deadlines는 빈 배열). */
+  const extras = {
+    automations: emptyAutomationsSummary_(),
+    decisions: emptyDecisionsSummary_(),
+    briefing: emptyBriefingSummary_(),
+    deadlines: [],
+    threads: emptyThreadsSummary_()
+  };
+  try { extras.automations = automationsSummary_(); } catch (err) { /* 기존 요약 유지 */ }
+  try { extras.decisions = decisionsSummary_(); } catch (err) { /* 기존 요약 유지 */ }
+  try {
+    const brief = briefingSummary_();
+    extras.briefing = brief.briefing;
+    extras.deadlines = brief.deadlines;
+  } catch (err) { /* 기존 요약 유지 */ }
+  try { extras.threads = threadsSummary_(contentTab); } catch (err) { /* 기존 요약 유지 */ }
+
   return {
     ok: true,
     today: { orders: todayOrders, sales: todaySales, margin: todayMargin },
@@ -190,8 +216,234 @@ function summary_() {
     recentOrders: recent.slice(-10).reverse(),
     recentContent: uploads.reverse().slice(0, 5),
     counts: { orders: recent.length },
-    checkedAt: new Date().toISOString()
+    checkedAt: new Date().toISOString(),
+    automations: extras.automations,
+    decisions: extras.decisions,
+    briefing: extras.briefing,
+    deadlines: extras.deadlines,
+    threads: extras.threads
   };
+}
+
+/* ===== v12 확장 블록 (Briefing·Automations·Decisions·Content Threads) ===== */
+
+function emptyAutomationsSummary_() {
+  return { active: 0, scheduled: 0, inactive: null, total: 0, items: [] };
+}
+
+function emptyDecisionsSummary_() {
+  return { count: 0, items: [] };
+}
+
+function emptyBriefingSummary_() {
+  return { generatedAt: '', baseDate: '', kpi: [] };
+}
+
+function emptyThreadsSummary_() {
+  return { posts: 0, measured: 0, views: 0, likes: 0, comments: 0, reposts: 0, avgViews: 0, recent: [] };
+}
+
+/* 머리글과 값을 표시 형식 그대로 읽는다. Briefing은 표가 아닌 보고서형 레이아웃이라
+ * 첫 행을 머리글로 쓰지 않고, Briefing·Automations·Decisions와 Content의 Threads 집계는
+ * 이 표시값 기준으로 읽는다. 탭이 없으면 빈 배열. */
+function readGrid_(name) {
+  const sheet = book_().getSheetByName(name);
+  if (!sheet) return [];
+  const lastRow = sheet.getLastRow();
+  const lastCol = sheet.getLastColumn();
+  if (lastRow < 1 || lastCol < 1) return [];
+  return sheet.getRange(1, 1, lastRow, lastCol).getDisplayValues().map(function (row) {
+    return row.map(function (cell) { return String(cell === undefined || cell === null ? '' : cell).trim(); });
+  });
+}
+
+function readDisplayTab_(name) {
+  const grid = readGrid_(name);
+  if (!grid.length) return { headers: [], rows: [] };
+  return {
+    headers: grid[0],
+    rows: grid.slice(1).filter(function (row) {
+      return row.some(function (cell) { return cell !== ''; });
+    })
+  };
+}
+
+/* Automations 탭: 상태가 '가동'인 행을 활성으로, '예약'(1회 예약 포함)을 따로 센다.
+ * 일시정지·종료 개수는 시트가 마지막에 남기는 안내 행("일시정지·종료된 예약 작업 N개…")에서
+ * 읽고, 그 행이 없으면 null(모름)로 둔다. 목록은 상위 20개. */
+function automationsSummary_() {
+  const out = emptyAutomationsSummary_();
+  const tab = readDisplayTab_('Automations');
+  if (!tab.headers.length) return out;
+  tab.rows.forEach(function (row) {
+    const name = String(pick_(tab.headers, row, '자동화') || '').trim();
+    const state = String(pick_(tab.headers, row, '상태') || '').trim();
+    if (!name) {
+      const note = String(pick_(tab.headers, row, '하는 일') || '');
+      const m = note.match(/일시정지·종료된\s*예약\s*작업\s*(\d+)\s*개/);
+      if (m) out.inactive = number_(m[1]);
+      return;
+    }
+    out.total += 1;
+    if (state === '가동') out.active += 1;
+    else if (state === '예약') out.scheduled += 1;
+    if (out.items.length < 20) {
+      out.items.push({
+        name: name,
+        schedule: String(pick_(tab.headers, row, '주기') || '').trim(),
+        next: String(pick_(tab.headers, row, '다음 실행') || '').trim(),
+        last: String(pick_(tab.headers, row, '마지막 실행') || '').trim(),
+        state: state
+      });
+    }
+  });
+  return out;
+}
+
+/* Decisions 탭: 항목이 있는 행만 센다. 상위 6건은 시트 순서(등록일 오래된 순) 그대로. */
+function decisionsSummary_() {
+  const out = emptyDecisionsSummary_();
+  const tab = readDisplayTab_('Decisions');
+  if (!tab.headers.length) return out;
+  tab.rows.forEach(function (row) {
+    const item = String(pick_(tab.headers, row, '항목') || '').trim();
+    if (!item) return;
+    out.count += 1;
+    if (out.items.length < 6) {
+      out.items.push({
+        date: kstDate_(pick_(tab.headers, row, '등록일')),
+        item: item,
+        waiting: String(pick_(tab.headers, row, '기다리는 것') || '').trim(),
+        age: String(pick_(tab.headers, row, '묵은 일') || '').trim()
+      });
+    }
+  });
+  return out;
+}
+
+/* Briefing 탭: 1행 제목, 2행 "생성 시각 | 값 | 기준일 | 값", 이후 "1. 오늘 핵심 KPI" 같은
+ * 섹션과 표. 핵심 KPI 행을 {label, value, note}로 뽑고, 마감으로 볼 수 있는 행만
+ * deadlines로 돌려준다. 마감 판정은 (a) 텍스트에 D-숫자나 '마감', 또는 (b) 제목에 '마감'이
+ * 있는 섹션 안에서 날짜가 있는 행이다. 결정 대기 표의 등록일·묵은 일(D+15)처럼 날짜만
+ * 있는 행은 마감으로 만들지 않는다. 마감 행이 없으면 빈 배열. */
+function briefingSummary_() {
+  const out = { briefing: emptyBriefingSummary_(), deadlines: [] };
+  const grid = readGrid_('Briefing');
+  if (!grid.length) return out;
+
+  grid.forEach(function (row) {
+    for (let i = 0; i < row.length - 1; i += 1) {
+      if (row[i] === '생성 시각' && !out.briefing.generatedAt) out.briefing.generatedAt = row[i + 1];
+      if (row[i] === '기준일' && !out.briefing.baseDate) out.briefing.baseDate = row[i + 1];
+    }
+  });
+
+  let section = '';
+  let inKpi = false;
+  let kpiHeaderSeen = false;
+  grid.forEach(function (row) {
+    const joined = row.join(' ').trim();
+    if (!joined) {
+      inKpi = false;
+      return;
+    }
+    const first = row[0] || '';
+    const heading = first.match(/^(\d+)[.)]\s*(.+)$/);
+    if (heading) {
+      section = heading[2].trim();
+      inKpi = /핵심\s*KPI/i.test(section);
+      kpiHeaderSeen = false;
+      return;
+    }
+    if (inKpi) {
+      /* 섹션 첫 행은 '항목 | 값 | 비고' 머리글이다. */
+      if (!kpiHeaderSeen) {
+        kpiHeaderSeen = true;
+        return;
+      }
+      out.briefing.kpi.push({
+        label: first,
+        value: row[1] || '',
+        note: row[2] || ''
+      });
+      return;
+    }
+    const dday = joined.match(/D\s*-\s*\d+/);
+    const dateText = joined.match(/\d{4}[.\/-]\s*\d{1,2}[.\/-]\s*\d{1,2}|\d{1,2}\s*\/\s*\d{1,2}/);
+    /* 표 머리글("항목 | 마감 | 메모"처럼 '마감'이 열 이름인 행)은 마감 항목이 아니다. */
+    const headerLike = first === '항목' || first === '구분' || first === '날짜' || first === '라벨' || first === '이름'
+      || (first === '' && !dday && !dateText);
+    if (headerLike) return;
+    const dueSection = /마감|데드라인|deadline/i.test(section);
+    if (!dday && !/마감/.test(joined) && !(dueSection && dateText)) return;
+    const deadline = deadlineRow_(row, dday, dateText);
+    if (deadline) out.deadlines.push(deadline);
+  });
+
+  return out;
+}
+
+function deadlineRow_(row, ddayMatch, dateMatch) {
+  const cells = row.filter(function (cell) { return String(cell || '').trim() !== ''; });
+  if (!cells.length) return null;
+  const dueToken = ddayMatch ? ddayMatch[0].replace(/\s+/g, '')
+    : (dateMatch ? dateMatch[0].replace(/\s+/g, '') : '');
+  const isPureDate = function (cell) {
+    return /^\d{4}[.\/-]\s*\d{1,2}[.\/-]\s*\d{1,2}$|^\d{1,2}\s*\/\s*\d{1,2}$/.test(cell);
+  };
+  const dueCell = cells.find(function (cell) {
+    return ddayMatch ? /D\s*-\s*\d+/.test(cell) : isPureDate(cell);
+  }) || '';
+  const dueCellTextOnly = dueCell.replace(/D\s*-\s*\d+|\d{4}[.\/-]\s*\d{1,2}[.\/-]\s*\d{1,2}|\d{1,2}\s*\/\s*\d{1,2}/g, '')
+    .replace(/[\s()·\-]/g, '') === '';
+  const labelCell = cells.find(function (cell) { return cell !== dueCell && !isPureDate(cell); })
+    || (dueCell && !dueCellTextOnly ? dueCell : '')
+    || cells.find(function (cell) { return cell !== dueCell; })
+    || cells[0];
+  const rest = cells.filter(function (cell) { return cell !== labelCell && cell !== dueCell; });
+  return {
+    label: labelCell.slice(0, 160),
+    due: dueToken,
+    note: rest.join(' · ').slice(0, 200)
+  };
+}
+
+/* Content 탭에서 채널이 Threads인 행만 모아 게시 수·조회수 합·반응 합·평균 조회·
+ * 최근 3건을 돌려준다. 숫자 칸은 number_로 안전 변환하고, 조회수 칸이 빈 행은
+ * 게시 수에는 넣되 평균 조회의 모수(measured)에서는 뺀다. */
+function threadsSummary_(contentTab) {
+  const out = emptyThreadsSummary_();
+  const tab = contentTab || readDisplayTab_('Content');
+  if (!tab.headers.length || !tab.rows.length) return out;
+  const items = [];
+  tab.rows.forEach(function (row) {
+    const channel = String(pick_(tab.headers, row, '채널') || '').trim().toLowerCase();
+    if (channel !== 'threads') return;
+    out.posts += 1;
+    const rawViews = String(pick_(tab.headers, row, '조회수') === undefined || pick_(tab.headers, row, '조회수') === null ? '' : pick_(tab.headers, row, '조회수')).trim();
+    const views = number_(pick_(tab.headers, row, '조회수'));
+    const likes = number_(pick_(tab.headers, row, '좋아요'));
+    const comments = number_(pick_(tab.headers, row, '댓글'));
+    const reposts = number_(pick_(tab.headers, row, '리포스트'));
+    if (rawViews !== '') out.measured += 1;
+    out.views += views;
+    out.likes += likes;
+    out.comments += comments;
+    out.reposts += reposts;
+    items.push({
+      date: String(pick_(tab.headers, row, '날짜') || '').trim(),
+      category: String(pick_(tab.headers, row, '카테고리') || '').trim(),
+      title: String(pick_(tab.headers, row, '상품명') || '').trim(),
+      url: String(pick_(tab.headers, row, '게시URL') || '').trim(),
+      views: views,
+      likes: likes,
+      comments: comments,
+      reposts: reposts
+    });
+  });
+  out.avgViews = out.measured ? Math.round(out.views / out.measured) : 0;
+  out.recent = items.slice(-3).reverse();
+  return out;
 }
 
 /* 한 탭의 머리글과 데이터 값을 그대로 읽는다(수식은 계산된 값). */

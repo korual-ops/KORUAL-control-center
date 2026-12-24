@@ -141,6 +141,7 @@ body.wide { max-width: 1240px; }
 .status-list b[data-state="bad"] { color: var(--bad); }
 
 .todo-panel { margin-top: 0; }
+.sub-panel { margin-top: 10px; }
 
 .kpi-inline { border: 0; border-radius: 0; }
 .kpis-single { grid-template-columns: minmax(180px, 280px); }

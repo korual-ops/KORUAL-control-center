@@ -263,10 +263,10 @@ test('ping and doGet expose the deployed API version', async () => {
   const runtime = await createRuntime({ sheets: {} });
   const ping = runtime.call('ping', {});
   assert.equal(ping.ok, true);
-  assert.equal(ping.version, '2026-12-18-v11');
+  assert.equal(ping.version, '2026-12-25-v12');
   const get = JSON.parse(runtime.context.doGet().getContent());
   assert.equal(get.ok, true);
-  assert.equal(get.version, '2026-12-18-v11');
+  assert.equal(get.version, '2026-12-25-v12');
 });
 
 test('malformed JSON and non-object bodies are rejected as 400 before secret check', async () => {

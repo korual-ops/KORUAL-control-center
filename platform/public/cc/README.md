@@ -10,6 +10,7 @@ style.css       블랙·골드 스타일
 pipeline.css    주문 파이프라인 보드 배치(데스크톱 4열 → 900px 이하 2열 → 600px 이하 1열)
 menu.css        필수 6개 카테고리 메뉴 배치(데스크톱 왼쪽 레일 → 860px 이하 가로 스크롤 탭)
 menu-model.js   카테고리 6개·항목·데이터 연결 상태(순수 함수, DOM·네트워크 없음, Node 테스트가 같이 읽는다)
+summary-model.js  요약 확장 블록(Briefing·Automations·Decisions·Threads)을 화면 값으로 바꾸는 순수 함수
 menu.js         카테고리 탭 전환·해시 주소(#orders)·키보드 이동 (모듈 스크립트, 데이터를 바꾸지 않는다)
 pipeline.js     보드 그리기·자료 조회·송장번호 등록 (모듈 스크립트)
 pipeline-model.js  단계 판정·집계 순수 함수 (DOM·네트워크 없음, Node 테스트가 같이 읽는다)
@@ -40,6 +41,7 @@ code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않�
 | 대기 견적, 대기 견적 KPI | `public.b2b_quote_requests` (`GET /api/operator/b2b-quotes`) | 실제 값 |
 | 대기 견적 회신 (ADMIN) | `PATCH /api/operator/b2b-quotes/:request_code` | 실제 값 (상태·메모만 변경, 2026-12-16) |
 | 오늘·이번 달 매출/주문/공헌이익, 품절 SKU, 최근 주문·업로드 | 운영시트 요약(`summary`) 게이트웨이 (`POST /api/operator/automation/summary` → Vercel `/api/korual` → Apps Script) | 실제 값 · 헤더 `Sheets · Apps Script HH:MM` 배지로 연결 상태 표시 |
+| Briefing 핵심 KPI·마감, Automations 스케줄, Decisions 결정 대기, Content Threads 실적 | 위와 같은 `summary`의 `briefing`·`deadlines`·`automations`·`decisions`·`threads` (Apps Script `2026-12-25-v12`) | 코드·화면 준비 완료 · 라이브 Apps Script에 v12를 배포하기 전까지는 `Apps Script 새 버전 배포 후 표시됩니다.` 안내(메뉴 상태 `partial`) |
 | 4단계 주문 파이프라인 | 운영시트 `Orders`(`GET /api/operator/records/orders`) + `summary`의 `Inventory` 품절·부족 표시 | 실제 값(아래 규칙) |
 
 ## 4단계 주문 파이프라인 보드 (2026-12-15)
@@ -70,17 +72,36 @@ code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않�
 
 | # | 카테고리 | 지금 실제 값이 오는 항목 | 준비 중·일부 연결 항목 |
 | --- | --- | --- | --- |
-| 01 | 홈 · 오늘 | 오늘 브리핑(오늘 주문·매출·공헌이익), 결정 대기(대표님이 할 일) | 정기 자동화 상태(일부: Sheets·BFF 연결 표시), 마감 알림 |
+| 01 | 홈 · 오늘 | 오늘 브리핑(오늘 주문·매출·공헌이익), 결정 대기(대표님이 할 일) | 정기 자동화 상태(일부: Sheets·BFF 연결 표시), 마감 알림(일부: Briefing 탭 D-·마감 행 — Apps Script v12 배포 후) |
 | 02 | 주문 · 물류 · 재고 | 채널별 주문·출고 파이프라인, 송장 출력·등록, B2B 견적·정산(대기 견적 회신), SKU 재고·품절, 최근 주문 | 송월샵·포장재 발주 |
 | 03 | 매출 · 결산 · 경비 | 이번 달 매출 | 일일 매출·매입(일부: 오늘 매출은 홈 · 오늘), 월별 손익, 고정지출(구독·호스팅), 사업용 카드·부가세 매입 증빙 |
-| 04 | 채널 · 마케팅 | — | 상품 상태·최근 업로드(일부: 운영시트 Content/Products), Cafe24 자사몰(리마인드 Me 2027-01-20 종료 D-30 점검 메모), 와디즈 2027 펀딩(준비중 · 2027-01-01 00:00 이후 오픈 예약 · 12/31 이전 클릭 금지 · 라이트 7% 요금제 · 실행킷 v3: 4장 3단 가격 59,000/69,000/79,000원 · 소액 CPA 테스트 게이트 · 새소식 10건 캘린더), 쓰레드·쿠팡파트너스 실적 |
+| 04 | 채널 · 마케팅 | — | 상품 상태·최근 업로드(일부: 운영시트 Content/Products), Cafe24 자사몰(리마인드 Me 2027-01-20 종료 D-30 점검 메모), 와디즈 2027 펀딩(준비중 · 2027-01-01 00:00 이후 오픈 예약 · 12/31 이전 클릭 금지 · 라이트 7% 요금제 · 실행킷 v3: 4장 3단 가격 59,000/69,000/79,000원 · 소액 CPA 테스트 게이트 · 새소식 10건 캘린더), 쓰레드·쿠팡파트너스 실적(일부: Content 탭 Threads 집계 — Apps Script v12 배포 후, 쿠팡파트너스 수익은 연결 전) |
 | 05 | 자료 · 서류함 | — | 사업자 서류함, KORUAL_CLOUD 구글 드라이브 허브(일부: 폴더 링크 · 본인 2계정 전용 · 비민감 사업 문서 19건(2026-12-23 기준) · 매일 23:00 자동 동기화, 실시간 건수 API는 연결 전), 거래처 연락처, B2B 제안서·견적 양식, B2B 웰컴키트·작업지시서 초안(승인 전 미발송) |
-| 06 | 시스템 · 보안 | — | 자동실행 스케줄, 토큰·비밀번호 보관(일부: httpOnly 세션 쿠키 적용), 활동 로그, 운영시트·DB 연동(일부: 연결 상태 표시) |
+| 06 | 시스템 · 보안 | — | 자동실행 스케줄(일부: Automations 탭 — Apps Script v12 배포 후), 토큰·비밀번호 보관(일부: httpOnly 세션 쿠키 적용), 활동 로그, 운영시트·DB 연동(일부: 연결 상태 표시) |
 
 - 카테고리 이름·순서·항목 목록은 `dashboard.html`의 `data-category-tab`·`data-category-panel`·`data-item`과
   `menu-model.js`의 `CATEGORIES`가 같은지 테스트(`platform/test/cc-menu.test.js`)가 확인한다.
 - '홈 · 오늘'의 할 일을 누르면 '주문 · 물류 · 재고' 패널을 연 뒤 해당 단계 카드로 스크롤한다(`window.KorualCcMenu.reveal`).
 - 헤더와 '자료 · 서류함'의 `KORUAL_CLOUD` 링크(`#cloudLink`, `[data-cloud-link]`)는 `config.js`의 `cloudUrl`에서 채운다(운영시트 `sheetUrl`과 같은 방식). `config.js`·`dashboard.html`에는 개인 이메일·전화번호·민감 파일명을 넣지 않는다.
+
+## 운영시트 탭 연결 (2026-12-25-v12, Apps Script 배포 대기)
+
+`platform/apps-script/Code.gs`의 `summary_()`가 운영시트 탭 세 개(Briefing·Automations·Decisions)와
+Content의 Threads 실적을 같은 응답에 추가한다. 탭이 없거나 비어 있어도 예외 없이 빈 값으로
+돌려주고, 탭 읽기 실패는 블록별 `try/catch`로 막아 기존 요약이 깨지지 않는다.
+
+| 응답 필드 | 원천 | 내용 |
+| --- | --- | --- |
+| `automations` | `Automations` | 상태 `가동` 수(`active`), `예약` 수(`scheduled`), 안내 행의 일시정지·종료 수(`inactive`, 없으면 null), 상위 20개 `{name, schedule, next, last, state}` |
+| `decisions` | `Decisions` | 항목이 있는 행 수(`count`)와 상위 6건 `{date, item, waiting, age}` |
+| `briefing` | `Briefing` | `생성 시각`·`기준일`과 `1. 오늘 핵심 KPI` 표의 `{label, value, note}` |
+| `deadlines` | `Briefing` | `D-숫자`·`마감`이 있는 행, 또는 제목에 `마감`이 있는 섹션의 날짜 행만 `{label, due, note}`로. 없으면 `[]`(없는 마감을 만들지 않는다) |
+| `threads` | `Content` | 채널이 Threads인 행의 게시 수(`posts`), 조회수 수집 행 수(`measured`), 조회·좋아요·댓글·리포스트 합, 평균 조회(`avgViews`, 수집 행 기준), 최근 3건 |
+
+- 라이브 Apps Script 웹앱에는 아직 v12가 배포되지 않아, 반영 전까지 `/cc`는 새 블록에 숫자 대신
+  `Apps Script 새 버전 배포 후 표시됩니다.` 안내를 보여 준다(메뉴 상태 `partial`).
+- 배포 순서: Apps Script 편집기에서 `platform/apps-script/Code.gs`·`CRUD.gs`를 붙여넣기 →
+  새 버전으로 배포 → `/cc`에서 값 확인 → 후속 PR에서 `menu-model.js`의 세 항목을 `live`로 전환.
 
 ## 로컬에서 확인
 
