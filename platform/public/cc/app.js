@@ -19,6 +19,7 @@ import {
   decisionsView
 } from './summary-model.js';
 import { pilotBoardView } from './pilot-model.js';
+import { shopifyStatusView } from './shopify-model.js';
 
 (function () {
   "use strict";
@@ -340,6 +341,68 @@ import { pilotBoardView } from './pilot-model.js';
     });
   }
 
+  /* Shopify 스토어 연동 현황 (2026-12-25) — `GET /api/operator/shopify-status`.
+   * 상품 수·공개 상품·위탁 대기 주문·마진 가드 마지막 실행·마지막 주문 폴링 시각.
+   * 스냅샷이 없으면 0으로 채우지 않고 KPI는 '—', 이유는 메모로 보여 준다. */
+  function formatShopifyTime(value) {
+    if (!value) return dash;
+    var at = new Date(value);
+    if (isNaN(at.getTime())) return dash;
+    return at.toLocaleString("ko-KR", {
+      month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit"
+    });
+  }
+
+  function setStatusValue(sel, text, kind) {
+    var node = $(sel);
+    if (!node) return;
+    node.textContent = text;
+    node.setAttribute("data-state", kind || "");
+  }
+
+  function renderShopifyStatus(body) {
+    var view = shopifyStatusView(body);
+    setKpi("#kpiShopifyProducts", view.products.total == null ? dash : num(view.products.total), view.products.total != null);
+    setKpi("#kpiShopifyPublished", view.products.published == null ? dash : num(view.products.published), view.products.published != null);
+    setKpi("#kpiShopifyPending", view.orders.pending == null ? dash : num(view.orders.pending), view.orders.pending != null);
+
+    var mg = view.marginGuard;
+    if (mg && mg.at) {
+      var mgParts = [formatShopifyTime(mg.at)];
+      if (mg.changes != null) mgParts.push(mg.changes > 0 ? "인상 " + num(mg.changes) + "건" : "변경 없음");
+      if (mg.skipped != null) mgParts.push("건너뜀 " + num(mg.skipped));
+      if (mg.apply === false) mgParts.push("미리보기");
+      if (mg.ok === false) mgParts.push("실패");
+      setStatusValue("#shopifyMarginState", mgParts.join(" · "), mg.ok === false ? "bad" : "ok");
+    } else {
+      setStatusValue("#shopifyMarginState", dash, "");
+    }
+    setStatusValue("#shopifyPollState", view.orders.lastPollAt ? formatShopifyTime(view.orders.lastPollAt) : dash, view.orders.lastPollAt ? "ok" : "");
+    setStatusValue("#shopifySyncState", view.syncedAt ? formatShopifyTime(view.syncedAt) : dash, view.syncedAt ? "ok" : "");
+
+    var noteParts = [];
+    if (view.shop) noteParts.push(view.shop);
+    noteParts.push("마지막 확인 " + formatShopifyTime(view.checkedAt));
+    if (view.note) noteParts.push(view.note);
+    setText("#shopifyNote", noteParts.join(" · "));
+  }
+
+  function loadShopifyStatus() {
+    return request("/shopify-status").then(function (res) {
+      var body = res.body || {};
+      if (res.status === 401) return { auth: true, code: body.error };
+      if (res.status !== 200 || body.ok !== true) {
+        renderShopifyStatus({ ok: false, reason: body.error || ("HTTP_" + res.status) });
+        return { ok: false, code: body.error || ("HTTP_" + res.status) };
+      }
+      renderShopifyStatus(body);
+      return { ok: true };
+    }).catch(function () {
+      renderShopifyStatus(null);
+      return { ok: false, code: "NETWORK" };
+    });
+  }
+
   var STATUS = {
     REQUESTED: "접수", CONTACTED: "연락함", QUOTED: "견적 발송",
     ORDERED: "주문", CLOSED: "종료", CANCELLED: "취소"
@@ -608,11 +671,12 @@ import { pilotBoardView } from './pilot-model.js';
     function refresh() {
       loadQuotes().then(function (result) {
         if (result.auth) return backToLogin();
-        return Promise.all([loadSummary(), loadPilotBoard()]).then(function (all) {
+        return Promise.all([loadSummary(), loadPilotBoard(), loadShopifyStatus()]).then(function (all) {
           var summary = all[0];
           var pilot = all[1];
-          if (summary.auth || pilot.auth) return backToLogin();
-          if (result.ok && summary.ok && pilot.ok) {
+          var shopify = all[2];
+          if (summary.auth || pilot.auth || shopify.auth) return backToLogin();
+          if (result.ok && summary.ok && pilot.ok && shopify.ok) {
             badge("동기화 " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }), "ok");
             var box = $("#errorBox");
             if (box) box.hidden = true;
@@ -629,6 +693,9 @@ import { pilotBoardView } from './pilot-model.js';
           }
           if (!pilot.ok) {
             setText("#pilotBoardNote", "파일럿 기록을 불러오지 못했습니다 (" + (pilot.code || "UNKNOWN") + "). 로그인·요약은 정상입니다.");
+          }
+          if (!shopify.ok) {
+            setText("#shopifyNote", "Shopify 현황을 불러오지 못했습니다 (" + (shopify.code || "UNKNOWN") + "). 로그인·요약은 정상입니다.");
           }
         });
       }).catch(function () {

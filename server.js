@@ -10,6 +10,7 @@ import { createOperatorService } from './platform/lib/operator/operator-service.
 import { publicCatalog } from './platform/lib/catalog.mjs';
 import { loadPublicCatalog, loadOperatorCatalog } from './platform/lib/catalog-inventory.mjs';
 import { loadPilotLogView } from './platform/lib/pilot-log.mjs';
+import { loadShopifyStatusView } from './platform/lib/shopify-status.mjs';
 import { createB2BQuoteHandler } from './platform/api/b2b-quote.js';
 import quoteEndpoint from './platform/api/quote.js';
 import { createMemoryIdempotencyStore, createSupabaseIdempotencyStore } from './platform/lib/idempotency-store.mjs';
@@ -319,7 +320,9 @@ const operatorRouter = createOperatorRouter({
   // 운영 콘솔도 같은 재고 오버레이를 본다(실패하면 정적 카탈로그).
   loadCatalog: function () { return loadOperatorCatalog({ env: process.env }); },
   // /cc 자동화 파일럿 보드 — 최근 20건, 테이블·환경이 없으면 빈 목록.
-  loadPilotLog: function () { return loadPilotLogView({ env: process.env }); }
+  loadPilotLog: function () { return loadPilotLogView({ env: process.env }); },
+  // /cc Shopify 연동 현황 — shopify_status 한 행, 테이블·환경이 없으면 숫자 없음.
+  loadShopifyStatus: function () { return loadShopifyStatusView({ env: process.env }); }
 });
 app.use('/operator/api', operatorRouter);
 

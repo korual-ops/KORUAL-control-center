@@ -91,6 +91,7 @@ async function startApp(options = {}) {
     getProfileById,
     loadCatalog: options.loadCatalog,
     loadPilotLog: options.loadPilotLog,
+    loadShopifyStatus: options.loadShopifyStatus,
     log
   }));
 
@@ -238,6 +239,71 @@ test('operator pilot-log: injected loader answers recent items, failing loader f
   assert.equal(unset.status, 200);
   assert.equal(unset.body.reason, 'PILOT_LOG_NOT_CONFIGURED');
   assert.deepEqual(unset.body.items, []);
+});
+
+test('operator shopify-status: ADMIN·MANAGER read the snapshot, GUEST is blocked, failures answer nulls with a reason', async (t) => {
+  const payload = {
+    ok: true, source: 'shopify_status', reason: null, checked_at: '2026-12-25T12:55:00.000Z',
+    shop: 'fedwyb-x1.myshopify.com',
+    products: { total: 5, published: 1 },
+    orders: { queue_pending: 0, last_poll_at: '2026-12-25T12:35:29.000Z' },
+    margin_guard: { at: '2026-12-25T12:31:22.000Z', ok: true, apply: false, changes: 0, skipped: 5, min_margin: 0.3 },
+    synced_at: '2026-12-25T12:55:00.000Z'
+  };
+  const custom = await startApp({ loadShopifyStatus: async () => payload });
+  t.after(() => custom.close());
+  const admin = await custom.login('admin@korual.test');
+  const live = await custom.request('/operator/api/shopify-status', { cookie: admin.cookie });
+  assert.equal(live.status, 200);
+  assert.equal(live.body.source, 'shopify_status');
+  assert.equal(live.body.products.published, 1);
+  assert.equal(live.body.orders.queue_pending, 0);
+
+  const manager = await custom.login('manager@korual.test');
+  const managerRead = await custom.request('/operator/api/shopify-status', { cookie: manager.cookie });
+  assert.equal(managerRead.status, 200, 'MANAGER may read the Shopify status');
+
+  const guest = await custom.login('guest@korual.test');
+  const denied = await custom.request('/operator/api/shopify-status', { cookie: guest.cookie });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.error, 'ROLE_FORBIDDEN');
+  assert.equal(JSON.stringify(denied.body).includes('products'), false, 'GUEST gets no snapshot');
+
+  // 인증 없이는 세션 단계에서 막힌다.
+  const anonymous = await custom.request('/operator/api/shopify-status', {});
+  assert.equal(anonymous.status, 401);
+
+  // 로더가 던져도 500이 아니라 숫자 없음과 이유 코드다.
+  const broken = await startApp({ loadShopifyStatus: async () => { throw new Error('shopify loader blew up'); } });
+  t.after(() => broken.close());
+  const admin2 = await broken.login('admin@korual.test');
+  const fallback = await broken.request('/operator/api/shopify-status', { cookie: admin2.cookie });
+  assert.equal(fallback.status, 200);
+  assert.equal(fallback.body.ok, true);
+  assert.equal(fallback.body.source, 'unavailable');
+  assert.equal(fallback.body.reason, 'SHOPIFY_STATUS_UNAVAILABLE');
+  assert.deepEqual(fallback.body.products, { total: null, published: null });
+  assert.deepEqual(fallback.body.orders, { queue_pending: null, last_poll_at: null });
+  assert.equal(fallback.body.margin_guard, null);
+
+  // 로더가 ok !== true를 돌려주면 그 이유 코드를 그대로 쓴다.
+  const reasonOnly = await startApp({ loadShopifyStatus: async () => ({ ok: false, reason: 'SHOPIFY_STATUS_TIMEOUT' }) });
+  t.after(() => reasonOnly.close());
+  const admin4 = await reasonOnly.login('admin@korual.test');
+  const timed = await reasonOnly.request('/operator/api/shopify-status', { cookie: admin4.cookie });
+  assert.equal(timed.status, 200);
+  assert.equal(timed.body.reason, 'SHOPIFY_STATUS_TIMEOUT');
+  assert.equal(timed.body.products.total, null);
+
+  // 로더 자체가 없으면(테스트 기본값 등) 역시 숫자 없음.
+  const bare = await startApp();
+  t.after(() => bare.close());
+  const admin3 = await bare.login('admin@korual.test');
+  const unset = await bare.request('/operator/api/shopify-status', { cookie: admin3.cookie });
+  assert.equal(unset.status, 200);
+  assert.equal(unset.body.reason, 'SHOPIFY_STATUS_NOT_CONFIGURED');
+  assert.equal(unset.body.products.total, null);
+  assert.equal(unset.body.margin_guard, null);
 });
 
 test('isInvalidJsonBodyError recognises the runtime error shapes and nothing else', () => {

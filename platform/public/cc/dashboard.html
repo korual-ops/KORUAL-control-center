@@ -257,7 +257,7 @@
         <span class="cat-no">04</span>
         <div>
           <h1 class="cat-title">채널 · 마케팅</h1>
-          <p class="cat-desc">자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적, 와디즈 2027 펀딩·Cafe24 자사몰 점검</p>
+          <p class="cat-desc">자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적, 와디즈 2027 펀딩·Cafe24 자사몰·Shopify 스토어 연동 현황</p>
         </div>
       </div>
 
@@ -281,6 +281,23 @@
             <span class="slot-note">Cafe24 자사몰 주문·상품 실시간 연동은 아직 없습니다(주문은 운영시트에서 확인). 점검 메모: 리마인드 Me가 2027-01-20(수) 종료되면 알림 발송이 모두 중단되므로, 종료 전에 카페24 CRM 기본 기능(자동 알림 메시지·오디언스·메시지 캠페인)으로 옮기고 통계는 엑셀로 내려받아야 합니다.</span>
           </li>
         </ul>
+      </section>
+
+      <section class="cat-block" data-item="shopify-store">
+        <h2>Shopify 스토어</h2>
+        <div class="kpis">
+          <dl class="kpi"><dt>상품 수</dt><dd><span id="kpiShopifyProducts">—</span><span>개</span></dd></dl>
+          <dl class="kpi"><dt>공개 상품</dt><dd><span id="kpiShopifyPublished">—</span><span>개</span></dd></dl>
+          <dl class="kpi"><dt>위탁 대기 주문</dt><dd><span id="kpiShopifyPending">—</span><span>건</span></dd></dl>
+        </div>
+        <div class="panel sub-panel">
+          <ul class="status-list">
+            <li><span>마진 가드 마지막 실행</span><b id="shopifyMarginState" data-state="">—</b></li>
+            <li><span>마지막 주문 폴링</span><b id="shopifyPollState" data-state="">—</b></li>
+            <li><span>상태 스냅샷 동기화</span><b id="shopifySyncState" data-state="">—</b></li>
+          </ul>
+        </div>
+        <p class="block-note" id="shopifyNote">Shopify 스토어(KORUAL) 연동 현황을 불러오는 중입니다.</p>
       </section>
 
       <section class="cat-block" data-item="wadiz-funding">
