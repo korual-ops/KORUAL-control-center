@@ -21,8 +21,18 @@
   function read(key, fallback) { try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : fallback; } catch (e) { return fallback; } }
   function write(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
 
+  /* The page's language layer (i18n.js) owns the chosen language. The superapp
+     follows it instead of keeping a second, independent language value, so a
+     language picked in the header also changes the category names here. */
+  function initialLanguage() {
+    var fromPage = window.KORUAL_I18N && typeof window.KORUAL_I18N.getLanguage === 'function' ? window.KORUAL_I18N.getLanguage() : null;
+    if (fromPage && META.locales[fromPage]) return fromPage;
+    var saved = read('ks_lang', null);
+    return saved && META.locales[saved] ? saved : META.regional.defaultLang;
+  }
+
   var state = {
-    lang: read('ks_lang', META.regional.defaultLang), role: read('ks_role', 'user'), currency: META.regional.defaultCurrency,
+    lang: initialLanguage(), role: read('ks_role', 'user'), currency: META.regional.defaultCurrency,
     query: '', domain: 'all', sort: 'recommended',
     filters: read('ks_filters', { minPrice: '', maxPrice: '', minRating: '', maxDistance: '' }),
     parsed: read('ks_parsed', null), parsedSource: 'idle',
@@ -49,7 +59,7 @@
   function svcName(s) { return state.lang === 'ko' ? s.ko : (s.en || s.ko); }
   function category(id) { return META.categories.filter(function (c) { return c.id === id; })[0] || null; }
   function service(id) { var f = null; META.categories.forEach(function (c) { (c.services || []).forEach(function (s) { if (s.id === id) f = s; }); }); return f; }
-  function statusLabel(status) { return CFG.STATUS_LABELS && CFG.STATUS_LABELS[status] ? CFG.STATUS_LABELS[status] : (status === 'available' ? t('available') : (status === 'inquiry' ? t('inquiry') : t('planned'))); }
+  function statusLabel(status) { if (status === 'available' || status === 'inquiry' || status === 'planned') return t(status); return CFG.STATUS_LABELS && CFG.STATUS_LABELS[status] ? CFG.STATUS_LABELS[status] : t('planned'); }
   function badge(status, text) { var cls = status === 'available' ? 'available' : (status === 'inquiry' ? 'inquiry' : 'planned'); return '<span class="ks-badge ks-badge-' + cls + '">' + esc(text || statusLabel(status)) + '</span>'; }
   function won(n) { return Number(n || 0).toLocaleString('ko-KR') + '원'; }
   function nowLabel() { try { return new Intl.DateTimeFormat(META.locales[state.lang].locale || 'ko-KR', { dateStyle: 'short', timeStyle: 'short' }).format(new Date()); } catch (e) { return new Date().toISOString().slice(0, 16); } }
@@ -163,11 +173,6 @@
       '<button class="ks-btn ks-search-submit" type="submit">' + esc(t('searchButton')) + '</button></form><div id="ksSuggest" class="ks-suggest" hidden></div>' +
       '<div class="ks-quick-search"><span class="ks-muted">' + esc(t('aiPrompt')) + ':</span> ' + ['영종도에서 토요일 오전에 가능한 10만원 이하 에어컨 청소 찾아줘', '호텔 타월', 'B2B 물류 견적'].map(function (q) { return '<button type="button" class="ks-chip" data-ks="quick-search" data-q="' + esc(q) + '">' + esc(q) + '</button>'; }).join(' ') + '</div></div>';
   }
-  function quickCategoriesHtml() {
-    return '<nav class="ks-quick-cats" aria-label="' + esc(t('sections')) + '">' + [['all', t('all')]].concat(META.categories.map(function (c) { return [c.id, loc(c.name)]; })).map(function (x) {
-      return '<button type="button" class="ks-chip' + (state.domain === x[0] && !state.parsed ? ' is-active' : '') + '" data-ks="domain" data-domain="' + x[0] + '">' + esc(x[1]) + '</button>';
-    }).join('') + '</nav>';
-  }
   function parsedHtml() {
     if (!state.parsed) return '';
     var p = state.parsed;
@@ -212,7 +217,7 @@
   function offersHtml() {
     var offers = filteredOffers();
     return '<section class="ks-section" aria-labelledby="ksOfferTitle"><div class="ks-section-head"><h3 id="ksOfferTitle">' + esc(t('compare')) + '</h3><span class="ks-section-note">' + esc(t('sampleNote')) + '</span></div>' +
-      '<div class="ks-filter-bar"><div class="ks-filter-chips">' + [['all', t('all')]].concat(META.categories.map(function (c) { return [c.id, loc(c.name)]; })).map(function (x) { return '<button type="button" class="ks-chip' + (state.domain === x[0] ? ' is-active' : '') + '" data-ks="domain" data-domain="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') + '</div></div>' + filtersHtml() +
+      '<div class="ks-filter-bar"><div class="ks-filter-chips" role="group" aria-label="' + esc(t('categories')) + '">' + [['all', t('all')]].concat(META.categories.map(function (c) { return [c.id, loc(c.name)]; })).map(function (x) { var on = state.domain === x[0]; return '<button type="button" class="ks-chip' + (on ? ' is-active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-ks="domain" data-domain="' + x[0] + '">' + esc(x[1]) + '</button>'; }).join('') + '</div></div>' + filtersHtml() +
       (offers.length ? '<div class="ks-offer-grid">' + offers.map(function (o) {
         var selected = state.compare.indexOf(o.id) >= 0; var fav = state.favorites.indexOf(o.id) >= 0; var total = totalOf(o); var over = state.parsed && state.parsed.maxBudget && total !== null && total > state.parsed.maxBudget;
         return '<article class="ks-offer' + (selected ? ' is-selected' : '') + '" data-offer="' + esc(o.id) + '"><div class="ks-offer-head"><h4>' + esc(o.title) + '</h4><span class="ks-badge ks-badge-sample">' + esc(t('sampleNote')) + '</span></div>' +
@@ -288,14 +293,31 @@
       '<a href="/product.html">' + esc(t('shopEntry')) + '</a><a href="/operator.html">' + esc(t('operatorEntry')) + '</a><a href="/cc/">' + esc(t('adminEntry')) + '</a><a href="/simulator.html">LAB</a><a href="/privacy.js" onclick="return false" title="준비 중">' + esc(t('privacy')) + '</a><button type="button" class="ks-btn ks-btn-ghost ks-btn-sm" data-ks="open-screen" data-screen="profile">' + esc(t('support')) + '</button></div></footer>';
   }
 
+  /* Re-rendering replaces root.innerHTML, which would drop keyboard focus to the
+     page body. Remember the focused control by its data-ks keys and put focus
+     back on the same control after the render. */
+  function focusSelector(el) {
+    if (!el || typeof el.getAttribute !== 'function' || !root.contains || !root.contains(el)) return null;
+    var act = el.getAttribute('data-ks');
+    if (!act) return null;
+    var sel = '[data-ks="' + act + '"]';
+    ['data-domain', 'data-offer', 'data-idx', 'data-screen', 'data-target', 'data-q'].forEach(function (name) {
+      var value = el.getAttribute(name);
+      if (value !== null) sel += '[' + name + '="' + String(value).replace(/["\\]/g, '\\$&') + '"]';
+    });
+    return sel;
+  }
   function renderAll() {
     var focusId = document.activeElement && document.activeElement.id;
-    root.innerHTML = headerHtml() + notifHtml() + quickCategoriesHtml() + promoHtml() + parsedHtml() + categoriesHtml() + offersHtml() + personalHtml() + requestsHtml() + statusHtml() + compareBarHtml() + compareModalHtml() + footerHtml();
+    var focusSel = focusSelector(document.activeElement);
+    root.innerHTML = headerHtml() + notifHtml() + promoHtml() + parsedHtml() + categoriesHtml() + offersHtml() + personalHtml() + requestsHtml() + statusHtml() + compareBarHtml() + compareModalHtml() + footerHtml();
     renderApi(); bind();
-    if (focusId === 'ksSearchInput') { var inp = document.getElementById('ksSearchInput'); if (inp) { inp.focus(); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {} } }
+    var restored = focusSel ? root.querySelector(focusSel) : null;
+    if (restored) restored.focus();
+    else if (focusId === 'ksSearchInput') { var inp = document.getElementById('ksSearchInput'); if (inp) { inp.focus(); try { inp.setSelectionRange(inp.value.length, inp.value.length); } catch (e) {} } }
   }
   function bind() {
-    var lang = document.getElementById('ksLang'); if (lang) lang.addEventListener('change', function () { state.lang = lang.value; write('ks_lang', state.lang); document.documentElement.lang = state.lang; renderAll(); });
+    var lang = document.getElementById('ksLang'); if (lang) lang.addEventListener('change', function () { state.lang = lang.value; write('ks_lang', state.lang); if (window.KORUAL_I18N && typeof window.KORUAL_I18N.setLanguage === 'function') window.KORUAL_I18N.setLanguage(state.lang); else document.documentElement.lang = state.lang; renderAll(); });
     var role = document.getElementById('ksRole'); if (role) role.addEventListener('change', function () { state.role = role.value; write('ks_role', state.role); renderAll(); });
     var sort = document.getElementById('ksSort'); if (sort) sort.addEventListener('change', function () { state.sort = sort.value; renderAll(); });
     var diff = document.getElementById('ksDiffOnly'); if (diff) diff.addEventListener('change', function () { state.diffOnly = diff.checked; renderAll(); });
@@ -360,6 +382,15 @@
     var notifBtn = document.getElementById('ksNotifBtn'); if (notifBtn) notifBtn.addEventListener('click', function () { state.notifOpen = !state.notifOpen; renderAll(); });
   }
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && (state.compareOpen || state.notifOpen)) { state.compareOpen = false; state.notifOpen = false; renderAll(); } });
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('korual:language-changed', function () {
+      var next = window.KORUAL_I18N && typeof window.KORUAL_I18N.getLanguage === 'function' ? window.KORUAL_I18N.getLanguage() : state.lang;
+      if (!META.locales[next] || next === state.lang) return;
+      state.lang = next;
+      write('ks_lang', next);
+      renderAll();
+    });
+  }
 
   window.KORUAL_SUPERAPP_CORE = { parseQuery: parseQuery, scoreOffer: scoreOffer, totalOf: totalOf, filteredOffers: filteredOffers, filterOffers: CORE ? CORE.filterOffers : null, saveDraft: saveDraft };
   root.innerHTML = '<div class="ks-skeleton" style="height:44px;margin:16px 0"></div><div class="ks-skeleton" style="height:150px;margin-bottom:20px"></div><div class="ks-skeleton" style="height:220px"></div>';
