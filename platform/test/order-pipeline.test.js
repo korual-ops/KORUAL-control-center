@@ -282,6 +282,16 @@ test('the dashboard page loads the model and renders the four stages', () => {
   assert.equal(page.includes('재고 확인 · 발주 넘김'), false);
 });
 
+test('the home todo panel names its order-processing scope instead of claiming no 대표 work at all', () => {
+  // 홈의 Briefing KPI·Decisions 표가 "결정 대기 11건"을 말해도 이 목록은 주문 파이프라인 할 일만 센다.
+  assert.match(page, /<div class="pipe-todo-head">주문 처리 할 일<b id="pipelineTodoCount">—<\/b><\/div>/);
+  assert.match(page, /운영시트 Decisions 탭의 결정 대기는 아래 표에 있습니다/);
+  assert.match(script, /주문 처리에서 대표님이 직접 할 일은 없습니다\./);
+  assert.match(script, /주문 자료를 불러오지 못해 주문 처리 할 일을 셀 수 없습니다\./);
+  assert.equal(script.includes('지금 대표님이 직접 할 일은 없습니다'), false);
+  assert.equal(script.includes("'대표님이 할 일'"), false);
+});
+
 test('registering a tracking number goes through the existing BFF gateway path', () => {
   // CSRF 쿠키를 읽어 x-korual-csrf로 보내고, 같은 출처 BFF만 호출한다.
   assert.match(script, /request\('\/automation\/updateRecord'/);

@@ -59,8 +59,8 @@ work/pilot_dryrun.py 등 ──▶ state/pilot_log.jsonl (워크스페이스 파
 - 기록이 없으면(테이블 미적용·동기화 전) 표는
   **"기록 없음 — 통합 점검 0-6 단계를 기다리는 중"**과 이유 메모를 보여 준다.
   0건을 성공으로 꾸미지 않는다.
-- 상태는 `menu-model.js`의 system 카테고리 `pilot-board` 항목(partial)으로
-  드러난다 — SQL 적용·동기화 전까지는 일부 연결로 표시한다.
+- 상태는 `menu-model.js`의 system 카테고리 `pilot-board` 항목(live)으로
+  드러난다 — 2026-12-26 운영자 로그인 `/cc`에서 최근 20건(통과 19·실패 1) 표시를 확인했다.
 - 앱은 열 때와 2분 자동 갱신 때마다 `GET /api/operator/pilot-log`를 부른다.
   이 호출이 실패해도 견적·운영시트 요약 패널은 그대로 동작한다.
 

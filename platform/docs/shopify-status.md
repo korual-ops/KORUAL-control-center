@@ -84,8 +84,8 @@ scheduled-actions/🛍️-shopify-주문-텔레그램/meta.json ─▶ 마지막
 - 블록 구성: KPI **상품 수·공개 상품·위탁 대기 주문**, 상태 목록 **마진 가드 마지막
   실행 / 마지막 주문 폴링 / 상태 스냅샷 동기화**, 메모에 스토어 도메인·마지막 확인·
   이유 코드.
-- 상태는 `menu-model.js`의 channels 카테고리 `shopify-store` 항목(partial)으로
-  드러난다 — SQL 적용·동기화 전까지는 일부 연결로 표시한다.
+- 상태는 `menu-model.js`의 channels 카테고리 `shopify-store` 항목(live)으로
+  드러난다 — 2026-12-26 운영자 로그인 `/cc`에서 실값 표시(상품 5·공개 1·위탁 대기 0·마진 가드·마지막 폴링·스냅샷 07:24)를 확인했다.
 - 앱은 열 때와 2분 자동 갱신 때마다 `GET /api/operator/shopify-status`를 부른다.
   이 호출이 실패해도 견적·운영시트 요약 패널은 그대로 동작한다.
 

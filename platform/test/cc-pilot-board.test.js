@@ -148,10 +148,10 @@ test('system category lists the pilot board next to the automation schedule', ()
   ]);
   const item = system.items.find((entry) => entry.key === 'pilot-board');
   assert.equal(item.label, '자동화 파일럿 보드');
-  assert.equal(item.state, 'partial', 'honest until the pilot_log table is applied and synced');
+  assert.equal(item.state, 'live', 'live after the 2026-12-26 pilot_log live check');
   assert.match(item.source, /\/api\/operator\/pilot-log/);
   assert.match(item.source, /최근 20건/);
-  assert.match(item.source, /SQL 적용·동기화 전에는 기록 없음/);
+  assert.match(item.source, /2026-12-26 라이브 확인/);
   assert.equal(CATEGORIES.find((category) => category.id === 'system').items.some((entry) => entry.key === 'pilot-board'), true);
 });
 

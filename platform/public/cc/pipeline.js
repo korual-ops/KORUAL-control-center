@@ -129,11 +129,11 @@ function renderTodo(model) {
   if (!list) return;
   list.innerHTML = '';
   if (!model.available) {
-    list.appendChild(el('li', 'todo-empty', '자료를 불러오지 못해 할 일을 셀 수 없습니다.'));
+    list.appendChild(el('li', 'todo-empty', '주문 자료를 불러오지 못해 주문 처리 할 일을 셀 수 없습니다.'));
     return;
   }
   if (!model.todo.items.length) {
-    list.appendChild(el('li', 'todo-empty', '지금 대표님이 직접 할 일은 없습니다.'));
+    list.appendChild(el('li', 'todo-empty', '주문 처리에서 대표님이 직접 할 일은 없습니다.'));
     return;
   }
   model.todo.items.forEach((item) => {
