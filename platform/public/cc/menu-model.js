@@ -95,6 +95,7 @@ export const CATEGORIES = Object.freeze([
     summary: '자동실행 스케줄, 토큰·비밀번호 보관, 활동 로그, 운영시트·DB 연동',
     items: Object.freeze([
       Object.freeze({ key: 'automation-schedule', label: '자동실행 스케줄', state: 'partial', source: '운영시트 Automations 탭 → /automation/summary.automations (가동·예약·비활성 개수, 상위 20개 목록 · Apps Script 새 버전 배포 후 값 표시)' }),
+      Object.freeze({ key: 'pilot-board', label: '자동화 파일럿 보드', state: 'partial', source: 'Supabase pilot_log → GET /api/operator/pilot-log (최근 20건 · SQL 적용·동기화 전에는 기록 없음)' }),
       Object.freeze({ key: 'secrets', label: '토큰·비밀번호 보관', state: 'partial', source: '운영자 BFF httpOnly 세션 쿠키 — 브라우저 저장소에 토큰 없음' }),
       Object.freeze({ key: 'audit-log', label: '활동 로그', state: 'planned', source: '' }),
       Object.freeze({ key: 'sheet-db', label: '운영시트·DB 연동', state: 'partial', source: 'Sheets · Apps Script 연결 상태, 운영자 BFF(Supabase 세션·권한)' })

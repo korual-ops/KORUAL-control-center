@@ -23,6 +23,7 @@ import { sanitizeAutomationPayload, callAutomationGateway, whitelistResponse } f
 import { buildOrderPayload } from './order-intake.mjs';
 import { QUOTE_STATUSES, isQuoteCode, parseQuoteUpdate, planQuoteUpdate } from './quote-reply.mjs';
 import { operatorCatalog } from '../catalog.mjs';
+import { emptyPilotLogView } from '../pilot-log.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SESSION_BODY_BYTES = 8 * 1024;
@@ -114,11 +115,14 @@ function publicUser(profile) {
  * @param {Function} [options.log]                Logger (default console).
  * @param {Function} [options.loadCatalog]        async () => operator catalogue payload. Defaults to the static catalogue;
  *                                                hosts pass the inventory-overlay loader (catalog-inventory.mjs).
+ * @param {Function} [options.loadPilotLog]       async () => pilot log payload (최근 20건 + 이유 코드).
+ *                                                Hosts pass pilot-log.mjs's loadPilotLogView; missing = empty list.
  */
 export function createOperatorRouter(options) {
   const config = options || {};
   const db = config.db;
   const loadCatalog = typeof config.loadCatalog === 'function' ? config.loadCatalog : null;
+  const loadPilotLog = typeof config.loadPilotLog === 'function' ? config.loadPilotLog : null;
   const env = config.env || process.env;
   const clock = config.now || function () { return Date.now(); };
   const gateway = config.gateway || callAutomationGateway;
@@ -507,6 +511,27 @@ export function createOperatorRouter(options) {
     } catch (error) {
       if (log && typeof log.warn === 'function') log.warn('operator catalogue overlay failed; serving static catalogue');
       return res.json(operatorCatalog());
+    }
+  });
+
+  /* 자동화 파일럿 보드 (2026-12-25) — Supabase `pilot_log`의 최근 20건.
+   * 읽기 전용이고, 테이블·환경이 없거나 로더가 실패해도 빈 목록으로 답한다.
+   * pilot_board는 운영 판단 보조라 GUEST는 막고 ADMIN·MANAGER만 읽는다. */
+  router.get('/pilot-log', async function pilotLog(req, res) {
+    if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+      return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+    }
+    if (!loadPilotLog) return res.json(emptyPilotLogView('PILOT_LOG_NOT_CONFIGURED', clock()));
+    try {
+      const payload = await loadPilotLog();
+      if (!payload || typeof payload !== 'object' || payload.ok !== true) {
+        const reason = payload && typeof payload.reason === 'string' ? payload.reason : 'PILOT_LOG_UNAVAILABLE';
+        return res.json(emptyPilotLogView(reason, clock()));
+      }
+      return res.json(payload);
+    } catch (error) {
+      if (log && typeof log.warn === 'function') log.warn('operator pilot log loader failed; serving empty list');
+      return res.json(emptyPilotLogView('PILOT_LOG_UNAVAILABLE', clock()));
     }
   });
 

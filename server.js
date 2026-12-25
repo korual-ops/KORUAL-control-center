@@ -9,6 +9,7 @@ import { createOperatorRouter } from './platform/lib/operator/operator-router.mj
 import { createOperatorService } from './platform/lib/operator/operator-service.mjs';
 import { publicCatalog } from './platform/lib/catalog.mjs';
 import { loadPublicCatalog, loadOperatorCatalog } from './platform/lib/catalog-inventory.mjs';
+import { loadPilotLogView } from './platform/lib/pilot-log.mjs';
 import { createB2BQuoteHandler } from './platform/api/b2b-quote.js';
 import quoteEndpoint from './platform/api/quote.js';
 import { createMemoryIdempotencyStore, createSupabaseIdempotencyStore } from './platform/lib/idempotency-store.mjs';
@@ -316,7 +317,9 @@ const operatorRouter = createOperatorRouter({
   authenticate: authenticateOperator,
   getProfileById,
   // 운영 콘솔도 같은 재고 오버레이를 본다(실패하면 정적 카탈로그).
-  loadCatalog: function () { return loadOperatorCatalog({ env: process.env }); }
+  loadCatalog: function () { return loadOperatorCatalog({ env: process.env }); },
+  // /cc 자동화 파일럿 보드 — 최근 20건, 테이블·환경이 없으면 빈 목록.
+  loadPilotLog: function () { return loadPilotLogView({ env: process.env }); }
 });
 app.use('/operator/api', operatorRouter);
 
