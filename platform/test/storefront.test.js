@@ -42,16 +42,57 @@ test('prices are the catalogue prices, formatted, never a number of the page', (
     ['P000000N', 42000], ['P000000N-2', 75600], ['P000000N-4', 142800]
   ]);
   assert.equal(rows[0].priceText, '42,000원');
-  assert.equal(rows[0].availabilityText, '판매 중');
-  assert.equal(rows[1].availabilityText, '판매 준비 중');
-  assert.equal(rows[0].buyText, '구매 채널에서 결제');
-  assert.equal(rows[1].buyText, '아직 판매 전');
+  assert.equal(rows[0].availabilityText, '품절');
+  assert.equal(rows[1].availabilityText, '품절');
+  assert.equal(rows[0].buyText, '품절');
+  assert.equal(rows[1].buyText, '품절');
 
   // No price literal may live in the page: the catalogue is the only source.
   for (const amount of ['42000', '42,000', '75600', '142800', '85000', '249000', '800000']) {
     assert.equal(source.includes(amount), false, `storefront.js hard-codes ${amount}`);
     assert.equal(html.includes(amount), false, `product.html hard-codes ${amount}`);
   }
+});
+
+test('a sold-out variant reads 품절, keeps the store link, and never says it can be bought', () => {
+  const shopUrl = CATALOG.buy_channels[0].url;
+  const rows = plain(store.priceRows(CATALOG));
+  assert.equal(rows.length, 3);
+  for (const row of rows) {
+    assert.equal(row.availability, 'sold_out');
+    assert.equal(row.availabilityText, '품절');
+    assert.equal(row.buyState, 'sold_out');
+    assert.equal(row.buyText, '품절');
+    assert.equal(row.buyLabel, '공식 스토어에서 보기');
+    assert.equal(row.buyUrl, shopUrl, 'the store link stays so the 품절 state can be checked there');
+    assert.equal(row.buyHint, '재고가 모두 소진되어 지금은 구매할 수 없습니다. 입고되면 다시 판매합니다.');
+  }
+  // Without a verified channel even a sold-out row gets no link.
+  const noChannel = plain(store.priceRows(Object.assign({}, CATALOG, { buy_channels: [] })));
+  for (const row of noChannel) {
+    assert.equal(row.buyState, 'not_for_sale');
+    assert.equal(row.buyUrl, null);
+  }
+  // The enum still has words for every state a future catalogue may carry.
+  assert.equal(store.availabilityText('on_sale'), '판매 중');
+  assert.equal(store.availabilityText('preparing'), '판매 준비 중');
+  assert.equal(store.availabilityText('quote_only'), '견적 전용');
+  assert.equal(store.availabilityText('something_new'), '확인 중');
+
+  // A variant that is on sale or preparing again is worded as before.
+  const live = Object.assign({}, CATALOG, {
+    variants: [
+      Object.assign({}, CATALOG.variants[0], { availability: 'on_sale', buy_path: 'channel', buy: { state: 'buy_now', channel_id: 'cafe24' } }),
+      Object.assign({}, CATALOG.variants[1], { availability: 'preparing', buy_path: 'not_yet_on_sale', buy: { state: 'option_pending', channel_id: 'cafe24' } })
+    ]
+  });
+  const liveRows = plain(store.priceRows(live));
+  assert.equal(liveRows[0].availabilityText, '판매 중');
+  assert.equal(liveRows[0].buyText, '구매 채널에서 결제');
+  assert.equal(liveRows[0].buyLabel, '공식 스토어에서 구매');
+  assert.equal(liveRows[1].availabilityText, '판매 준비 중');
+  assert.equal(liveRows[1].buyText, '아직 판매 전');
+  assert.equal(liveRows[1].buyLabel, '스토어에서 구성 확인');
 });
 
 test('the B2B table comes from the catalogue, with the terms a hotel needs in writing', () => {

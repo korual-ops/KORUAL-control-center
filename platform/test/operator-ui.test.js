@@ -93,7 +93,7 @@ test('the summary counts what an operator acts on: blocking flags, open quotes, 
     { ok: true, records: [{ '배송상태': '출고준비' }, { '배송상태': '배송중' }, { '배송상태': '배송완료' }] }
   ));
   assert.equal(totals.variants, 4);
-  assert.equal(totals.notOnSale, 2, '2장·4장 세트는 아직 판매 준비 중');
+  assert.equal(totals.notOnSale, 3, '재고 0으로 세 B2C 구성 모두 품절(판매 불가)');
   assert.equal(totals.blockingFlags, 1, '4장 세트는 현재 박스 규격으로 포장할 수 없다');
   assert.equal(totals.quotes, 3);
   assert.equal(totals.openQuotes, 2);

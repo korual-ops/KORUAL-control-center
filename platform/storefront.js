@@ -95,14 +95,15 @@
   /**
    * The button a retail buyer clicks. A link is only offered for a shop that was
    * verified for this product; `state` says whether the price can be paid right
-   * now ('buy_now') or the shop's options still have to be settled
-   * ('option_pending'). No link is invented for a shop we did not check.
+   * now ('buy_now'), the shop's options still have to be settled
+   * ('option_pending'), or the stock is gone ('sold_out'). No link is invented
+   * for a shop we did not check.
    *
    * @returns {{state:string, label:string, url:string|null, channel:string|null, hint:string}}
    */
   function buyLink(catalog, variant) {
     const buy = variant && variant.buy ? variant.buy : {};
-    const state = buy.state === 'buy_now' || buy.state === 'option_pending' ? buy.state : 'not_for_sale';
+    const state = buy.state === 'buy_now' || buy.state === 'option_pending' || buy.state === 'sold_out' ? buy.state : 'not_for_sale';
     const channel = state === 'not_for_sale' ? null : buyChannel(catalog, buy.channel_id);
     if (!channel || !/^https:\/\//.test(channel.url || '')) {
       return { state: 'not_for_sale', label: '판매 채널 확인 중', url: null, channel: null, hint: '구매 링크를 확인한 뒤 안내드립니다.' };
@@ -114,6 +115,15 @@
         url: channel.url,
         channel: channel.name,
         hint: channel.name + '에서 바로 결제할 수 있습니다.'
+      };
+    }
+    if (state === 'sold_out') {
+      return {
+        state: state,
+        label: '공식 스토어에서 보기',
+        url: channel.url,
+        channel: channel.name,
+        hint: '재고가 모두 소진되어 지금은 구매할 수 없습니다. 입고되면 다시 판매합니다.'
       };
     }
     return {
@@ -149,6 +159,7 @@
   function availabilityText(availability) {
     if (availability === 'on_sale') return '판매 중';
     if (availability === 'preparing') return '판매 준비 중';
+    if (availability === 'sold_out') return '품절';
     if (availability === 'quote_only') return '견적 전용';
     return '확인 중';
   }
@@ -182,7 +193,8 @@
         savingsText: savingsText(variant.savings),
         // The catalogue decides where a B2C price is bought; the page must not
         // invent a checkout the platform does not have.
-        buyText: variant.buy_path === 'channel' ? '구매 채널에서 결제' : '아직 판매 전',
+        buyText: variant.buy_path === 'channel' ? '구매 채널에서 결제'
+          : (variant.buy_path === 'sold_out' ? '품절' : '아직 판매 전'),
         buyLabel: link.label,
         buyUrl: link.url,
         buyState: link.state,
@@ -214,7 +226,9 @@
     return channels.filter(function (channel) {
       return channel && /^https:\/\//.test(String(channel.url || ''));
     }).map(function (channel) {
-      const onSale = priceRows(catalog).filter(function (row) { return row.buyState === 'buy_now'; });
+      const rows = priceRows(catalog);
+      const onSale = rows.filter(function (row) { return row.buyState === 'buy_now'; });
+      const soldOut = rows.filter(function (row) { return row.buyState === 'sold_out'; });
       return {
         id: channel.id,
         name: channel.name,
@@ -223,7 +237,9 @@
         label: onSale.length ? '공식 스토어에서 구매' : '공식 스토어 보기',
         note: onSale.length
           ? onSale.map(function (row) { return row.name; }).join(', ') + ' — 결제와 배송은 스토어에서 진행됩니다.'
-          : '지금 바로 결제할 수 있는 구성이 없습니다. 스토어의 옵션 상태를 확인해 주세요.'
+          : (soldOut.length
+            ? '지금 바로 결제할 수 있는 구성이 없습니다. 재고가 모두 소진되어 품절 상태이며, 입고되면 다시 판매합니다.'
+            : '지금 바로 결제할 수 있는 구성이 없습니다. 스토어의 옵션 상태를 확인해 주세요.')
       };
     });
   }

@@ -20,7 +20,7 @@
 
 import { kstStamp } from './kst.mjs';
 
-export const CATALOG_VERSION = '2026-12-11';
+export const CATALOG_VERSION = '2026-12-25';
 
 /** Where the numbers come from — printed next to the price, never implied. */
 export const PRICE_SOURCE = Object.freeze({
@@ -50,8 +50,8 @@ export const VARIANTS = Object.freeze([
     price: 42000,
     unit_cost: 8800,
     commission: 0.033,
-    sheet_status: '판매중',
-    availability: 'on_sale',
+    sheet_status: '품절',
+    availability: 'sold_out',
     flags: Object.freeze([])
   }),
   Object.freeze({
@@ -61,8 +61,8 @@ export const VARIANTS = Object.freeze([
     price: 75600,
     unit_cost: 13900,
     commission: 0.033,
-    sheet_status: '판매준비',
-    availability: 'preparing',
+    sheet_status: '품절',
+    availability: 'sold_out',
     flags: Object.freeze([])
   }),
   Object.freeze({
@@ -72,8 +72,8 @@ export const VARIANTS = Object.freeze([
     price: 142800,
     unit_cost: 24100,
     commission: 0.033,
-    sheet_status: '판매준비',
-    availability: 'preparing',
+    sheet_status: '품절',
+    availability: 'sold_out',
     // 4 towels are 3,840 cm³; the 5호 box inner volume is 2,592 cm³, so this
     // variant cannot ship in the box the other variants use.
     flags: Object.freeze(['PACKAGING_VOLUME_EXCEEDED'])
@@ -266,10 +266,11 @@ export function savingsAgainstSingle(amount, quantity) {
   };
 }
 
-/** How a variant can be bought today: 지금 구매 / 옵션 확인 / 판매 전. */
+/** How a variant can be bought today: 지금 구매 / 옵션 확인 / 품절 / 판매 전. */
 function buyState(variant) {
   if (variant.availability === 'on_sale') return 'buy_now';
   if (variant.availability === 'preparing') return 'option_pending';
+  if (variant.availability === 'sold_out') return 'sold_out';
   return 'not_for_sale';
 }
 
@@ -314,9 +315,15 @@ export function publicCatalog() {
         price: variant.price,
         unit_price: Math.round(variant.price / variant.quantity),
         availability: variant.availability,
-        buy_path: variant.availability === 'on_sale' ? 'channel' : 'not_yet_on_sale',
+        // on_sale is bought in a channel; sold_out keeps the channel so the
+        // store's own 품절 state can be checked there; anything else is not
+        // for sale yet.
+        buy_path: variant.availability === 'on_sale' ? 'channel'
+          : (variant.availability === 'sold_out' ? 'sold_out' : 'not_yet_on_sale'),
         buy: {
           state: buyState(variant),
+          // not_for_sale has nowhere to send a buyer; sold_out keeps the
+          // channel id so the store page can show the out-of-stock state.
           channel_id: buyState(variant) === 'not_for_sale' ? null : (BUY_CHANNELS[0] ? BUY_CHANNELS[0].id : null)
         },
         savings: savingsAgainstSingle(variant.price, variant.quantity)
@@ -347,7 +354,7 @@ export function publicCatalog() {
     notes: [
       'B2B 단가는 VAT 별도·배송 포함이며 결제 후 3영업일 출고입니다.',
       'B2C 가격의 부가세 포함 여부는 채널별로 확정되지 않아 표기하지 않습니다.',
-      '2장·4장 세트는 판매 준비 중이며 4장 세트는 현재 박스 규격으로 포장할 수 없습니다.'
+      '현재 재고가 모두 소진되어 세 구성 모두 품절이며, 입고되면 다시 판매합니다. 4장 세트는 현재 박스 규격으로 포장할 수 없습니다.'
     ]
   };
 }
