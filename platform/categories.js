@@ -172,15 +172,34 @@
     });
   }
 
+  function categoryCardHtml(item) {
+    var symbol = item.symbol
+      ? '<span class="new-category-symbol">' + escapeHtml(item.symbol) + '</span>'
+      : '';
+    /* A preparing category (charter) says so on the card itself; the brief
+       line is hidden by the home layout, so it gets its own labelled tag. */
+    var preparing = item.status === 'preparing' && item.brief
+      ? '<i class="new-category-status">' + escapeHtml(item.brief) + '</i>'
+      : '';
+    return '<button type="button" class="new-category new-category-' + item.id + '" data-open-category="' + item.id + '">' +
+      '<span class="service-scene scene-' + item.scene + '" aria-hidden="true"></span>' + symbol +
+      '<span><small>' + escapeHtml(item.kicker) + '</small><strong>' + escapeHtml(item.ko) + '</strong>' + preparing + '<em>' + escapeHtml(item.brief) + '</em></span>' +
+      '<b>↗</b></button>';
+  }
+
+  /* The five categories are rendered under the three domains they belong to
+     (living: life + wellness, journey: travel + charter, commerce: business),
+     so the domain is visible instead of being only a lookup. Keeping each
+     domain to two cards also stops the home layout's "4th card and later"
+     hide rule from dropping charter and business. */
   function categoryCardsHtml() {
-    return categories().map(function (item) {
-      var symbol = item.symbol
-        ? '<span class="new-category-symbol">' + escapeHtml(item.symbol) + '</span>'
-        : '';
-      return '<button type="button" class="new-category new-category-' + item.id + '" data-open-category="' + item.id + '">' +
-        '<span class="service-scene scene-' + item.scene + '" aria-hidden="true"></span>' + symbol +
-        '<span><small>' + escapeHtml(item.kicker) + '</small><strong>' + escapeHtml(item.ko) + '</strong><em>' + escapeHtml(item.brief) + '</em></span>' +
-        '<b>↗</b></button>';
+    return CATALOG.domains.map(function (group) {
+      var cards = categories().filter(function (item) { return item.domain === group.id; });
+      if (!cards.length) return '';
+      return '<div class="new-category-domain" data-domain="' + escapeHtml(group.id) + '">' +
+        '<p class="new-category-domain-label"><small>' + escapeHtml(group.en) + '</small><strong>' + escapeHtml(group.ko) + '</strong></p>' +
+        '<div class="new-category-domain-list">' + cards.map(categoryCardHtml).join('') + '</div>' +
+        '</div>';
     }).join('');
   }
 

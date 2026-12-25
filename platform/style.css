@@ -10,7 +10,7 @@
   --ks-white: #ffffff;
   --ks-ink: #171614;
   --ks-ink-soft: #5f5a52;
-  --ks-ink-muted: #8a8378;
+  --ks-ink-muted: #6f695d; /* 4.8:1+ on every light surface; the old #8a8378 was 3.4:1 */
   --ks-line: #e6e1d7;
   --ks-line-strong: #d3c9b8;
   --ks-panel: #ffffff;
@@ -333,11 +333,28 @@ html[data-theme="dark"], .ks-dark {
   .ks-superapp .ks-brand { font-size: 20px; }
 }
 html[data-theme="dark"] .ks-superapp { background: transparent; }
-.ks-quick-cats { display: flex; gap: 8px; overflow-x: auto; padding: 4px 0 12px; scrollbar-width: none; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
-.ks-quick-cats::-webkit-scrollbar { display: none; }
-.ks-quick-cats .ks-chip { flex: 0 0 auto; min-height: 40px; scroll-snap-align: start; }
-@media (max-width: 768px) { .ks-quick-cats { margin: 0 -16px; padding: 4px 16px 12px; } }
 .ks-cat-summary { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin: 4px 0 10px; font-size: 12px; color: var(--ks-ink-soft); }
 .ks-cat-summary span { white-space: nowrap; }
 .ks-cat-summary span:first-child { color: var(--ks-success); }
 .ks-cat-summary span:nth-child(2) { color: var(--ks-warning); }
+
+/* ---------- Category navigation (2026-12-25) ---------- */
+/* The five home categories sit under the three domains they belong to
+   (living: life + wellness, journey: travel + charter, commerce: business).
+   Each domain holds at most two cards, so the home layer's "4th card and
+   later" hide rule no longer drops charter and business. */
+.new-category-domain { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.new-category-domain-list { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.new-category-domain-label { display: flex; align-items: baseline; gap: 8px; margin: 0; padding: 0 2px; min-width: 0; }
+.new-category-domain-label small { font-size: 9px; font-weight: 600; letter-spacing: 0.18em; text-transform: uppercase; color: var(--ks-ink-muted); }
+.new-category-domain-label strong { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; color: var(--ks-ink); white-space: nowrap; }
+/* Preparing category (전세기 예약) carries its own status tag on the card. */
+.new-category-status { display: inline-flex; align-items: center; margin-top: 8px; padding: 2px 8px; border: 1px solid currentColor; color: var(--gold-soft, #e2cd9e); font-style: normal; font-size: 11px; font-weight: 600; line-height: 1.5; letter-spacing: 0.02em; }
+
+/* Every primary tab is a touch target and the tab bar now has six tabs
+   (서비스 joins on mobile, as on the desktop nav). */
+.tabbar { grid-template-columns: repeat(6, minmax(0, 1fr)) !important; }
+@media (max-width: 768px) {
+  .ks-superapp .ks-chip { min-height: 44px; }
+  .service-category-controls button { min-height: 44px; }
+}

@@ -776,6 +776,8 @@
     serviceCategory=button.dataset.serviceCategory;filterServices();
   }));
   $$('[data-open-category]').forEach(button=>button.addEventListener('click',()=>{
+    // 전세기 예약은 예약 준비 중인 카테고리라 단일 서비스 목록 대신 안내 대화상자를 바로 연다.
+    if(button.dataset.openCategory==='charter'){ $('#charterDialog')?.showModal(); return; }
     serviceCategory=button.dataset.openCategory;
     if(serviceSearch)serviceSearch.value='';
     filterServices();showScreen('services');
