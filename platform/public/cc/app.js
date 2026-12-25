@@ -18,6 +18,7 @@ import {
   briefingSheetView,
   decisionsView
 } from './summary-model.js';
+import { pilotBoardView } from './pilot-model.js';
 
 (function () {
   "use strict";
@@ -283,6 +284,60 @@ import {
     setText("#sheetDecisionsNote", view.count
       ? ("운영시트 Decisions 탭 · 결정 대기 " + num(view.count) + "건 중 상위 " + num(rows.length) + "건.")
       : "운영시트 Decisions 탭에 결정 대기 항목이 없습니다.");
+  }
+
+  /* 자동화 파일럿 보드 (2026-12-25) — `GET /api/operator/pilot-log`의 최근 20건.
+   * 기록이 없으면(테이블 적용·동기화 전) 지어내지 않고 empty-model의 문구를 낸다. */
+  var PILOT_COLS = ["시각", "스크립트", "dry_run", "결과", "요약"];
+
+  function formatPilotTime(value) {
+    if (!value) return dash;
+    var at = new Date(value);
+    if (isNaN(at.getTime())) return String(value);
+    return at.toLocaleString("ko-KR", {
+      month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit"
+    });
+  }
+
+  function renderPilotBoard(body) {
+    var view = pilotBoardView(body);
+    if (!view.available || !view.hasData) {
+      renderTable("#pilotBoardRows", [], PILOT_COLS, view.message);
+      var emptyNote = "마지막 확인 " + formatPilotTime(view.checkedAt);
+      if (view.note) emptyNote += " · " + view.note;
+      setText("#pilotBoardNote", emptyNote);
+      return;
+    }
+    var rows = view.items.map(function (it) {
+      return {
+        "시각": formatPilotTime(it.at),
+        "스크립트": it.script,
+        "dry_run": it.dryRun ? "true (미리보기)" : "false (실행)",
+        "결과": it.ok ? "성공" : "실패",
+        "요약": it.summary
+      };
+    });
+    renderTable("#pilotBoardRows", rows, PILOT_COLS, "기록 없음 — 통합 점검 0-6 단계를 기다리는 중");
+    var summary = "마지막 확인 " + formatPilotTime(view.checkedAt) + " · 최근 기록 " + formatPilotTime(view.stats.lastAt)
+      + " · 통과 " + num(view.stats.ok) + " · 실패 " + num(view.stats.failed) + " (최근 " + num(view.stats.total) + "건)";
+    if (view.note) summary += " · " + view.note;
+    setText("#pilotBoardNote", summary);
+  }
+
+  function loadPilotBoard() {
+    return request("/pilot-log").then(function (res) {
+      var body = res.body || {};
+      if (res.status === 401) return { auth: true, code: body.error };
+      if (res.status !== 200 || body.ok !== true) {
+        renderPilotBoard({ ok: false, reason: body.error || ("HTTP_" + res.status), items: [] });
+        return { ok: false, code: body.error || ("HTTP_" + res.status) };
+      }
+      renderPilotBoard(body);
+      return { ok: true };
+    }).catch(function () {
+      renderPilotBoard(null);
+      return { ok: false, code: "NETWORK" };
+    });
   }
 
   var STATUS = {
@@ -553,9 +608,11 @@ import {
     function refresh() {
       loadQuotes().then(function (result) {
         if (result.auth) return backToLogin();
-        return loadSummary().then(function (summary) {
-          if (summary.auth) return backToLogin();
-          if (result.ok && summary.ok) {
+        return Promise.all([loadSummary(), loadPilotBoard()]).then(function (all) {
+          var summary = all[0];
+          var pilot = all[1];
+          if (summary.auth || pilot.auth) return backToLogin();
+          if (result.ok && summary.ok && pilot.ok) {
             badge("동기화 " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }), "ok");
             var box = $("#errorBox");
             if (box) box.hidden = true;
@@ -569,6 +626,9 @@ import {
           }
           if (!summary.ok) {
             markSummaryUnavailable("운영시트 요약을 불러오지 못했습니다 (" + (summary.code || "UNKNOWN") + "). 로그인·견적은 정상입니다.");
+          }
+          if (!pilot.ok) {
+            setText("#pilotBoardNote", "파일럿 기록을 불러오지 못했습니다 (" + (pilot.code || "UNKNOWN") + "). 로그인·요약은 정상입니다.");
           }
         });
       }).catch(function () {

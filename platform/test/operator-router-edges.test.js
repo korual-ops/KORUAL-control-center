@@ -90,6 +90,7 @@ async function startApp(options = {}) {
     authenticate,
     getProfileById,
     loadCatalog: options.loadCatalog,
+    loadPilotLog: options.loadPilotLog,
     log
   }));
 
@@ -192,6 +193,51 @@ test('operator catalogue: without a loader the static operator catalogue is serv
   const one = res.body.variants.find((variant) => variant.sku === 'P000000N');
   assert.equal(one.unit_cost, 8800);
   assert.equal(one.sheet_status, '품절');
+});
+
+test('operator pilot-log: injected loader answers recent items, failing loader falls back to an empty list', async (t) => {
+  const payload = {
+    ok: true, source: 'pilot_log', reason: null, checked_at: '2026-12-25T10:20:00.000Z', count: 1,
+    items: [{ at: '2026-12-25T10:19:16.000Z', script: 'sync_automations_sheet.py', dry_run: true, summary: 'dry-run 자동화 active 25 · inactive 14', ok: true }]
+  };
+  const custom = await startApp({ loadPilotLog: async () => payload });
+  t.after(() => custom.close());
+  const admin = await custom.login('admin@korual.test');
+  const live = await custom.request('/operator/api/pilot-log', { cookie: admin.cookie });
+  assert.equal(live.status, 200);
+  assert.equal(live.body.source, 'pilot_log');
+  assert.equal(live.body.items.length, 1);
+  assert.equal(live.body.items[0].script, 'sync_automations_sheet.py');
+
+  const manager = await custom.login('manager@korual.test');
+  const managerRead = await custom.request('/operator/api/pilot-log', { cookie: manager.cookie });
+  assert.equal(managerRead.status, 200, 'MANAGER may read the pilot board');
+
+  const guest = await custom.login('guest@korual.test');
+  const denied = await custom.request('/operator/api/pilot-log', { cookie: guest.cookie });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.error, 'ROLE_FORBIDDEN');
+
+  // 로더가 던져도 500이 아니라 빈 목록과 이유 코드다.
+  const broken = await startApp({ loadPilotLog: async () => { throw new Error('pilot-log loader blew up'); } });
+  t.after(() => broken.close());
+  const admin2 = await broken.login('admin@korual.test');
+  const fallback = await broken.request('/operator/api/pilot-log', { cookie: admin2.cookie });
+  assert.equal(fallback.status, 200);
+  assert.equal(fallback.body.ok, true);
+  assert.equal(fallback.body.source, 'unavailable');
+  assert.equal(fallback.body.reason, 'PILOT_LOG_UNAVAILABLE');
+  assert.deepEqual(fallback.body.items, []);
+  assert.equal(fallback.body.count, 0);
+
+  // 로더 자체가 없으면(테스트 기본값 등) 역시 빈 목록.
+  const bare = await startApp();
+  t.after(() => bare.close());
+  const admin3 = await bare.login('admin@korual.test');
+  const unset = await bare.request('/operator/api/pilot-log', { cookie: admin3.cookie });
+  assert.equal(unset.status, 200);
+  assert.equal(unset.body.reason, 'PILOT_LOG_NOT_CONFIGURED');
+  assert.deepEqual(unset.body.items, []);
 });
 
 test('isInvalidJsonBodyError recognises the runtime error shapes and nothing else', () => {

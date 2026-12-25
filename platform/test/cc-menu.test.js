@@ -98,9 +98,9 @@ test('each item has one of three states and never claims a source it does not ha
   assert.equal(summary.total, keys.length);
   assert.equal(summary.live + summary.partial + summary.planned, summary.total);
   assert.equal(summary.live, 8);
-  assert.equal(summary.partial, 9);
+  assert.equal(summary.partial, 10);
   assert.equal(summary.planned, 11);
-  assert.equal(summary.total, 28);
+  assert.equal(summary.total, 29);
   assert.ok(summary.planned > 0);
 });
 

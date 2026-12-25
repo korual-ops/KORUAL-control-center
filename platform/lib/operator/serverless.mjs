@@ -35,6 +35,7 @@ import cookieParser from 'cookie-parser';
 import { createOperatorRouter, isInvalidJsonBodyError } from './operator-router.mjs';
 import { createOperatorService } from './operator-service.mjs';
 import { loadOperatorCatalog } from '../catalog-inventory.mjs';
+import { loadPilotLogView } from '../pilot-log.mjs';
 
 /**
  * Builds the Express app. Exported so a test can inject a fake service instead
@@ -57,6 +58,8 @@ export function createOperatorApp(overrides) {
     getProfileById: service.getProfileById,
     // Same inventory overlay as the public /api/catalog; static on any failure.
     loadCatalog: function () { return loadOperatorCatalog({ env: env }); },
+    // 자동화 파일럿 기록 — 최근 20건, 테이블·환경이 없으면 빈 목록(fail-safe).
+    loadPilotLog: function () { return loadPilotLogView({ env: env }); },
     ...(config.router || {})
   }));
   app.use(function notFound(_req, res) {
