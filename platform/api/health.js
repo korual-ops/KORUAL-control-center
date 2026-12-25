@@ -8,8 +8,9 @@
  *
  * Now the answer carries both:
  *
- *   { ok, service, upstream, db: { ok, configured, ms, code? }, degraded? }
+ *   { ok, service, region, upstream, db: { ok, configured, ms, code? }, degraded? }
  *
+ *   region    Vercel Functions region code (VERCEL_REGION), e.g. 'icn1'; null outside Vercel
  *   upstream  'ready' | 'not-configured'   — GAS URL, secret, internal token
  *   db.ok     false + configured:false     — no SUPABASE_URL/SECRET in this env
  *   db.ok     false + code DB_TIMEOUT/DB_UNREACHABLE/DB_<status>
@@ -100,6 +101,7 @@ export function createHealthHandler(options) {
     const payload = {
       ok: healthy,
       service: 'korual-platform',
+      region: String(env.VERCEL_REGION || '').trim() || null,
       upstream: configured ? 'ready' : 'not-configured',
       db: db,
     };

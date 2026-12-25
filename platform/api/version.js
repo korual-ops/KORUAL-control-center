@@ -18,5 +18,6 @@ export default function handler(_, res) {
     commit: commit ? commit.slice(0, 7) : 'unknown',
     ref: process.env.VERCEL_GIT_COMMIT_REF || null,
     environment: process.env.VERCEL_ENV || null,
+    region: String(process.env.VERCEL_REGION || '').trim() || null,
   });
 }
