@@ -34,6 +34,7 @@ import express from 'express';
 import cookieParser from 'cookie-parser';
 import { createOperatorRouter, isInvalidJsonBodyError } from './operator-router.mjs';
 import { createOperatorService } from './operator-service.mjs';
+import { loadOperatorCatalog } from '../catalog-inventory.mjs';
 
 /**
  * Builds the Express app. Exported so a test can inject a fake service instead
@@ -54,6 +55,8 @@ export function createOperatorApp(overrides) {
     env: env,
     authenticate: service.authenticate,
     getProfileById: service.getProfileById,
+    // Same inventory overlay as the public /api/catalog; static on any failure.
+    loadCatalog: function () { return loadOperatorCatalog({ env: env }); },
     ...(config.router || {})
   }));
   app.use(function notFound(_req, res) {

@@ -161,6 +161,45 @@ export function variantBySku(sku) {
   return BY_SKU.get(String(sku || '').trim()) || null;
 }
 
+/** Availability values the operating sheet's `Inventory` tab may drive through
+ * the `catalog_inventory` overlay. `quote_only` (B2B) is never driven by stock:
+ * a hotel 단가 is quoted by hand. */
+export const INVENTORY_AVAILABILITIES = Object.freeze(['on_sale', 'preparing', 'sold_out']);
+
+/** The operator-facing label each availability is shown with. It matches the
+ * `sheet_status` values the catalogue carried before the overlay existed. */
+export const SHEET_STATUS_BY_AVAILABILITY = Object.freeze({
+  on_sale: '판매중',
+  preparing: '판매준비',
+  sold_out: '품절'
+});
+
+const ALL_SOLD_OUT_NOTE = '현재 재고가 모두 소진되어 세 구성 모두 품절이며, 입고되면 다시 판매합니다.';
+const PACKAGING_NOTE = '4장 세트는 현재 박스 규격으로 포장할 수 없습니다.';
+
+function stockLabel(variant) {
+  return variant.quantity === 1 ? '1장 단품' : variant.quantity + '장 세트';
+}
+
+/**
+ * The one catalogue note that depends on stock. It is built from the same
+ * availability values the variants carry, so the sheet overlay can recompute
+ * it without a second sentence to keep in sync.
+ */
+export function stockNote(variants) {
+  const list = Array.isArray(variants) ? variants : VARIANTS;
+  const b2c = list.filter(function (variant) { return variant && variant.availability !== 'quote_only'; });
+  if (b2c.length === 0) return '';
+  if (b2c.every(function (variant) { return variant.availability === 'sold_out'; })) {
+    return ALL_SOLD_OUT_NOTE + ' ' + PACKAGING_NOTE;
+  }
+  const words = { on_sale: '판매 중', preparing: '판매 준비 중', sold_out: '품절' };
+  const parts = b2c.map(function (variant) {
+    return stockLabel(variant) + ' ' + (words[variant.availability] || words.sold_out);
+  });
+  return '현재 재고 상태 — ' + parts.join(' · ') + '. ' + PACKAGING_NOTE;
+}
+
 function krw(value) {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
@@ -354,7 +393,7 @@ export function publicCatalog() {
     notes: [
       'B2B 단가는 VAT 별도·배송 포함이며 결제 후 3영업일 출고입니다.',
       'B2C 가격의 부가세 포함 여부는 채널별로 확정되지 않아 표기하지 않습니다.',
-      '현재 재고가 모두 소진되어 세 구성 모두 품절이며, 입고되면 다시 판매합니다. 4장 세트는 현재 박스 규격으로 포장할 수 없습니다.'
+      stockNote(VARIANTS)
     ]
   };
 }
@@ -408,17 +447,120 @@ export function operatorCatalog() {
   });
 }
 
-function collectFlags() {
+function collectFlags(availabilityBySku) {
   const flags = [];
   VARIANTS.forEach(function (variant) {
+    // The sheet overlay may change availability; the packaging and price flags
+    // are facts about the product itself and never move.
+    const availability = availabilityBySku && availabilityBySku.has(variant.sku)
+      ? availabilityBySku.get(variant.sku)
+      : variant.availability;
     variant.flags.forEach(function (flag) { flags.push(variant.sku + ':' + flag); });
-    if (variant.availability !== 'on_sale') flags.push(variant.sku + ':NOT_ON_SALE');
+    if (availability !== 'on_sale') flags.push(variant.sku + ':NOT_ON_SALE');
     if (!variant.price) flags.push(variant.sku + ':PRICE_MISSING');
   });
   B2B_TIERS.forEach(function (tier) {
     if (tier.unit_cost === null) flags.push(tier.sku + ':COST_UNKNOWN');
   });
   return flags;
+}
+
+/**
+ * What the `catalog_inventory` overlay rows actually justify changing.
+ *
+ * Only a B2C variant this module knows can be updated, and only with one of the
+ * three stock-derived availability values. Everything else (an unknown SKU, a
+ * `quote_only` B2B row, a typo or a null) is dropped: a bad row must never make
+ * a price sellable or hide it. The sheet's own label is not trusted for that
+ * decision — the label is derived from the validated availability instead.
+ *
+ * @returns {Map<string, {sku:string, availability:string, sheet_status:string}>}
+ */
+export function inventoryOverlayMap(rows) {
+  const updates = new Map();
+  if (!Array.isArray(rows)) return updates;
+  rows.forEach(function (row) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) return;
+    const sku = typeof row.sku === 'string' ? row.sku.trim() : '';
+    const base = BY_SKU.get(sku);
+    if (!base || base.availability === 'quote_only') return;
+    const availability = typeof row.availability === 'string' ? row.availability.trim() : '';
+    if (INVENTORY_AVAILABILITIES.indexOf(availability) === -1) return;
+    updates.set(sku, {
+      sku: sku,
+      availability: availability,
+      sheet_status: SHEET_STATUS_BY_AVAILABILITY[availability]
+    });
+  });
+  return updates;
+}
+
+/** Newest `updated_at` among the rows, as an ISO instant, or null. */
+export function overlaySyncedAt(rows) {
+  let latest = null;
+  if (!Array.isArray(rows)) return null;
+  rows.forEach(function (row) {
+    if (!row || typeof row !== 'object' || typeof row.updated_at !== 'string') return;
+    const time = Date.parse(row.updated_at);
+    if (!Number.isFinite(time)) return;
+    if (latest === null || time > latest) latest = time;
+  });
+  return latest === null ? null : new Date(latest).toISOString();
+}
+
+function overlayVariant(variant, update) {
+  if (!variant || !update) return variant;
+  const next = Object.assign({}, variant, { availability: update.availability });
+  // Public variants carry no sheet_status (the public payload must never show
+  // internal fields); operator variants do, so only those are relabelled.
+  if (Object.prototype.hasOwnProperty.call(variant, 'sheet_status')) next.sheet_status = update.sheet_status;
+  if (variant.buy && typeof variant.buy === 'object') {
+    const state = buyState({ availability: update.availability });
+    next.buy_path = update.availability === 'on_sale' ? 'channel'
+      : (update.availability === 'sold_out' ? 'sold_out' : 'not_yet_on_sale');
+    next.buy = Object.assign({}, variant.buy, {
+      state: state,
+      channel_id: state === 'not_for_sale' ? null : (BUY_CHANNELS[0] ? BUY_CHANNELS[0].id : null)
+    });
+  }
+  return next;
+}
+
+/**
+ * Apply `catalog_inventory` rows to a catalogue payload (public or operator).
+ *
+ * The overlay only touches stock-derived fields: availability, buy state/path,
+ * the operator sheet_status and NOT_ON_SALE flag, and the stock note. Prices,
+ * B2B tiers, buy_channels and the product facts are copied through untouched.
+ * With no usable row the payload comes back as the static catalogue (only an
+ * `inventory` meta object is added for observability).
+ */
+export function applyInventoryOverlay(payload, rows) {
+  const base = payload && typeof payload === 'object' ? payload : publicCatalog();
+  const updates = inventoryOverlayMap(rows);
+  const inventory = updates.size
+    ? { source: 'catalog_inventory', synced_at: overlaySyncedAt(rows) }
+    : { source: 'static_catalog', synced_at: null };
+  if (updates.size === 0) return Object.assign({}, base, { inventory: inventory });
+
+  const effective = VARIANTS.map(function (variant) {
+    return updates.has(variant.sku)
+      ? { quantity: variant.quantity, availability: updates.get(variant.sku).availability }
+      : { quantity: variant.quantity, availability: variant.availability };
+  });
+  const variants = Array.isArray(base.variants)
+    ? base.variants.map(function (variant) { return overlayVariant(variant, updates.get(variant.sku)); })
+    : base.variants;
+  const notes = Array.isArray(base.notes)
+    ? base.notes.filter(function (note) { return note !== stockNote(VARIANTS); }).concat([stockNote(effective)])
+    : base.notes;
+  const next = Object.assign({}, base, { variants: variants, notes: notes, inventory: inventory });
+  if (Array.isArray(base.flags)) {
+    const availabilityBySku = new Map();
+    updates.forEach(function (update, sku) { availabilityBySku.set(sku, update.availability); });
+    next.flags = collectFlags(availabilityBySku);
+  }
+  return next;
 }
 
 /** `ORD-20261212-8F3A21` / `B2B-20261212-8F3A21` — sortable and unique enough.
