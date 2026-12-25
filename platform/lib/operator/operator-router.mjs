@@ -24,6 +24,7 @@ import { buildOrderPayload } from './order-intake.mjs';
 import { QUOTE_STATUSES, isQuoteCode, parseQuoteUpdate, planQuoteUpdate } from './quote-reply.mjs';
 import { operatorCatalog } from '../catalog.mjs';
 import { emptyPilotLogView } from '../pilot-log.mjs';
+import { emptyShopifyStatusView } from '../shopify-status.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SESSION_BODY_BYTES = 8 * 1024;
@@ -117,12 +118,15 @@ function publicUser(profile) {
  *                                                hosts pass the inventory-overlay loader (catalog-inventory.mjs).
  * @param {Function} [options.loadPilotLog]       async () => pilot log payload (최근 20건 + 이유 코드).
  *                                                Hosts pass pilot-log.mjs's loadPilotLogView; missing = empty list.
+ * @param {Function} [options.loadShopifyStatus]  async () => Shopify 연동 현황 스냅샷 + 이유 코드.
+ *                                                Hosts pass shopify-status.mjs's loadShopifyStatusView; missing = 숫자 없음.
  */
 export function createOperatorRouter(options) {
   const config = options || {};
   const db = config.db;
   const loadCatalog = typeof config.loadCatalog === 'function' ? config.loadCatalog : null;
   const loadPilotLog = typeof config.loadPilotLog === 'function' ? config.loadPilotLog : null;
+  const loadShopifyStatus = typeof config.loadShopifyStatus === 'function' ? config.loadShopifyStatus : null;
   const env = config.env || process.env;
   const clock = config.now || function () { return Date.now(); };
   const gateway = config.gateway || callAutomationGateway;
@@ -532,6 +536,30 @@ export function createOperatorRouter(options) {
     } catch (error) {
       if (log && typeof log.warn === 'function') log.warn('operator pilot log loader failed; serving empty list');
       return res.json(emptyPilotLogView('PILOT_LOG_UNAVAILABLE', clock()));
+    }
+  });
+
+  /* Shopify 연동 현황 (2026-12-25) — Supabase `shopify_status` 단일 행 스냅샷.
+   * 상품 수·공개 상품(Shopify Admin API), 위탁 대기열 pending·마진 가드 마지막
+   * 실행·마지막 주문 폴링 시각(state 파일)을 work/sync_shopify_status.py가 한
+   * 행으로 upsert한다. 읽기 전용이고, 테이블·환경이 없거나 로더가 실패해도
+   * 숫자 없음('—')과 이유 코드로 답한다. 채널 매출·마진 정보라 GUEST는 막고
+   * ADMIN·MANAGER만 읽는다. */
+  router.get('/shopify-status', async function shopifyStatus(req, res) {
+    if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+      return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+    }
+    if (!loadShopifyStatus) return res.json(emptyShopifyStatusView('SHOPIFY_STATUS_NOT_CONFIGURED', clock()));
+    try {
+      const payload = await loadShopifyStatus();
+      if (!payload || typeof payload !== 'object' || payload.ok !== true) {
+        const reason = payload && typeof payload.reason === 'string' ? payload.reason : 'SHOPIFY_STATUS_UNAVAILABLE';
+        return res.json(emptyShopifyStatusView(reason, clock()));
+      }
+      return res.json(payload);
+    } catch (error) {
+      if (log && typeof log.warn === 'function') log.warn('operator shopify status loader failed; serving empty status');
+      return res.json(emptyShopifyStatusView('SHOPIFY_STATUS_UNAVAILABLE', clock()));
     }
   });
 

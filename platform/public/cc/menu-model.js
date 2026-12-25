@@ -67,10 +67,11 @@ export const CATEGORIES = Object.freeze([
     id: 'channels',
     no: '04',
     label: '채널 · 마케팅',
-    summary: '자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적, 와디즈 2027 펀딩·Cafe24 자사몰 점검',
+    summary: '자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적, 와디즈 2027 펀딩·Cafe24 자사몰·Shopify 스토어 연동 현황',
     items: Object.freeze([
       Object.freeze({ key: 'channel-products', label: '상품 상태·최근 업로드', state: 'partial', source: '운영시트 Content(또는 Products) 최근 업로드·상태, 채널별 실시간 상태는 연결 전' }),
       Object.freeze({ key: 'cafe24-store', label: 'Cafe24 자사몰', state: 'planned', source: '' }),
+      Object.freeze({ key: 'shopify-store', label: 'Shopify 스토어 연동 현황', state: 'partial', source: 'Supabase shopify_status 스냅샷 → GET /api/operator/shopify-status (상품 수·공개 상품은 Shopify Admin API, 위탁 대기열 pending·마진 가드 마지막 실행·마지막 주문 폴링 시각은 state 파일을 work/sync_shopify_status.py가 동기화 · 마이그레이션·동기화 전에는 —)' }),
       Object.freeze({ key: 'wadiz-funding', label: '와디즈 2027 펀딩', state: 'planned', source: '실행킷 v3(2026-12-24) — 4장 3단 가격 59,000 / 69,000 / 79,000원 · 소액 CPA 테스트 게이트(CPA ≤ 2,000원, 5~10만 원) · 새소식 10건 캘린더 · 알림 250명 가정 폐기. 2027-01-01 00:00 이후 오픈 예약(라이트 7% 요금제), API 연결 전' }),
       Object.freeze({ key: 'threads-partners', label: '쓰레드·쿠팡파트너스 실적', state: 'partial', source: '운영시트 Content 탭의 Threads 행 → /automation/summary.threads (게시 수·조회수·반응 합계·평균 조회, 최근 3건 · 쿠팡파트너스 수익은 연결 전 · Apps Script 새 버전 배포 후 값 표시)' })
     ])
