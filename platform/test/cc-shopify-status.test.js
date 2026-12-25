@@ -132,13 +132,16 @@ test('shopifyReasonNote explains every reason code and stays quiet on unknown on
   assert.equal(shopifyReasonNote(undefined), '');
 });
 
-test('the channels menu lists shopify-store as partial and the dashboard block carries the KPIs', async () => {
+test('the channels menu lists shopify-store as live and the dashboard block carries the KPIs', async () => {
   const channels = categoryById('channels');
   const item = channels.items.find((entry) => entry.key === 'shopify-store');
   assert.ok(item, 'shopify-store item exists');
-  assert.equal(item.state, 'partial');
+  assert.equal(item.state, 'live');
   assert.match(item.source, /\/api\/operator\/shopify-status/);
   assert.match(item.source, /Shopify Admin API/);
+  assert.match(item.source, /5분 동기화/);
+  assert.match(item.source, /2026-12-26 라이브 확인/);
+  assert.equal(/마이그레이션·동기화 전/.test(item.source), false, 'stale pre-migration note removed');
   assert.match(channels.summary, /Shopify 스토어/);
   assert.ok(categoryItemKeys('channels').includes('shopify-store'));
 

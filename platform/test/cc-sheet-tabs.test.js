@@ -511,16 +511,24 @@ test('summary-model.js stays pure', async () => {
 
 /* ── 메뉴 모델 · 화면 · 참고본 배선 ─────────────────────────────────────── */
 
-test('the three menu items move from planned to partial with honest sources', () => {
+test('the three menu items carry their 2026-12-26 live-check state with honest sources', () => {
   const byKey = Object.fromEntries(CATEGORIES.flatMap((c) => c.items.map((item) => [item.key, item])));
+  // 2026-12-26 운영자 로그인 /cc 실측: Briefing·Content Threads·Automations 값이 실제로 표시된다.
   for (const [key, tab] of [['deadlines', 'Briefing'], ['threads-partners', 'Content'], ['automation-schedule', 'Automations']]) {
-    assert.equal(byKey[key].state, 'partial', key + ' is partial until Apps Script is deployed');
     assert.match(byKey[key].source, new RegExp(tab));
     assert.match(byKey[key].source, /\/automation\/summary/);
-    assert.match(byKey[key].source, /Apps Script 새 버전 배포 후/);
+    assert.match(byKey[key].source, /2026-12-26 라이브 확인/);
+    assert.equal(/Apps Script 새 버전 배포 후/.test(byKey[key].source), false, key + ' source must not wait for a deploy');
   }
+  assert.equal(byKey.deadlines.state, 'live', 'deadlines are live since the v12 live check');
+  assert.equal(byKey['automation-schedule'].state, 'live', 'automations are live since the v12 live check');
+  assert.equal(byKey['threads-partners'].state, 'partial', 'threads-partners stays partial: 쿠팡파트너스 수익 미연결');
+  assert.match(byKey['threads-partners'].source, /쿠팡파트너스 수익은 연결 전/);
   assert.match(byKey.briefing.source, /Briefing 탭 핵심 KPI/);
   assert.match(byKey.decisions.source, /Decisions 탭 결정 대기/);
+  assert.match(byKey.decisions.source, /주문 처리 할 일/);
+  assert.equal(/Apps Script 새 버전 배포 후/.test(byKey.briefing.source), false);
+  assert.equal(/Apps Script 새 버전 배포 후/.test(byKey.decisions.source), false);
   assert.equal(byKey.briefing.state, 'live');
   assert.equal(byKey.decisions.state, 'live');
 });

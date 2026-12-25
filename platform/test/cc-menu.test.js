@@ -97,11 +97,22 @@ test('each item has one of three states and never claims a source it does not ha
   const summary = menuSummary();
   assert.equal(summary.total, keys.length);
   assert.equal(summary.live + summary.partial + summary.planned, summary.total);
-  assert.equal(summary.live, 8);
-  assert.equal(summary.partial, 11);
+  assert.equal(summary.live, 14);
+  assert.equal(summary.partial, 5);
   assert.equal(summary.planned, 11);
   assert.equal(summary.total, 30);
   assert.ok(summary.planned > 0);
+
+  // 2026-12-26 운영자 로그인 /cc 라이브 실측으로 연결이 확인된 6개.
+  const byKey = Object.fromEntries(CATEGORIES.flatMap((c) => c.items.map((item) => [item.key, item])));
+  for (const key of ['automation-status', 'deadlines', 'shopify-store', 'automation-schedule', 'pilot-board', 'sheet-db']) {
+    assert.equal(byKey[key].state, 'live', key + ' is live after the 2026-12-26 live check');
+    assert.match(byKey[key].source, /2026-12-26 라이브 확인/);
+    assert.equal(/Apps Script 새 버전 배포 후/.test(byKey[key].source), false, key + ' source must not wait for a deploy');
+  }
+  for (const key of ['daily-sales', 'channel-products', 'threads-partners', 'korual-cloud', 'secrets']) {
+    assert.equal(byKey[key].state, 'partial', key + ' stays partial');
+  }
 });
 
 test('the model answers lookups and hash routes without touching the browser', () => {
