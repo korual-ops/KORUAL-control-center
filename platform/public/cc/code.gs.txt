@@ -1,6 +1,11 @@
 /************************************************************************
  * KORUAL CONTROL CENTER — API 서버 (Google Apps Script)
  *
+ * [참고본] 이 파일은 예전 /cc 컨트롤센터 Apps Script API의 기록용 참고본이며
+ * 배포하지 않는다. 실제 배포 원본은 platform/apps-script/Code.gs · CRUD.gs 이다.
+ * 2026-12-25: /cc 메뉴가 읽는 운영시트 탭 목록을 맞추기 위해 TABS에 Briefing ·
+ * Automations · Decisions를 추가했다(요약 필드는 실제 원본 Code.gs의 summary_ 참고).
+ *
  * 예시 파일([연동성공] KORUAL 컨트롤 센터)의 구조를 그대로 따르되,
  * 데이터 원천을 운영시트 v2로 바꾼 '필수 프로그램' 버전입니다.
  *
@@ -23,7 +28,7 @@
 
 /* ===== 0) 설정 ===================================================== */
 const SPREADSHEET_ID = '1EjzFJIlkbOZ2fW0QLebrLXL-jekYV2KukEBV6H9Te5s'; // 운영시트 v2
-const TABS = ['Dashboard', 'Products', 'Channels', 'Orders', 'Inventory', 'Quotes', 'Content', 'Settings'];
+const TABS = ['Dashboard', 'Products', 'Channels', 'Orders', 'Inventory', 'Quotes', 'Content', 'Settings', 'Briefing', 'Automations', 'Decisions'];
 const TOKEN_TTL_SEC = 60 * 60 * 8;   // 8시간
 const CORS_CACHE = 300;
 

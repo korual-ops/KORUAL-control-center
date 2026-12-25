@@ -10,6 +10,14 @@
  * 없는 숫자를 0으로 보여 주지 않는다.
  */
 import { versionLabel } from './menu-model.js';
+import {
+  DEPLOY_NOTE,
+  deadlinesView,
+  threadsView,
+  automationsView,
+  briefingSheetView,
+  decisionsView
+} from './summary-model.js';
 
 (function () {
   "use strict";
@@ -104,6 +112,177 @@ import { versionLabel } from './menu-model.js';
       cols.forEach(function (c) { tr.appendChild(rowCells([r[c]])[0]); });
       tb.appendChild(tr);
     });
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  /* 슬롯 목록 한 줄 — 상태 안내(배포 전·자료 없음)에도 같은 모양을 쓴다. */
+  function slotMessage(ulSel, label, pillText, pillClass, note) {
+    var ul = $(ulSel);
+    if (!ul) return;
+    ul.innerHTML = "";
+    var li = el("li", "slot");
+    li.appendChild(el("span", "slot-label", label));
+    if (pillText) li.appendChild(el("span", "pill " + (pillClass || "tone-muted"), pillText));
+    if (note) li.appendChild(el("span", "slot-note", note));
+    ul.appendChild(li);
+  }
+
+  /* Briefing·Automations·Decisions·Content(Threads) 블록을 모두 빈 상태로 돌린다.
+   * 요약을 못 불렀을 때(markSummaryUnavailable)와 초기 상태에서 같은 모양을 쓴다. */
+  function resetExtraBlocks(note) {
+    var message = note || DEPLOY_NOTE;
+    slotMessage("#deadlineList", "마감 알림", "대기", "tone-muted", message);
+    setText("#deadlineNote", "운영시트 Briefing 탭의 마감 행(D-·마감 표기)을 읽어 표시합니다.");
+    setKpi("#kpiThreadsPosts", dash, false);
+    setText("#kpiThreadsViews", dash);
+    setText("#kpiThreadsAvgViews", dash);
+    setText("#kpiThreadsReactions", dash);
+    renderTable("#threadsRecent", [], ["날짜", "카테고리", "상품명", "조회", "좋아요", "댓글", "리포스트"], message);
+    setText("#threadsNote", message);
+    setKpi("#kpiAutoActive", dash, false);
+    setKpi("#kpiAutoScheduled", dash, false);
+    setKpi("#kpiAutoInactive", dash, false);
+    renderTable("#autoScheduleRows", [], ["자동화", "주기", "상태", "다음 실행", "마지막 실행"], message);
+    setText("#autoScheduleNote", message);
+    var kpiList = $("#briefingSheetKpi");
+    if (kpiList) {
+      kpiList.innerHTML = "";
+      var kpiLi = el("li");
+      kpiLi.appendChild(el("span", "", "운영시트 데일리 브리핑"));
+      kpiLi.appendChild(el("b", "", message));
+      kpiList.appendChild(kpiLi);
+    }
+    setText("#briefingSheetNote", message);
+    renderTable("#sheetDecisions", [], ["등록일", "항목", "기다리는 것", "묵은 일"], message);
+    setText("#sheetDecisionsNote", message);
+  }
+
+  /* 서버가 새 필드를 주지 않으면(라이브 Apps Script 배포 전) 0을 채우지 않고
+   * '—'·안내 문구만 보여 준다. 값이 오면 그때 실제 숫자를 그린다. */
+  function renderDeadlines(body) {
+    var view = deadlinesView(body);
+    if (!view.available) {
+      slotMessage("#deadlineList", "마감 알림", "대기", "tone-muted", view.message);
+      setText("#deadlineNote", "운영시트 Briefing 탭의 마감 행(D-·마감 표기)을 읽어 표시합니다.");
+      return;
+    }
+    var list = $("#deadlineList");
+    if (!list) return;
+    list.innerHTML = "";
+    if (!view.items.length) {
+      slotMessage("#deadlineList", "마감 알림", "없음", "tone-muted", view.message);
+      setText("#deadlineNote", "마감 데이터가 생기면 여기에 표시됩니다. 없는 마감은 만들어내지 않습니다.");
+      return;
+    }
+    view.items.forEach(function (item) {
+      var li = el("li", "slot");
+      li.appendChild(el("span", "slot-label", item.label));
+      if (item.due) li.appendChild(el("span", "pill tone-warn", item.due));
+      if (item.note) li.appendChild(el("span", "slot-note", item.note));
+      list.appendChild(li);
+    });
+    setText("#deadlineNote", "운영시트 Briefing 탭에서 D-·마감 표기가 있는 행만 표시합니다.");
+  }
+
+  function renderThreads(body) {
+    var view = threadsView(body);
+    if (!view.available || !view.hasData) {
+      setKpi("#kpiThreadsPosts", dash, false);
+      setText("#kpiThreadsViews", dash);
+      setText("#kpiThreadsAvgViews", dash);
+      setText("#kpiThreadsReactions", dash);
+      renderTable("#threadsRecent", [], ["날짜", "카테고리", "상품명", "조회", "좋아요", "댓글", "리포스트"], view.message);
+      setText("#threadsNote", view.available
+        ? "운영시트 Content 탭에서 Threads 게시 행을 찾지 못했습니다. 쿠팡파트너스 수익 데이터는 아직 연결되지 않았습니다."
+        : ("운영시트 Content 탭의 Threads 집계는 " + view.message));
+      return;
+    }
+    var stats = view.stats;
+    setKpi("#kpiThreadsPosts", num(stats.posts), true);
+    setText("#kpiThreadsViews", num(stats.views));
+    setText("#kpiThreadsAvgViews", stats.avgViews == null ? dash : num(stats.avgViews));
+    setText("#kpiThreadsReactions", num(stats.likes) + " · " + num(stats.comments) + " · " + num(stats.reposts));
+    var rows = view.recent.map(function (r) {
+      return {
+        "날짜": r.date, "카테고리": r.category, "상품명": r.title,
+        "조회": num(r.views), "좋아요": num(r.likes), "댓글": num(r.comments), "리포스트": num(r.reposts)
+      };
+    });
+    renderTable("#threadsRecent", rows, ["날짜", "카테고리", "상품명", "조회", "좋아요", "댓글", "리포스트"], "Threads 게시 기록이 없습니다.");
+    setText("#threadsNote", "운영시트 Content 탭 Threads 게시 " + num(stats.posts) + "건 · 조회수 수집 " + num(stats.measured)
+      + "건 기준 평균 " + (stats.avgViews == null ? dash : num(stats.avgViews)) + ". 쿠팡파트너스 수익 데이터는 아직 연결되지 않았습니다.");
+  }
+
+  function renderAutomations(body) {
+    var view = automationsView(body);
+    if (!view.available || !view.hasData) {
+      setKpi("#kpiAutoActive", dash, false);
+      setKpi("#kpiAutoScheduled", dash, false);
+      setKpi("#kpiAutoInactive", dash, false);
+      renderTable("#autoScheduleRows", [], ["자동화", "주기", "상태", "다음 실행", "마지막 실행"], view.message);
+      setText("#autoScheduleNote", view.available
+        ? "운영시트 Automations 탭에서 자동화 행을 찾지 못했습니다."
+        : ("운영시트 Automations 탭의 자동실행 스케줄은 " + view.message));
+      return;
+    }
+    var stats = view.stats;
+    setKpi("#kpiAutoActive", num(stats.active), true);
+    setKpi("#kpiAutoScheduled", num(stats.scheduled), true);
+    setKpi("#kpiAutoInactive", stats.inactive == null ? dash : num(stats.inactive), stats.inactive != null);
+    var rows = view.items.map(function (it) {
+      return { "자동화": it.name, "주기": it.schedule, "상태": it.state, "다음 실행": it.next, "마지막 실행": it.last };
+    });
+    renderTable("#autoScheduleRows", rows, ["자동화", "주기", "상태", "다음 실행", "마지막 실행"], "자동화 목록이 없습니다.");
+    setText("#autoScheduleNote", "운영시트 Automations 탭 기준 · 가동 " + num(stats.active) + " · 예약 " + num(stats.scheduled)
+      + " · 비활성 " + (stats.inactive == null ? dash : num(stats.inactive)) + " · 목록 " + num(view.items.length) + "개(최대 20).");
+  }
+
+  function renderBriefingSheet(body) {
+    var view = briefingSheetView(body);
+    var list = $("#briefingSheetKpi");
+    if (!view.available || !view.hasData) {
+      if (list) {
+        list.innerHTML = "";
+        var li = el("li");
+        li.appendChild(el("span", "", "운영시트 데일리 브리핑"));
+        li.appendChild(el("b", "", view.message));
+        list.appendChild(li);
+      }
+      setText("#briefingSheetNote", view.available ? view.meta : ("운영시트 Briefing 탭의 핵심 KPI는 " + view.message));
+      return;
+    }
+    if (!list) return;
+    list.innerHTML = "";
+    view.kpi.forEach(function (row) {
+      var li = el("li");
+      li.appendChild(el("span", "", row.label + (row.note ? " — " + row.note : "")));
+      li.appendChild(el("b", "", row.value));
+      list.appendChild(li);
+    });
+    setText("#briefingSheetNote", "운영시트 Briefing 탭 · " + view.meta);
+  }
+
+  function renderDecisionsSheet(body) {
+    var view = decisionsView(body);
+    var cols = ["등록일", "항목", "기다리는 것", "묵은 일"];
+    if (!view.available) {
+      renderTable("#sheetDecisions", [], cols, view.message);
+      setText("#sheetDecisionsNote", "운영시트 Decisions 탭의 결정 대기는 " + view.message);
+      return;
+    }
+    var rows = view.rows.map(function (r) {
+      return { "등록일": r.date, "항목": r.item, "기다리는 것": r.waiting, "묵은 일": r.age };
+    });
+    renderTable("#sheetDecisions", rows, cols, view.message || "결정 대기 항목이 없습니다.");
+    setText("#sheetDecisionsNote", view.count
+      ? ("운영시트 Decisions 탭 · 결정 대기 " + num(view.count) + "건 중 상위 " + num(rows.length) + "건.")
+      : "운영시트 Decisions 탭에 결정 대기 항목이 없습니다.");
   }
 
   var STATUS = {
@@ -300,6 +479,7 @@ import { versionLabel } from './menu-model.js';
       "운영시트 요약을 불러오지 못했습니다.");
     renderTable("#recentContent", [], ["날짜", "카테고리", "상품명", "상태"],
       "운영시트 요약을 불러오지 못했습니다.");
+    resetExtraBlocks("운영시트 요약을 불러오지 못했습니다.");
     if (note) fail(note);
   }
 
@@ -322,6 +502,11 @@ import { versionLabel } from './menu-model.js';
       "아직 기록된 주문이 없습니다.");
     renderTable("#recentContent", body.recentContent, ["날짜", "카테고리", "상품명", "상태"],
       "등록된 상품이 없습니다.");
+    renderDeadlines(body);
+    renderThreads(body);
+    renderAutomations(body);
+    renderBriefingSheet(body);
+    renderDecisionsSheet(body);
   }
 
   function loadSummary() {

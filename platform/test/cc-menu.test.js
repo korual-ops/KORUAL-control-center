@@ -98,8 +98,8 @@ test('each item has one of three states and never claims a source it does not ha
   assert.equal(summary.total, keys.length);
   assert.equal(summary.live + summary.partial + summary.planned, summary.total);
   assert.equal(summary.live, 8);
-  assert.equal(summary.partial, 6);
-  assert.equal(summary.planned, 14);
+  assert.equal(summary.partial, 9);
+  assert.equal(summary.planned, 11);
   assert.equal(summary.total, 28);
   assert.ok(summary.planned > 0);
 });
@@ -238,7 +238,7 @@ test('planned items are marked as not connected instead of showing invented numb
     }
   }
   // A planned block must not contain a KPI placeholder that looks like a real number.
-  for (const key of ['deadlines', 'supplier-orders', 'monthly-pnl', 'fixed-costs', 'card-vat', 'threads-partners', 'business-docs', 'cafe24-store', 'wadiz-funding', 'contacts', 'b2b-templates', 'b2b-welcome-kit', 'automation-schedule', 'audit-log']) {
+  for (const key of ['supplier-orders', 'monthly-pnl', 'fixed-costs', 'card-vat', 'business-docs', 'cafe24-store', 'wadiz-funding', 'contacts', 'b2b-templates', 'b2b-welcome-kit', 'audit-log']) {
     const at = dashboard.indexOf('data-item="' + key + '"');
     const end = dashboard.indexOf('</section>', at);
     const block = dashboard.slice(at, end);
