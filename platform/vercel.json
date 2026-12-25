@@ -3,6 +3,7 @@
   "outputDirectory": "dist",
   "installCommand": "npm install",
   "framework": "vite",
+  "regions": ["icn1"],
   "functions": {
     "api/korual.js": {
       "maxDuration": 30
