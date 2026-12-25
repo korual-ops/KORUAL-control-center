@@ -125,7 +125,7 @@ B2B 건은 메모에 `VAT 별도·배송 포함`이 자동으로 붙는다. 운�
 
 - `cafe24` · 코루알 공식 스토어 · `https://korual.cafe24.com/product/detail.html?product_no=13` · 2026-12-12 확인(GET 200, 상품명·판매가·단품/세트 옵션)
 
-페이지는 `buy_channels`가 비었거나 URL이 https가 아니면 **링크를 만들지 않는다**. 구성별 `buy.state`는 `buy_now`(판매 중) / `option_pending`(판매 준비 중 — 같은 스토어로 가되 "구성 확인" 문구) / `not_for_sale`이다. 스마트스토어·그립은 상품 13이 없거나 이용정지 상태라 목록에 넣지 않았다.
+페이지는 `buy_channels`가 비었거나 URL이 https가 아니면 **링크를 만들지 않는다**. 구성별 `buy.state`는 `buy_now`(판매 중) / `option_pending`(판매 준비 중 — 같은 스토어로 가되 "구성 확인" 문구) / `sold_out`(품절 — 2026-12-25 재고 0 반영, 같은 스토어로 가되 "스토어에서 보기" 문구) / `not_for_sale`이다. 스마트스토어·그립은 상품 13이 없거나 이용정지 상태라 목록에 넣지 않았다.
 
 ### 8.3 견적서 (인쇄·PDF)
 

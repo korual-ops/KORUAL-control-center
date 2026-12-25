@@ -657,8 +657,8 @@
     const inTransit = orderList.filter(function (order) { return order.state === '출고준비' || order.state === '배송중'; }).length;
     return {
       variants: variants.length,
-      // 준비 중인 구성(아직 팔 수 없음)과 그 구성이 가진 차단 플래그를 나눠 센다.
-      notOnSale: variants.filter(function (row) { return row.availability === 'preparing'; }).length,
+      // 지금 팔 수 없는 B2C 구성(준비 중·품절)과 그 구성이 가진 차단 플래그를 나눠 센다.
+      notOnSale: variants.filter(function (row) { return row.availability === 'preparing' || row.availability === 'sold_out'; }).length,
       blockingFlags: variants.filter(function (row) { return row.flags.length > 0; }).length,
       quotes: quoteList.length,
       openQuotes: openQuotes,
@@ -1106,7 +1106,7 @@
       function refreshSummary() {
         if (!summaryLine) return;
         const totals = summary(results.catalog, results.quotes, results.orders);
-        summaryLine.textContent = '구성 ' + totals.variants + '개(준비 중 ' + totals.notOnSale + ' · 차단 플래그 ' + totals.blockingFlags + ') · 열린 견적 ' + totals.openQuotes + '건 · 출고 전/배송중 ' + totals.inTransit + '건';
+        summaryLine.textContent = '구성 ' + totals.variants + '개(판매 불가 ' + totals.notOnSale + ' · 차단 플래그 ' + totals.blockingFlags + ') · 열린 견적 ' + totals.openQuotes + '건 · 출고 전/배송중 ' + totals.inTransit + '건';
       }
 
       return Promise.all([catalogPromise, quotePromise, orderPromise]);

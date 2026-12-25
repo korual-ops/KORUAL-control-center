@@ -19,7 +19,7 @@ test('the operator catalogue carries cost and margin, and only for cost roles', 
   const response = await app.request('/operator/api/catalog', { cookie: admin.cookie });
   assert.equal(response.status, 200);
   assert.equal(response.body.product.id, 13);
-  assert.equal(response.body.catalog_version, '2026-12-11');
+  assert.equal(response.body.catalog_version, '2026-12-25');
   const one = response.body.variants.find((variant) => variant.sku === 'P000000N');
   assert.equal(one.unit_cost, 8800);
   assert.equal(one.contribution, 31814);
