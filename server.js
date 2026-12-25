@@ -8,6 +8,7 @@ import { validateLivingRequest } from './living-rules.js';
 import { createOperatorRouter } from './platform/lib/operator/operator-router.mjs';
 import { createOperatorService } from './platform/lib/operator/operator-service.mjs';
 import { publicCatalog } from './platform/lib/catalog.mjs';
+import { loadPublicCatalog, loadOperatorCatalog } from './platform/lib/catalog-inventory.mjs';
 import { createB2BQuoteHandler } from './platform/api/b2b-quote.js';
 import quoteEndpoint from './platform/api/quote.js';
 import { createMemoryIdempotencyStore, createSupabaseIdempotencyStore } from './platform/lib/idempotency-store.mjs';
@@ -272,9 +273,15 @@ app.get('/platform/summary', (_req, res) => {
 
 // 상품 13(KORUAL BATH TOWEL) 가격의 단일 소스. platform/api/catalog.js(Vercel)와
 // 같은 모듈을 쓰므로 두 호스트가 다른 가격을 말할 수 없다. 원가·마진은 넣지 않는다.
-app.get('/api/catalog', (_req, res) => {
+// 재고는 시트 Inventory → Supabase catalog_inventory 오버레이를 짧게 읽어 얹는다.
+// 오버레이가 없거나 DB가 실패하면 정적 카탈로그 그대로 — 같은 모듈이 fail-safe다.
+app.get('/api/catalog', async (_req, res) => {
   res.set('Cache-Control', 'public, max-age=60, s-maxage=300');
-  return res.json(publicCatalog());
+  try {
+    return res.json(await loadPublicCatalog({ env: process.env }));
+  } catch (error) {
+    return res.json(publicCatalog());
+  }
 });
 
 // B2B 타월 견적 요청. 기본값은 꺼짐(KORUAL_B2B_QUOTE_ENABLED=true 로 켠다).
@@ -307,7 +314,9 @@ app.use(['/service-requests', '/marketplace', '/auth', '/admin', '/operator'], r
 const operatorRouter = createOperatorRouter({
   db: supabaseAdmin,
   authenticate: authenticateOperator,
-  getProfileById
+  getProfileById,
+  // 운영 콘솔도 같은 재고 오버레이를 본다(실패하면 정적 카탈로그).
+  loadCatalog: function () { return loadOperatorCatalog({ env: process.env }); }
 });
 app.use('/operator/api', operatorRouter);
 

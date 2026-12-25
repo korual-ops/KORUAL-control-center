@@ -112,10 +112,13 @@ function publicUser(profile) {
  * @param {string} [options.rateLimitMode]        'postgres' for the shared counter, otherwise process-local.
  * @param {object} [options.limiters]             Pre-built limiter set (tests).
  * @param {Function} [options.log]                Logger (default console).
+ * @param {Function} [options.loadCatalog]        async () => operator catalogue payload. Defaults to the static catalogue;
+ *                                                hosts pass the inventory-overlay loader (catalog-inventory.mjs).
  */
 export function createOperatorRouter(options) {
   const config = options || {};
   const db = config.db;
+  const loadCatalog = typeof config.loadCatalog === 'function' ? config.loadCatalog : null;
   const env = config.env || process.env;
   const clock = config.now || function () { return Date.now(); };
   const gateway = config.gateway || callAutomationGateway;
@@ -492,11 +495,19 @@ export function createOperatorRouter(options) {
   // role: GUEST may list products but must not see margin.
   const COST_ROLES = ['ADMIN', 'MANAGER'];
 
-  router.get('/catalog', function catalog(req, res) {
+  router.get('/catalog', async function catalog(req, res) {
     if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
       return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
     }
-    return res.json(operatorCatalog());
+    if (!loadCatalog) return res.json(operatorCatalog());
+    // The overlay is an enhancement: if its loader throws, the operator still
+    // gets the approved static catalogue instead of a 500 on the sales screen.
+    try {
+      return res.json(await loadCatalog());
+    } catch (error) {
+      if (log && typeof log.warn === 'function') log.warn('operator catalogue overlay failed; serving static catalogue');
+      return res.json(operatorCatalog());
+    }
   });
 
   const QUOTE_COLUMNS = [

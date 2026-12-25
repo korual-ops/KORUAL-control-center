@@ -89,6 +89,7 @@ async function startApp(options = {}) {
     idempotencyStore: options.idempotencyStore,
     authenticate,
     getProfileById,
+    loadCatalog: options.loadCatalog,
     log
   }));
 
@@ -149,6 +150,49 @@ function limitersWith(overrides = {}) {
   const base = { ip: { hit: allowHit }, operator: { hit: allowHit }, session: { hit: allowHit }, account: { hit: allowHit }, sync: { hit: allowHit } };
   return Object.assign(base, overrides);
 }
+
+test('operator catalogue: injected overlay loader is used, and a failing loader falls back to the static catalogue', async (t) => {
+  const custom = await startApp({
+    loadCatalog: async () => ({
+      ok: true, catalog_version: '2026-12-25', variants: [{ sku: 'P000000N', availability: 'on_sale', sheet_status: '판매중' }],
+      inventory: { source: 'catalog_inventory', synced_at: '2026-12-25T09:00:00.000Z' }
+    })
+  });
+  t.after(() => custom.close());
+  const admin = await custom.login('admin@korual.test');
+  const overlaid = await custom.request('/operator/api/catalog', { cookie: admin.cookie });
+  assert.equal(overlaid.status, 200);
+  assert.equal(overlaid.body.inventory.source, 'catalog_inventory');
+  assert.equal(overlaid.body.variants[0].availability, 'on_sale');
+
+  // 게스트는 오버레이보다 먼저 막힌다(원가·마진).
+  const guest = await custom.login('guest@korual.test');
+  const denied = await custom.request('/operator/api/catalog', { cookie: guest.cookie });
+  assert.equal(denied.status, 403);
+
+  const broken = await startApp({ loadCatalog: async () => { throw new Error('overlay loader blew up'); } });
+  t.after(() => broken.close());
+  const admin2 = await broken.login('admin@korual.test');
+  const fallback = await broken.request('/operator/api/catalog', { cookie: admin2.cookie });
+  assert.equal(fallback.status, 200);
+  assert.equal(fallback.body.ok, true);
+  assert.equal(fallback.body.catalog_version, '2026-12-25');
+  assert.equal(fallback.body.variants.find((variant) => variant.sku === 'P000000N').availability, 'sold_out');
+  assert.equal(fallback.body.inventory, undefined, 'the static fallback carries no overlay metadata');
+  assert.equal(broken.calls.length, 0, 'the catalogue is still served locally, not through the gateway');
+});
+
+test('operator catalogue: without a loader the static operator catalogue is served', async (t) => {
+  const app = await startApp();
+  t.after(() => app.close());
+  const admin = await app.login('admin@korual.test');
+  const res = await app.request('/operator/api/catalog', { cookie: admin.cookie });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.catalog_version, '2026-12-25');
+  const one = res.body.variants.find((variant) => variant.sku === 'P000000N');
+  assert.equal(one.unit_cost, 8800);
+  assert.equal(one.sheet_status, '품절');
+});
 
 test('isInvalidJsonBodyError recognises the runtime error shapes and nothing else', () => {
   assert.equal(isInvalidJsonBodyError(null), false);

@@ -148,3 +148,76 @@ B2B 건은 메모에 `VAT 별도·배송 포함`이 자동으로 붙는다. 운�
 - 시도마다 `crypto.randomUUID()` 기반 `Idempotency-Key`(접두 `sale-`)를 붙이고, 성공해야 새 키로 교체한다. 두 번 눌러도 시트에는 한 행이다.
 - ADMIN이 아니면 폼은 비활성이고 이유를 문장으로 보여준다. 서버도 MANAGER를 `403 ENTITY_FORBIDDEN`으로 거절한다.
 - 200인데 `order_id`가 없으면 성공으로 말하지 않는다("시트를 직접 확인하세요").
+
+## 9. 재고 오버레이 — 시트 `Inventory` → `catalog_inventory` → `/api/catalog` (2026-12-25)
+
+재고 상태는 이제 코드가 아니라 운영시트 `Inventory`가 정한다. 2026-12-25에 재고 0을 맞추려고
+`catalog.mjs`를 손으로 고친 PR #98처럼, 재고가 바뀔 때마다 PR을 열 필요가 없다.
+
+```
+KORUAL_Operations!Inventory  ──(work/sync_catalog_inventory.py)──▶  Supabase public.catalog_inventory
+                                                                    │  (800ms 타임아웃 GET)
+                                                                    ▼
+                                      GET /api/catalog  ← platform/lib/catalog-inventory.mjs
+                                      GET /operator/api/catalog (같은 오버레이)
+```
+
+### 9.1 오버레이가 바꾸는 것
+
+`platform/lib/catalog.mjs`의 `applyInventoryOverlay(payload, rows)`는 재고에서 나오는 값만 다시 계산한다.
+
+| 필드 | 규칙 |
+|---|---|
+| `variants[].availability` | 행의 `availability` (`on_sale` / `preparing` / `sold_out`) |
+| `variants[].buy_path` | `on_sale`→`channel`, `sold_out`→`sold_out`, `preparing`→`not_yet_on_sale` |
+| `variants[].buy.state` | 기존 `buyState()` 재사용 — `buy_now` / `option_pending` / `sold_out` (`channel_id`는 `cafe24` 유지) |
+| `variants[].sheet_status` (운영 카탈로그만) | `판매중` / `판매준비` / `품절` — 검증된 `availability`에서 파생 |
+| 운영 `flags` | `on_sale`이면 `NOT_ON_SALE` 제거. `PACKAGING_VOLUME_EXCEEDED`·`COST_UNKNOWN`은 재고와 무관하게 유지 |
+| `notes`의 재고 문구 | `stockNote()`가 세 구성 상태로 다시 작성 |
+
+바뀌지 않는 것: 판매가(42,000/75,600/142,800), 원가·수수료·공헌이익, B2B tiers·terms, `buy_channels`,
+`catalog_version`(`2026-12-25`은 가격 기준일), `product`. `quote_only`(B2B)는 오버레이 대상이 아니다.
+공개 응답은 여전히 `sheet_status`·원가를 싣지 않는다.
+
+### 9.2 fail-safe
+
+아래 어느 경우에도 응답은 **정적 카탈로그와 같다**(가격이 사라지거나 사이트가 깨지지 않는다).
+
+| 상황 | 응답의 `inventory` |
+|---|---|
+| 정상 오버레이 | `{ source: 'catalog_inventory', synced_at: <최신 updated_at ISO> }` |
+| 테이블은 있으나 0행 | `{ source: 'static_catalog', synced_at: null, reason: 'OVERLAY_EMPTY' }` |
+| 행은 있으나 쓸 수 있는 행 없음 | `{ source: 'static_catalog', synced_at: null, reason: 'OVERLAY_NO_USABLE_ROWS' }` |
+| `SUPABASE_URL`/키 없음(비설정) | `{ source: 'static_catalog', synced_at: null, reason: 'OVERLAY_NOT_CONFIGURED' }` |
+| 800ms 타임아웃 | `reason: 'OVERLAY_TIMEOUT'` |
+| HTTP 오류(테이블 없음 404 포함)·네트워크 오류 | `reason: 'OVERLAY_UNAVAILABLE'` |
+| JSON이 배열이 아님 | `reason: 'OVERLAY_INVALID'` |
+
+`inventory`는 관측용 메타다. 기존 소비자(상품 페이지·운영 콘솔)는 읽지 않는다.
+운영 콘솔의 `/operator/api/catalog`는 `loadCatalog` 로더가 실패해도 200으로 정적 카탈로그를 돌려준다.
+`/api/catalog`의 `Cache-Control`(`max-age=60, s-maxage=300`)은 그대로라, 시트가 바뀐 뒤 공개 응답에는 최대 5분 안에 반영된다.
+
+### 9.3 동기화 규칙 (`work/sync_catalog_inventory.py`, 저장소 밖 워크스페이스)
+
+| 시트 `Inventory` | `availability` | `sheet_status` |
+|---|---|---|
+| G 상태 `품절` 또는 E 재고 ≤ 0 | `sold_out` | `품절` |
+| 재고 > 0 · 단품 `P000000N` | `on_sale` | `판매중` |
+| 재고 > 0 · 세트 `P000000N-2` / `P000000N-4` | `preparing` | `판매준비` |
+
+- 현재 테이블 값과 `availability`·`sheet_status`가 같으면 아무것도 쓰지 않는다. 다를 때만 `on_conflict=sku` upsert + `updated_at=now()`.
+- `--dry-run`은 시트·DB 모두 읽기만 하고 계획을 출력한다. `--input values.json`은 gog 대신 파일로 테스트한다.
+- 마지막 결과는 `state/catalog_inventory_sync.json`에 남는다.
+- 4장 세트의 `PACKAGING_VOLUME_EXCEEDED`(박스 규격)는 동기화가 풀지 않는다 — 별도 결정 사항이다.
+
+### 9.4 머지 후 적용 순서 (운영 DB 변경 = 대표 승인)
+
+1. `platform/db/migrations/20261225_catalog_inventory_overlay_v1.sql` 적용 (RLS 켜짐·anon/authenticated 회수·정책 없음 → 서비스 롤만 읽고 씀).
+2. `python3 work/sync_catalog_inventory.py` 1회 실행 → `catalog_inventory` 3행 upsert.
+3. `curl -s https://korual-control-center.vercel.app/api/catalog`에서 `inventory.source: "catalog_inventory"`·세 variant `sold_out` 확인. 테이블 적용 전에는 `inventory.reason: "OVERLAY_UNAVAILABLE"`과 정적 카탈로그가 내려온다(이것도 정상).
+4. `GET /operator/api/catalog`(ADMIN 로그인)에서 `sheet_status`·`NOT_ON_SALE` 플래그가 오버레이와 맞는지 확인.
+
+### 9.5 되돌리기
+
+- `drop table if exists public.catalog_inventory;` → 즉시 정적 카탈로그로 돌아간다(fail-safe).
+- 코드 배포를 되돌리려면 이 PR을 `git revert`한다(테이블은 남아도 API가 읽지 않는다).
