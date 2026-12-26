@@ -246,7 +246,7 @@ KORUAL_Operations!Inventory  ──(work/sync_catalog_inventory.py)──▶  Su
   "generated_at": "2026-12-27T00:00:00.000Z",
   "currency": "KRW",
   "store": { "name": "KORUAL", "url": "https://korual.cafe24.com/product/detail.html?product_no=13" },
-  "inventory": { "source": "catalog_inventory", "synced_at": "2026-12-25T09:25:13.000Z" },
+  "inventory": { "source": "catalog_inventory", "synced_at": "2026-12-25T09:25:13.000Z", "checked_at": "2026-12-26T21:32:02.000Z" },
   "items": [
     {
       "sku": "P000000N",
@@ -272,7 +272,12 @@ KORUAL_Operations!Inventory  ──(work/sync_catalog_inventory.py)──▶  Su
 | `items[].stock` | 항상 `null` — `catalog_inventory`에는 재고 수량 열이 없다(모르는 수량을 0으로 적지 않는다) |
 | `items[].url` | `buy_channels`의 검증된 https 채널 URL(없으면 `null`) |
 | `items[].updated_at` | 그 SKU의 `catalog_inventory.updated_at`(행이 없거나 깨졌으면 `inventory.synced_at`, 둘 다 없으면 `null`) |
-| `inventory` | `{ source, synced_at, reason? }` — `/api/catalog`과 같은 fail-safe 메타 |
+| `inventory` | `{ source, synced_at, checked_at, reason? }` — `/api/catalog`과 같은 fail-safe 메타에 확인 시각 `checked_at`을 더한다 |
+| `inventory.synced_at` | 재고 **값이 마지막으로 바뀐** 시각(`catalog_inventory.updated_at`). `sync_catalog_inventory.py`는 바뀐 SKU만 upsert하므로 값이 그대로면 멈춰 있을 수 있다 |
+| `inventory.checked_at` | 재고가 그대로인지 **마지막으로 확인한** 시각 — Supabase `pilot_log`에서 `script = 'sync_catalog_inventory.py'`인 최신 `ok=true` 행의 `at`(UTC ISO). 환경 미설정·타임아웃(800ms)·오류·기록 없음이면 `null` |
+
+`checked_at` 조회는 재고 오버레이와 **병렬**(각 800ms 타임아웃)로 돌아 피드 응답을 늦추지 않고, 실패해도 피드의 나머지는 그대로 `200`이다.
+`checked_at`은 `pilot_log`만 읽으며 서비스 키·원본 행은 응답에 싣지 않는다.
 
 싣지 않는 것: `unit_cost`·`commission`·공헌이익·마진·`sheet_status`·운영 `flags`, B2B 단가표(견적 전용).
 fail-safe: DB·테이블·타임아웃·잘못된 행은 모두 정적 카탈로그 기준 `200`으로 떨어진다(`inventory.reason`).
