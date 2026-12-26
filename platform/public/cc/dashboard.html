@@ -275,13 +275,28 @@
 
       <section class="cat-block" data-item="cafe24-store">
         <h2>Cafe24 자사몰</h2>
-        <ul class="slot-list">
-          <li class="slot">
-            <span class="slot-label">리마인드 Me 종료 2027-01-20 (D-30)</span>
-            <span class="pill tone-muted">준비 중</span>
-            <span class="slot-note">Cafe24 자사몰 주문·상품 실시간 연동은 아직 없습니다(주문은 운영시트에서 확인). 점검 메모: 리마인드 Me가 2027-01-20(수) 종료되면 알림 발송이 모두 중단되므로, 종료 전에 카페24 CRM 기본 기능(자동 알림 메시지·오디언스·메시지 캠페인)으로 옮기고 통계는 엑셀로 내려받아야 합니다.</span>
-          </li>
-        </ul>
+        <div class="kpis">
+          <dl class="kpi"><dt>판매중</dt><dd><span id="kpiCafe24OnSale">—</span><span>개</span></dd></dl>
+          <dl class="kpi"><dt>품절</dt><dd><span id="kpiCafe24SoldOut">—</span><span>개</span></dd></dl>
+          <dl class="kpi"><dt>판매 옵션</dt><dd><span id="kpiCafe24Variants">—</span><span>개</span></dd></dl>
+        </div>
+        <div class="panel sub-panel">
+          <ul class="status-list">
+            <li><span>상품</span><b id="cafe24Product" data-state="">—</b></li>
+            <li><span>catalog 버전</span><b id="cafe24CatalogVersion" data-state="">—</b></li>
+            <li><span>재고 동기화 출처</span><b id="cafe24SyncSource" data-state="">—</b></li>
+            <li><span>재고 동기화 시각</span><b id="cafe24SyncTime" data-state="">—</b></li>
+          </ul>
+        </div>
+        <div class="panel scroll sub-panel">
+          <table>
+            <thead><tr><th>옵션</th><th>SKU</th><th>가격</th><th>상태</th></tr></thead>
+            <tbody id="cafe24Variants"></tbody>
+          </table>
+        </div>
+        <p class="block-note" id="cafe24Note">Cafe24 자사몰 현황을 불러오는 중입니다.</p>
+        <p class="block-note"><a class="ghost link-ghost" id="cafe24StoreLink" target="_blank" rel="noopener" hidden>Cafe24 자사몰 상품 페이지 열기</a></p>
+        <p class="block-note" id="cafe24ReminderNote">점검 메모: 리마인드 Me가 2027-01-20(수) 종료되면 알림 발송이 모두 중단되므로, 종료 전에 카페24 CRM 기본 기능(자동 알림 메시지·오디언스·메시지 캠페인)으로 옮기고 통계는 엑셀로 내려받아야 합니다.</p>
       </section>
 
       <section class="cat-block" data-item="shopify-store">
@@ -362,7 +377,7 @@
           <li class="slot">
             <span class="slot-label">KORUAL_CLOUD</span>
             <span class="pill tone-info">일부 연결</span>
-            <span class="slot-note">본인 2계정 전용 · 비민감 사업 문서 19건 · 매일 23:00 자동 동기화. 19건은 2026-12-23 기준이고 실시간 건수 조회 API는 아직 연결되지 않았습니다. <a class="ghost link-ghost" data-cloud-link href="https://drive.google.com/drive/folders/1rYwyIhqJWr_EHXQ0s2TieEZiwyGB2cWH" target="_blank" rel="noopener">KORUAL_CLOUD 열기</a></span>
+            <span class="slot-note">본인 2계정 전용 · 비민감 사업 문서 22건 · 매일 23:00 자동 동기화. 22건은 2026-12-26 기준이고 실시간 건수 조회 API는 아직 연결되지 않았습니다. <a class="ghost link-ghost" data-cloud-link href="https://drive.google.com/drive/folders/1rYwyIhqJWr_EHXQ0s2TieEZiwyGB2cWH" target="_blank" rel="noopener">KORUAL_CLOUD 열기</a></span>
           </li>
         </ul>
       </section>
