@@ -21,6 +21,7 @@ import {
 import { pilotBoardView } from './pilot-model.js';
 import { auditLogView } from './audit-model.js';
 import { shopifyStatusView } from './shopify-model.js';
+import { cafe24StoreView } from './cafe24-model.js';
 
 (function () {
   "use strict";
@@ -452,6 +453,86 @@ import { shopifyStatusView } from './shopify-model.js';
     });
   }
 
+  /* Cafe24 자사몰 현황 (2026-12-26) — 공개 `GET /api/catalog`(Supabase catalog_inventory 30분 동기화).
+   * 응답이 없거나 실패해도 다른 패널(요약·견적·Shopify)을 건드리지 않는 fail-safe 블록이다.
+   * 자사몰 링크는 모델이 https로 검증한 주소만 href에 넣고, HTML 문자열은 쓰지 않는다. */
+  function renderCafe24Store(body) {
+    var view = cafe24StoreView(body);
+    var hasVariants = view.variants.length > 0;
+    setKpi("#kpiCafe24OnSale", hasVariants ? num(view.counts.onSale) : dash, hasVariants);
+    setKpi("#kpiCafe24SoldOut", hasVariants ? num(view.counts.soldOut) : dash, hasVariants);
+    setKpi("#kpiCafe24Variants", hasVariants ? num(view.counts.total) : dash, hasVariants);
+
+    setStatusValue("#cafe24Product", view.productName || dash, view.productName ? "ok" : "");
+    setStatusValue("#cafe24CatalogVersion", view.catalogVersion || dash, view.catalogVersion ? "ok" : "");
+    setStatusValue("#cafe24SyncSource", view.inventorySourceLabel || dash, view.inventorySource === "catalog_inventory" ? "ok" : "");
+    setStatusValue("#cafe24SyncTime", view.syncedAt ? formatShopifyTime(view.syncedAt) : dash, view.syncedAt ? "ok" : "");
+
+    var tb = $("#cafe24Variants");
+    if (tb) {
+      tb.innerHTML = "";
+      if (!hasVariants) {
+        var emptyTr = el("tr");
+        var emptyTd = el("td", "empty", view.variantsNote || "판매 옵션 정보가 없습니다.");
+        emptyTd.colSpan = 4;
+        emptyTr.appendChild(emptyTd);
+        tb.appendChild(emptyTr);
+      } else {
+        view.variants.forEach(function (v) {
+          var tr = el("tr");
+          tr.appendChild(cellNode(v.name || v.sku));
+          tr.appendChild(cellNode(v.sku));
+          tr.appendChild(cellNode(v.priceLabel));
+          var stateTd = document.createElement("td");
+          stateTd.appendChild(el("span", "pill tone-" + v.tone, v.availabilityLabel));
+          tr.appendChild(stateTd);
+          tb.appendChild(tr);
+        });
+      }
+    }
+
+    var link = $("#cafe24StoreLink");
+    if (link) {
+      if (view.storeUrl) {
+        link.href = view.storeUrl;
+        link.textContent = (view.storeName || "Cafe24 자사몰") + " 상품 페이지 열기";
+        link.hidden = false;
+      } else {
+        link.removeAttribute("href");
+        link.hidden = true;
+      }
+    }
+
+    var parts = [];
+    if (!view.available || !view.hasData) {
+      parts.push(view.message);
+      if (view.note) parts.push(view.note);
+    } else {
+      parts.push("공개 /api/catalog 기준 · 옵션별 가격·품절 현황이며 주문·결제는 아직 연결되지 않았습니다.");
+    }
+    if (view.inventoryNote) parts.push(view.inventoryNote);
+    if (view.storeLinkNote) parts.push(view.storeLinkNote);
+    setText("#cafe24Note", parts.join(" · "));
+  }
+
+  function loadCafe24Catalog() {
+    return fetch("/api/catalog", { cache: "no-store" }).then(function (r) {
+      return r.json().catch(function () { return { ok: false, error: "INVALID_RESPONSE" }; })
+        .then(function (body) { return { status: r.status, body: body }; });
+    }).then(function (res) {
+      var body = res.body || {};
+      if (res.status !== 200 || body.ok !== true) {
+        renderCafe24Store({ ok: false, reason: body.error || ("HTTP_" + res.status) });
+        return { ok: false, code: body.error || ("HTTP_" + res.status) };
+      }
+      renderCafe24Store(body);
+      return { ok: true };
+    }).catch(function () {
+      renderCafe24Store(null);
+      return { ok: false, code: "NETWORK" };
+    });
+  }
+
   var STATUS = {
     REQUESTED: "접수", CONTACTED: "연락함", QUOTED: "견적 발송",
     ORDERED: "주문", CLOSED: "종료", CANCELLED: "취소"
@@ -720,12 +801,17 @@ import { shopifyStatusView } from './shopify-model.js';
     function refresh() {
       loadQuotes().then(function (result) {
         if (result.auth) return backToLogin();
-        return Promise.all([loadSummary(), loadPilotBoard(), loadShopifyStatus(), loadAuditLog()]).then(function (all) {
+        return Promise.all([loadSummary(), loadPilotBoard(), loadShopifyStatus(), loadAuditLog(), loadCafe24Catalog()]).then(function (all) {
           var summary = all[0];
           var pilot = all[1];
           var shopify = all[2];
           var audit = all[3];
+          var cafe24 = all[4];
           if (summary.auth || pilot.auth || shopify.auth || audit.auth) return backToLogin();
+          // 공개 카탈로그(Cafe24 자사몰)는 실패해도 다른 패널의 연결 배지·오류 상자를 바꾸지 않는다.
+          if (!cafe24.ok) {
+            setText("#cafe24Note", "Cafe24 자사몰 현황을 불러오지 못했습니다 (" + (cafe24.code || "UNKNOWN") + "). 다른 패널은 정상입니다.");
+          }
           if (result.ok && summary.ok && pilot.ok && shopify.ok && audit.ok) {
             badge("동기화 " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }), "ok");
             var box = $("#errorBox");

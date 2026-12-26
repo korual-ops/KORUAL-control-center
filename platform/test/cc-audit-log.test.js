@@ -172,7 +172,7 @@ test('audit-model.js stays pure and carries no personal contact data', async () 
   assert.equal(/01[016789]-?\d{3,4}-?\d{4}/.test(model), false, 'no phone in audit-model.js');
 });
 
-test('system category lists audit-log as live with the exact source, and the menu totals move to 15/5/10', () => {
+test('system category lists audit-log as live with the exact source, and the menu totals move to 15/6/9', () => {
   const system = categoryById('system');
   assert.deepEqual(categoryItemKeys('system'), [
     'automation-schedule', 'pilot-board', 'secrets', 'audit-log', 'sheet-db'
@@ -187,7 +187,7 @@ test('system category lists audit-log as live with the exact source, and the men
   assert.equal(CATEGORIES.find((category) => category.id === 'system').items.some((entry) => entry.key === 'audit-log'), true);
 
   const summary = menuSummary();
-  assert.deepEqual(summary, { total: 30, live: 15, partial: 5, planned: 10 });
+  assert.deepEqual(summary, { total: 30, live: 15, partial: 6, planned: 9 });
 });
 
 test('dashboard renders the audit-log table inside 06 시스템·보안 with the seven columns', async () => {

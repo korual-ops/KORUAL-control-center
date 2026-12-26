@@ -70,7 +70,7 @@ export const CATEGORIES = Object.freeze([
     summary: '자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적, 와디즈 2027 펀딩·Cafe24 자사몰·Shopify 스토어 연동 현황',
     items: Object.freeze([
       Object.freeze({ key: 'channel-products', label: '상품 상태·최근 업로드', state: 'partial', source: '운영시트 Content(또는 Products) 최근 업로드·상태, 채널별 실시간 상태는 연결 전' }),
-      Object.freeze({ key: 'cafe24-store', label: 'Cafe24 자사몰', state: 'planned', source: '' }),
+      Object.freeze({ key: 'cafe24-store', label: 'Cafe24 자사몰', state: 'partial', source: '공개 /api/catalog(Supabase catalog_inventory 30분 동기화) — 상품 13 옵션별 가격·품절 현황(주문·결제 API는 메일 파싱 우회 중)' }),
       Object.freeze({ key: 'shopify-store', label: 'Shopify 스토어 연동 현황', state: 'live', source: 'Supabase shopify_status 5분 동기화 → GET /api/operator/shopify-status 실값 (상품 수·공개 상품은 Shopify Admin API, 위탁 대기·마진 가드·마지막 주문 폴링 시각 포함 · 2026-12-26 라이브 확인)' }),
       Object.freeze({ key: 'wadiz-funding', label: '와디즈 2027 펀딩', state: 'planned', source: '실행킷 v3(2026-12-24) — 4장 3단 가격 59,000 / 69,000 / 79,000원 · 소액 CPA 테스트 게이트(CPA ≤ 2,000원, 5~10만 원) · 새소식 10건 캘린더 · 알림 250명 가정 폐기. 2027-01-01 00:00 이후 오픈 예약(라이트 7% 요금제), API 연결 전' }),
       Object.freeze({ key: 'threads-partners', label: '쓰레드·쿠팡파트너스 실적', state: 'partial', source: '운영시트 Content 탭의 Threads 행 → /automation/summary.threads (게시 수·조회수·반응 합계·평균 조회, 최근 3건 · 2026-12-26 라이브 확인 · 쿠팡파트너스 수익은 연결 전)' })
@@ -83,7 +83,7 @@ export const CATEGORIES = Object.freeze([
     summary: '사업자 서류함(등록증·통신판매·납세증명 등), 거래처 연락처, B2B 제안서·견적 양식, KORUAL_CLOUD 드라이브 허브',
     items: Object.freeze([
       Object.freeze({ key: 'business-docs', label: '사업자 서류함(등록증·통신판매·납세증명 등)', state: 'planned', source: '' }),
-      Object.freeze({ key: 'korual-cloud', label: 'KORUAL_CLOUD (구글 드라이브 허브)', state: 'partial', source: 'KORUAL_CLOUD 폴더 링크 — 본인 2계정 전용 · 비민감 사업 문서 19건(2026-12-23 기준) · 매일 23:00 자동 동기화(실시간 건수 조회 API는 연결 전)' }),
+      Object.freeze({ key: 'korual-cloud', label: 'KORUAL_CLOUD (구글 드라이브 허브)', state: 'partial', source: 'KORUAL_CLOUD 폴더 링크 — 본인 2계정 전용 · 비민감 사업 문서 22건(2026-12-26 기준) · 매일 23:00 자동 동기화(실시간 건수 조회 API는 연결 전)' }),
       Object.freeze({ key: 'contacts', label: '거래처 연락처', state: 'planned', source: '' }),
       Object.freeze({ key: 'b2b-templates', label: 'B2B 제안서·견적 양식', state: 'planned', source: '' }),
       Object.freeze({ key: 'b2b-welcome-kit', label: 'B2B 웰컴키트·작업지시서 초안', state: 'planned', source: '' })
