@@ -98,23 +98,36 @@ function withFallback(base, result) {
   return Object.assign({}, base, { inventory: { source: 'static_catalog', synced_at: null, reason: code } });
 }
 
-async function merged(base, options) {
+async function mergedWithRows(base, options) {
   const reader = createInventoryOverlayReader(options);
   // read() itself never rejects: every fetch/parse failure comes back as a code.
   const result = await reader.read();
-  if (result.ok !== true) return withFallback(base, result);
+  if (result.ok !== true) return { payload: withFallback(base, result), rows: [] };
   const payload = applyInventoryOverlay(base, result.rows);
   if (payload.inventory && payload.inventory.source === 'static_catalog') {
     payload.inventory = Object.assign({}, payload.inventory, {
       reason: result.rows.length === 0 ? 'OVERLAY_EMPTY' : 'OVERLAY_NO_USABLE_ROWS'
     });
   }
-  return payload;
+  return { payload: payload, rows: result.rows };
+}
+
+function merged(base, options) {
+  return mergedWithRows(base, options).then(function (out) { return out.payload; });
 }
 
 /** Public catalogue for `/api/catalog` — overlay applied when available, static otherwise. */
 export function loadPublicCatalog(options) {
   return merged(publicCatalog(), options);
+}
+
+/**
+ * `/api/catalog/feed`용 — `loadPublicCatalog`와 같은 결과에 오버레이 행까지 돌려준다.
+ * 행의 `updated_at`은 SKU별 `updated_at`에만 쓰고, 행이 없으면 빈 배열이다.
+ * @returns {Promise<{payload:object, rows:Array}>}
+ */
+export function loadPublicCatalogWithRows(options) {
+  return mergedWithRows(publicCatalog(), options);
 }
 
 /** Operator catalogue for `/operator/api/catalog` — same overlay, economics kept. */
