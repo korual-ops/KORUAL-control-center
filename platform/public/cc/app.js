@@ -19,6 +19,7 @@ import {
   decisionsView
 } from './summary-model.js';
 import { pilotBoardView } from './pilot-model.js';
+import { auditLogView } from './audit-model.js';
 import { shopifyStatusView } from './shopify-model.js';
 
 (function () {
@@ -403,6 +404,54 @@ import { shopifyStatusView } from './shopify-model.js';
     });
   }
 
+  /* 운영자 활동 로그 (2026-12-26) — `GET /api/operator/audit-log`의 최근 20건.
+   * 역할·동작·대상·결과·상태코드·지연시간만 그린다(IP·UA·세션해시·user_id 없음).
+   * 기록이 없거나 실패하면 지어내지 않고 빈 상태와 이유를 보여 준다. */
+  var AUDIT_COLS = ["시각", "역할", "동작", "대상", "결과", "상태코드", "지연시간"];
+
+  function renderAuditLog(body) {
+    var view = auditLogView(body);
+    if (!view.available || !view.hasData) {
+      renderTable("#auditLogRows", [], AUDIT_COLS, view.message);
+      var emptyNote = "마지막 확인 " + formatPilotTime(view.checkedAt);
+      if (view.note) emptyNote += " · " + view.note;
+      setText("#auditLogNote", emptyNote);
+      return;
+    }
+    var rows = view.items.map(function (it) {
+      return {
+        "시각": formatPilotTime(it.at),
+        "역할": it.role || dash,
+        "동작": it.action,
+        "대상": it.target || dash,
+        "결과": it.outcomeLabel,
+        "상태코드": it.statusCode == null ? dash : String(it.statusCode),
+        "지연시간": it.latencyMs == null ? dash : num(it.latencyMs) + "ms"
+      };
+    });
+    renderTable("#auditLogRows", rows, AUDIT_COLS, "활동 기록 없음 — 운영자 작업이 기록되면 여기에 표시됩니다.");
+    var summary = "마지막 확인 " + formatPilotTime(view.checkedAt) + " · 최근 기록 " + formatPilotTime(view.stats.lastAt)
+      + " · 거부·오류 " + num(view.stats.denied) + " (최근 " + num(view.stats.total) + "건 · IP·UA·세션해시·user_id 미노출)";
+    if (view.note) summary += " · " + view.note;
+    setText("#auditLogNote", summary);
+  }
+
+  function loadAuditLog() {
+    return request("/audit-log").then(function (res) {
+      var body = res.body || {};
+      if (res.status === 401) return { auth: true, code: body.error };
+      if (res.status !== 200 || body.ok !== true) {
+        renderAuditLog({ ok: false, reason: body.error || ("HTTP_" + res.status), items: [] });
+        return { ok: false, code: body.error || ("HTTP_" + res.status) };
+      }
+      renderAuditLog(body);
+      return { ok: true };
+    }).catch(function () {
+      renderAuditLog(null);
+      return { ok: false, code: "NETWORK" };
+    });
+  }
+
   var STATUS = {
     REQUESTED: "접수", CONTACTED: "연락함", QUOTED: "견적 발송",
     ORDERED: "주문", CLOSED: "종료", CANCELLED: "취소"
@@ -671,12 +720,13 @@ import { shopifyStatusView } from './shopify-model.js';
     function refresh() {
       loadQuotes().then(function (result) {
         if (result.auth) return backToLogin();
-        return Promise.all([loadSummary(), loadPilotBoard(), loadShopifyStatus()]).then(function (all) {
+        return Promise.all([loadSummary(), loadPilotBoard(), loadShopifyStatus(), loadAuditLog()]).then(function (all) {
           var summary = all[0];
           var pilot = all[1];
           var shopify = all[2];
-          if (summary.auth || pilot.auth || shopify.auth) return backToLogin();
-          if (result.ok && summary.ok && pilot.ok && shopify.ok) {
+          var audit = all[3];
+          if (summary.auth || pilot.auth || shopify.auth || audit.auth) return backToLogin();
+          if (result.ok && summary.ok && pilot.ok && shopify.ok && audit.ok) {
             badge("동기화 " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }), "ok");
             var box = $("#errorBox");
             if (box) box.hidden = true;
@@ -696,6 +746,9 @@ import { shopifyStatusView } from './shopify-model.js';
           }
           if (!shopify.ok) {
             setText("#shopifyNote", "Shopify 현황을 불러오지 못했습니다 (" + (shopify.code || "UNKNOWN") + "). 로그인·요약은 정상입니다.");
+          }
+          if (!audit.ok) {
+            setText("#auditLogNote", "활동 로그를 불러오지 못했습니다 (" + (audit.code || "UNKNOWN") + "). 로그인·요약은 정상입니다.");
           }
         });
       }).catch(function () {

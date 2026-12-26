@@ -98,7 +98,7 @@ export const CATEGORIES = Object.freeze([
       Object.freeze({ key: 'automation-schedule', label: '자동실행 스케줄', state: 'live', source: '운영시트 Automations 탭 → /automation/summary.automations (가동·예약·비활성 개수, 상위 20개 목록 · 2026-12-26 라이브 확인)' }),
       Object.freeze({ key: 'pilot-board', label: '자동화 파일럿 보드', state: 'live', source: 'Supabase pilot_log → GET /api/operator/pilot-log (최근 20건 · 2026-12-26 라이브 확인)' }),
       Object.freeze({ key: 'secrets', label: '토큰·비밀번호 보관', state: 'partial', source: '운영자 BFF httpOnly 세션 쿠키 — 브라우저 저장소에 토큰 없음' }),
-      Object.freeze({ key: 'audit-log', label: '활동 로그', state: 'planned', source: '' }),
+      Object.freeze({ key: 'audit-log', label: '활동 로그', state: 'live', source: 'Supabase operator_audit_log → GET /api/operator/audit-log (최근 20건, IP·UA·세션해시·user_id 미노출)' }),
       Object.freeze({ key: 'sheet-db', label: '운영시트·DB 연동', state: 'live', source: 'Sheets · Apps Script v12 연결 상태, 운영자 BFF(Supabase 세션·권한) — 2026-12-26 라이브 확인' })
     ])
   })

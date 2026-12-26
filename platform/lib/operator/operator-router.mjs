@@ -24,6 +24,7 @@ import { buildOrderPayload } from './order-intake.mjs';
 import { QUOTE_STATUSES, isQuoteCode, parseQuoteUpdate, planQuoteUpdate } from './quote-reply.mjs';
 import { operatorCatalog } from '../catalog.mjs';
 import { emptyPilotLogView } from '../pilot-log.mjs';
+import { emptyAuditLogView } from '../audit-log.mjs';
 import { emptyShopifyStatusView } from '../shopify-status.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -118,6 +119,8 @@ function publicUser(profile) {
  *                                                hosts pass the inventory-overlay loader (catalog-inventory.mjs).
  * @param {Function} [options.loadPilotLog]       async () => pilot log payload (최근 20건 + 이유 코드).
  *                                                Hosts pass pilot-log.mjs's loadPilotLogView; missing = empty list.
+ * @param {Function} [options.loadAuditLog]       async () => operator audit log payload (최근 20건 + 이유 코드).
+ *                                                Hosts pass audit-log.mjs's loadAuditLogView; missing = empty list.
  * @param {Function} [options.loadShopifyStatus]  async () => Shopify 연동 현황 스냅샷 + 이유 코드.
  *                                                Hosts pass shopify-status.mjs's loadShopifyStatusView; missing = 숫자 없음.
  */
@@ -126,6 +129,7 @@ export function createOperatorRouter(options) {
   const db = config.db;
   const loadCatalog = typeof config.loadCatalog === 'function' ? config.loadCatalog : null;
   const loadPilotLog = typeof config.loadPilotLog === 'function' ? config.loadPilotLog : null;
+  const loadAuditLog = typeof config.loadAuditLog === 'function' ? config.loadAuditLog : null;
   const loadShopifyStatus = typeof config.loadShopifyStatus === 'function' ? config.loadShopifyStatus : null;
   const env = config.env || process.env;
   const clock = config.now || function () { return Date.now(); };
@@ -536,6 +540,29 @@ export function createOperatorRouter(options) {
     } catch (error) {
       if (log && typeof log.warn === 'function') log.warn('operator pilot log loader failed; serving empty list');
       return res.json(emptyPilotLogView('PILOT_LOG_UNAVAILABLE', clock()));
+    }
+  });
+
+  /* 운영자 활동 로그 (2026-12-26) — Supabase `operator_audit_log`의 최근 20건.
+   * 읽기 전용이고, 테이블·환경이 없거나 로더가 실패해도 빈 목록으로 답한다.
+   * actor_user_id·session_hash·ip·user_agent·request_id·payload_hash는 SELECT하지
+   * 않으며, 응답에는 역할·동작·대상·결과·상태코드·지연시간만 싣는다. 운영 감사
+   * 기록이라 GUEST는 막고 ADMIN·MANAGER만 읽는다. */
+  router.get('/audit-log', async function auditLog(req, res) {
+    if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+      return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+    }
+    if (!loadAuditLog) return res.json(emptyAuditLogView('AUDIT_LOG_NOT_CONFIGURED', clock()));
+    try {
+      const payload = await loadAuditLog();
+      if (!payload || typeof payload !== 'object' || payload.ok !== true) {
+        const reason = payload && typeof payload.reason === 'string' ? payload.reason : 'AUDIT_LOG_UNAVAILABLE';
+        return res.json(emptyAuditLogView(reason, clock()));
+      }
+      return res.json(payload);
+    } catch (error) {
+      if (log && typeof log.warn === 'function') log.warn('operator audit log loader failed; serving empty list');
+      return res.json(emptyAuditLogView('AUDIT_LOG_UNAVAILABLE', clock()));
     }
   });
 
