@@ -18,9 +18,17 @@
  *    옵션은 지금 살 수 없으므로 `sold_out`으로 내고, 원래 값은 `catalog_availability`에
  *    남긴다.
  *  - B2B 단가표(견적 전용)는 피드에 넣지 않는다. 견적 가격은 사람이 회신한다.
+ *  - `inventory.synced_at`은 재고 **값이 마지막으로 바뀐** 시각(`catalog_inventory.updated_at`),
+ *    `inventory.checked_at`은 재고가 그대로인지 **마지막으로 확인한** 시각이다.
+ *    `sync_catalog_inventory.py`는 값이 바뀐 SKU만 upsert하므로 `synced_at`은 멈춰 있을
+ *    수 있다. `checked_at`은 같은 스크립트가 `pilot_log`에 매 점검마다 남기는
+ *    성공 기록의 최신 `at`(UTC ISO)이다 — 조회는 피드 오버레이와 **병렬로** 돌고
+ *    800ms 타임아웃 fail-safe라, 실패·미설정·기록 없음이면 `null`이며 피드의 나머지는
+ *    그대로 200이다.
  */
 
 import { loadPublicCatalogWithRows } from './catalog-inventory.mjs';
+import { loadLatestPilotOkAt } from './pilot-log.mjs';
 
 export const FEED_VERSION = '1';
 export const FEED_CURRENCY = 'KRW';
@@ -31,7 +39,8 @@ export const FEED_STOCK_UNKNOWN = null;
 export const FEED_NOTES = Object.freeze([
   '가격은 원화(KRW) 기준의 B2C 옵션만 싣습니다. B2B 단가는 견적 전용이라 피드에 넣지 않습니다.',
   'availability는 in_stock 또는 sold_out입니다. 판매 준비 중(preparing)인 옵션은 지금 살 수 없어 sold_out이며 catalog_availability에 원래 값을 남깁니다.',
-  'stock은 catalog_inventory에 재고 수량이 없어 알 수 없는 값(null)으로 둡니다 — 확인하지 않은 수량을 0으로 채우지 않습니다.'
+  'stock은 catalog_inventory에 재고 수량이 없어 알 수 없는 값(null)으로 둡니다 — 확인하지 않은 수량을 0으로 채우지 않습니다.',
+  'inventory.synced_at은 재고 값이 마지막으로 바뀐 시각, inventory.checked_at은 재고가 그대로인지 마지막으로 확인한 시각입니다. 확인 시각을 몰라도 null로 표시합니다.'
 ]);
 
 /** 카탈로그 availability → 피드 표준 availability. */
@@ -63,11 +72,12 @@ function rowUpdatedAt(rows) {
   return map;
 }
 
-function inventoryView(inventory) {
+function inventoryView(inventory, checkedAt) {
   const src = inventory && typeof inventory === 'object' && !Array.isArray(inventory) ? inventory : {};
   const view = {
     source: typeof src.source === 'string' && src.source ? src.source : 'static_catalog',
-    synced_at: isoOrNull(src.synced_at)
+    synced_at: isoOrNull(src.synced_at),
+    checked_at: isoOrNull(checkedAt)
   };
   if (typeof src.reason === 'string' && src.reason) view.reason = src.reason;
   return view;
@@ -103,14 +113,14 @@ function feedItem(variant, url, updatedAt) {
 /**
  * 공개 카탈로그 응답(또는 같은 모양)을 표준 피드로 바꾼다. 순수 함수.
  * @param {object} catalog `/api/catalog` 공개 응답
- * @param {object} [options] { rows: catalog_inventory 행, now: Date|number|string }
+ * @param {object} [options] { rows: catalog_inventory 행, now: Date|number|string, checkedAt: ISO }
  */
 export function buildCatalogFeed(catalog, options) {
   const input = options || {};
   const source = catalog && typeof catalog === 'object' && !Array.isArray(catalog) ? catalog : {};
   const variants = Array.isArray(source.variants) ? source.variants : [];
   const url = storeUrl(source.buy_channels);
-  const inventory = inventoryView(source.inventory);
+  const inventory = inventoryView(source.inventory, input.checkedAt);
   const syncedAt = inventory.synced_at;
   const updated = rowUpdatedAt(input.rows);
   const clock = input.now instanceof Date ? input.now : new Date(input.now === undefined ? Date.now() : input.now);
@@ -135,9 +145,19 @@ export function buildCatalogFeed(catalog, options) {
   };
 }
 
-/** `/api/catalog/feed` 응답 — 오버레이(800ms) 결과를 피드로 바꾼다. */
+/**
+ * `/api/catalog/feed` 응답 — 오버레이(800ms)와 확인 시각(`pilot_log`, 800ms)을
+ * 병렬로 읽어 피드로 바꾼다. 확인 시각 조회가 실패해도 피드는 그대로 나간다.
+ * @param {object} [options] { env, fetchImpl, timeoutMs, checkedAtTimeoutMs, now }
+ */
 export async function loadCatalogFeed(options) {
   const input = options || {};
-  const out = await loadPublicCatalogWithRows(input);
-  return buildCatalogFeed(out.payload, { rows: out.rows, now: input.now });
+  const probe = loadLatestPilotOkAt({
+    env: input.env,
+    fetchImpl: input.fetchImpl,
+    timeoutMs: input.checkedAtTimeoutMs !== undefined ? input.checkedAtTimeoutMs : input.timeoutMs
+  }).catch(function () { return null; });
+  const results = await Promise.all([loadPublicCatalogWithRows(input), probe]);
+  const out = results[0];
+  return buildCatalogFeed(out.payload, { rows: out.rows, now: input.now, checkedAt: results[1] });
 }

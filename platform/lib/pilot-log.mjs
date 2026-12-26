@@ -21,21 +21,35 @@ export const PILOT_LOG_SELECT = 'id,at,script,dry_run,summary,ok,created_at';
 export const PILOT_LOG_LIMIT = 20;
 /** 짧게 기다린다: 이 값이 지나면 빈 목록으로 답한다. */
 export const DEFAULT_PILOT_TIMEOUT_MS = 800;
+/** 재고 동기화 스크립트 — `pilot_log`에 `unchanged` 회차도 dry-run 기록을 남긴다. */
+export const INVENTORY_SYNC_SCRIPT = 'sync_catalog_inventory.py';
+/** `pilot_log`에서 확인 시각을 찾을 때 읽는 열. */
+export const PILOT_CHECK_SELECT = 'at,script,ok';
 
-function supabaseConfig(env) {
+function supabaseBase(env) {
   const rawUrl = String(env.SUPABASE_URL || env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
   const key = String(env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_KEY || '').trim();
   if (!rawUrl || !key) return null;
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:') return null;
+    return { parsed: parsed, key: key };
+  } catch (error) {
+    return null;
+  }
+}
+
+function supabaseConfig(env) {
+  const base = supabaseBase(env);
+  if (!base) return null;
+  try {
     const endpoint = new URL(
       '/rest/v1/' + PILOT_LOG_TABLE
         + '?select=' + PILOT_LOG_SELECT
         + '&order=at.desc,id.desc&limit=' + PILOT_LOG_LIMIT,
-      parsed
+      base.parsed
     ).toString();
-    return { endpoint: endpoint, key: key };
+    return { endpoint: endpoint, key: base.key };
   } catch (error) {
     return null;
   }
@@ -75,6 +89,54 @@ export function normalizePilotRows(rows) {
   return out;
 }
 
+/** 공통 Supabase 읽기 본문 — 모든 실패는 코드로 돌아오고 던지지 않는다. */
+async function readPilotRows(config, fetchImpl, timeoutMs) {
+  let response;
+  try {
+    const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(timeoutMs)
+      : undefined;
+    response = await fetchImpl(config.endpoint, {
+      method: 'GET',
+      headers: {
+        apikey: config.key,
+        Authorization: 'Bearer ' + config.key,
+        Accept: 'application/json'
+      },
+      redirect: 'error',
+      signal: signal
+    });
+  } catch (error) {
+    const name = String(error && error.name || '');
+    const code = name === 'TimeoutError' || name === 'AbortError' ? 'PILOT_LOG_TIMEOUT' : 'PILOT_LOG_UNAVAILABLE';
+    return { ok: false, code: code, rows: [] };
+  }
+  if (!response || !response.ok) {
+    let body = null;
+    try {
+      if (response && typeof response.json === 'function') body = await response.json();
+    } catch (error) {
+      body = null;
+    }
+    const tableMissing = Boolean(
+      body && typeof body === 'object' &&
+      (body.code === 'PGRST205' || /schema cache/i.test(String(body.message || '')))
+    );
+    if (tableMissing || (response && response.status === 404)) {
+      return { ok: false, code: 'PILOT_LOG_TABLE_MISSING', status: response ? response.status : null, rows: [] };
+    }
+    return { ok: false, code: 'PILOT_LOG_UNAVAILABLE', status: response ? response.status : null, rows: [] };
+  }
+  let rows;
+  try {
+    rows = await response.json();
+  } catch (error) {
+    return { ok: false, code: 'PILOT_LOG_INVALID', rows: [] };
+  }
+  if (!Array.isArray(rows)) return { ok: false, code: 'PILOT_LOG_INVALID', rows: [] };
+  return { ok: true, rows: rows };
+}
+
 /**
  * @param {object} [options] { env, fetchImpl, timeoutMs }
  * @returns {{configured:boolean, endpoint:string|null, read:Function}}
@@ -93,52 +155,84 @@ export function createPilotLogReader(options) {
     /** @returns {Promise<{ok:true, rows:Array}|{ok:false, code:string, rows:Array, status?:number|null}>} */
     async read() {
       if (!config) return { ok: false, code: 'PILOT_LOG_NOT_CONFIGURED', rows: [] };
-      let response;
-      try {
-        const signal = typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
-          ? AbortSignal.timeout(timeoutMs)
-          : undefined;
-        response = await fetchImpl(config.endpoint, {
-          method: 'GET',
-          headers: {
-            apikey: config.key,
-            Authorization: 'Bearer ' + config.key,
-            Accept: 'application/json'
-          },
-          redirect: 'error',
-          signal: signal
-        });
-      } catch (error) {
-        const name = String(error && error.name || '');
-        const code = name === 'TimeoutError' || name === 'AbortError' ? 'PILOT_LOG_TIMEOUT' : 'PILOT_LOG_UNAVAILABLE';
-        return { ok: false, code: code, rows: [] };
-      }
-      if (!response || !response.ok) {
-        let body = null;
-        try {
-          if (response && typeof response.json === 'function') body = await response.json();
-        } catch (error) {
-          body = null;
-        }
-        const tableMissing = Boolean(
-          body && typeof body === 'object' &&
-          (body.code === 'PGRST205' || /schema cache/i.test(String(body.message || '')))
-        );
-        if (tableMissing || (response && response.status === 404)) {
-          return { ok: false, code: 'PILOT_LOG_TABLE_MISSING', status: response ? response.status : null, rows: [] };
-        }
-        return { ok: false, code: 'PILOT_LOG_UNAVAILABLE', status: response ? response.status : null, rows: [] };
-      }
-      let rows;
-      try {
-        rows = await response.json();
-      } catch (error) {
-        return { ok: false, code: 'PILOT_LOG_INVALID', rows: [] };
-      }
-      if (!Array.isArray(rows)) return { ok: false, code: 'PILOT_LOG_INVALID', rows: [] };
-      return { ok: true, rows: rows };
+      return readPilotRows(config, fetchImpl, timeoutMs);
     }
   };
+}
+
+/**
+ * 한 스크립트의 최신 성공 기록 1건만 읽는 리더. `/api/catalog/feed`의
+ * `inventory.checked_at`(마지막으로 재고가 그대로인지 확인한 시각)이 쓴다.
+ * `sync_catalog_inventory.py`는 재고 값이 바뀐 SKU만 upsert하므로
+ * `catalog_inventory.updated_at`은 바뀐 적이 없으면 멈춰 있다. 반면 이 스크립트는
+ * 매 점검(unchanged 회차 포함)마다 `pilot_log`에 dry-run 기록을 남긴다.
+ *
+ * PostgREST 필터: `script=eq.sync_catalog_inventory.py`, `ok=eq.true`,
+ * `order=at.desc,id.desc`, `limit=1`. (실측 2026-12-27: 큰따옴표로 감싼
+ * `eq."sync_catalog_inventory.py"`는 200 `[]`로 돌아와 쓸 수 없다 — 점이 있어도
+ * 그대로 보낸 `eq.sync_catalog_inventory.py`가 정확한 1행을 돌려준다.)
+ * @param {object} [options] { env, fetchImpl, timeoutMs, script }
+ * @returns {{configured:boolean, endpoint:string|null, script:string, read:Function}}
+ */
+export function createPilotCheckReader(options) {
+  const input = options || {};
+  const env = input.env || process.env;
+  const fetchImpl = input.fetchImpl || function () { return globalThis.fetch.apply(null, arguments); };
+  const timeoutMs = Number.isFinite(input.timeoutMs) && input.timeoutMs > 0 ? input.timeoutMs : DEFAULT_PILOT_TIMEOUT_MS;
+  const script = typeof input.script === 'string' && input.script.trim() ? input.script.trim() : INVENTORY_SYNC_SCRIPT;
+  const base = supabaseBase(env);
+  let config = null;
+  if (base) {
+    try {
+      const endpoint = new URL('/rest/v1/' + PILOT_LOG_TABLE, base.parsed);
+      endpoint.searchParams.set('select', PILOT_CHECK_SELECT);
+      endpoint.searchParams.set('script', 'eq.' + script);
+      endpoint.searchParams.set('ok', 'eq.true');
+      endpoint.searchParams.set('order', 'at.desc,id.desc');
+      endpoint.searchParams.set('limit', '1');
+      config = { endpoint: endpoint.toString(), key: base.key };
+    } catch (error) {
+      config = null;
+    }
+  }
+
+  return {
+    configured: Boolean(config),
+    endpoint: config ? config.endpoint : null,
+    script: script,
+
+    /** @returns {Promise<{ok:true, rows:Array}|{ok:false, code:string, rows:Array}>} */
+    async read() {
+      if (!config) return { ok: false, code: 'PILOT_LOG_NOT_CONFIGURED', rows: [] };
+      return readPilotRows(config, fetchImpl, timeoutMs);
+    }
+  };
+}
+
+/**
+ * `pilot_log`에서 `script`의 최신 `ok=true` 행의 `at`을 UTC ISO로 돌려준다.
+ * 환경 미설정·네트워크 오류·타임아웃·HTTP 오류·깨진 응답·행 없음·깨진 `at`은
+ * 모두 **null**이다 — 피드의 나머지는 언제나 그대로 200으로 나간다.
+ * @param {object} [options] { env, fetchImpl, timeoutMs, script }
+ * @returns {Promise<string|null>}
+ */
+export async function loadLatestPilotOkAt(options) {
+  const input = options || {};
+  try {
+    const reader = createPilotCheckReader(input);
+    const result = await reader.read();
+    if (!result || result.ok !== true || !Array.isArray(result.rows)) return null;
+    for (const row of result.rows) {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+      if (row.ok !== true) continue;
+      if (typeof row.script === 'string' && row.script.trim() && row.script.trim() !== reader.script) continue;
+      const at = toIso(row.at);
+      if (at) return at;
+    }
+    return null;
+  } catch (error) {
+    return null;
+  }
 }
 
 function unavailable(reason, checkedAt) {

@@ -19,11 +19,16 @@ import {
   feedAvailability, buildCatalogFeed, loadCatalogFeed
 } from '../lib/catalog-feed.mjs';
 import { createCatalogFeedHandler, requestedFeedFormat } from '../api/catalog/feed.js';
+import {
+  INVENTORY_SYNC_SCRIPT, PILOT_CHECK_SELECT, DEFAULT_PILOT_TIMEOUT_MS,
+  createPilotCheckReader, loadLatestPilotOkAt
+} from '../lib/pilot-log.mjs';
 
 const ENV = { SUPABASE_URL: 'https://example.supabase.co', SUPABASE_SECRET_KEY: 'test-service-key' };
 const T1 = '2026-12-25T09:00:00.000Z';
 const T2 = '2026-12-25T09:05:00.000Z';
 const NOW = new Date('2026-12-27T00:00:00.000Z');
+const CHECKED_AT = '2026-12-26T21:32:02.000Z';
 const CAFE24_URL = 'https://korual.cafe24.com/product/detail.html?product_no=13';
 const FORBIDDEN = ['unit_cost', 'commission', 'contribution', 'margin', 'sheet_status', 'flags', 'test-service-key'];
 
@@ -70,7 +75,7 @@ test('feed: 정적 카탈로그를 표준 아이템 3개로 바꾸고 공개 필
   assert.equal(feed.currency, 'KRW');
   assert.equal(feed.currency, FEED_CURRENCY);
   assert.deepEqual(feed.store, { name: 'KORUAL', url: CAFE24_URL });
-  assert.deepEqual(feed.inventory, { source: 'static_catalog', synced_at: null });
+  assert.deepEqual(feed.inventory, { source: 'static_catalog', synced_at: null, checked_at: null });
   assert.deepEqual(feed.notes, FEED_NOTES.slice());
   assert.equal(FEED_SUPPORTED_FORMATS.includes('json'), true);
 
@@ -116,7 +121,7 @@ test('feed: 오버레이의 on_sale은 in_stock, preparing·sold_out은 sold_out
   assert.deepEqual(feed.items.map((item) => item.availability), ['in_stock', 'sold_out', 'sold_out']);
   assert.deepEqual(feed.items.map((item) => item.catalog_availability), ['on_sale', 'preparing', 'sold_out']);
   assert.deepEqual(feed.items.map((item) => item.updated_at), [T1, T2, T1]);
-  assert.deepEqual(feed.inventory, { source: 'catalog_inventory', synced_at: T2 });
+  assert.deepEqual(feed.inventory, { source: 'catalog_inventory', synced_at: T2, checked_at: null });
   // 가격은 재고와 무관하게 그대로다.
   assert.deepEqual(feed.items.map((item) => item.price), [42000, 75600, 142800]);
   const body = JSON.stringify(feed);
@@ -172,7 +177,7 @@ test('feed: buildCatalogFeed는 빈 값·잘못된 타입·이상한 variant에�
   assert.equal(empty.store.url, null);
   assert.equal(empty.catalog_version, null);
   assert.equal(empty.generated_at !== null, true);
-  assert.deepEqual(empty.inventory, { source: 'static_catalog', synced_at: null });
+  assert.deepEqual(empty.inventory, { source: 'static_catalog', synced_at: null, checked_at: null });
 
   const odd = buildCatalogFeed({
     catalog_version: 9,
@@ -199,7 +204,7 @@ test('feed: buildCatalogFeed는 빈 값·잘못된 타입·이상한 variant에�
   ]);
   assert.equal(odd.catalog_version, null);
   assert.equal(odd.generated_at, null);
-  assert.deepEqual(odd.inventory, { source: 'static_catalog', synced_at: null });
+  assert.deepEqual(odd.inventory, { source: 'static_catalog', synced_at: null, checked_at: null });
 
   const noChannel = buildCatalogFeed({ variants: [], buy_channels: 'nope' });
   assert.equal(noChannel.store.url, null);
@@ -224,7 +229,7 @@ test('feed: 미설정·네트워크 오류·타임아웃·HTTP 오류·깨진 JS
   for (const item of cases) {
     const feed = await loadCatalogFeed(Object.assign({ now: NOW }, item.options));
     assert.equal(feed.ok, true, item.reason);
-    assert.deepEqual(feed.inventory, { source: 'static_catalog', synced_at: null, reason: item.reason });
+    assert.deepEqual(feed.inventory, { source: 'static_catalog', synced_at: null, checked_at: null, reason: item.reason });
     assert.equal(feed.items.length, 3, item.reason);
     assert.deepEqual(feed.items.map((entry) => entry.availability), ['sold_out', 'sold_out', 'sold_out']);
     assert.deepEqual(feed.items.map((entry) => entry.price), [42000, 75600, 142800]);
@@ -259,7 +264,13 @@ test('handler: GET·HEAD 200과 Cache-Control, POST 405, format=json 200, 모르
   const handler = createCatalogFeedHandler({
     env: ENV,
     now: NOW,
-    fetchImpl: async (url) => { calls.push(url); return response(200, rowsFor({ P000000N: 'on_sale' })); }
+    fetchImpl: async (url) => {
+      calls.push(url);
+      if (url.includes('/rest/v1/pilot_log')) {
+        return response(200, [{ at: CHECKED_AT, script: INVENTORY_SYNC_SCRIPT, ok: true }]);
+      }
+      return response(200, rowsFor({ P000000N: 'on_sale' }));
+    }
   });
 
   const get = feedRes();
@@ -269,9 +280,12 @@ test('handler: GET·HEAD 200과 Cache-Control, POST 405, format=json 200, 모르
   assert.equal(get.body.items[0].sku, 'P000000N');
   assert.equal(get.body.items[0].availability, 'in_stock');
   assert.equal(get.body.inventory.source, 'catalog_inventory');
+  assert.equal(get.body.inventory.checked_at, CHECKED_AT);
   assert.equal(get.headers['Cache-Control'], 'public, max-age=60, s-maxage=300');
-  assert.equal(calls.length, 1);
-  assert.match(calls[0], /\/rest\/v1\/catalog_inventory\?/);
+  assert.equal(calls.length, 2);
+  assert.equal(calls.some((url) => /\/rest\/v1\/catalog_inventory\?/.test(url)), true);
+  assert.equal(calls.some((url) => /\/rest\/v1\/pilot_log\?/.test(url)), true);
+  assert.equal(JSON.stringify(get.body).includes('test-service-key'), false);
 
   const head = feedRes();
   await handler({ method: 'HEAD' }, head);
@@ -331,4 +345,211 @@ test('routing: Vercel 함수는 platform/api/catalog/feed.js, vercel.json rewrit
   assert.match(server, /app\.all\('\/api\/catalog\/feed'/);
   // `/api/catalog`과 같은 경로 접두사를 쓰지만 Express는 정확 경로 두 개를 따로 맞춘다.
   assert.match(server, /app\.get\('\/api\/catalog',/);
+});
+
+/* ── 재고 확인 시각(inventory.checked_at, 2026-12-27) ─────────────────────────
+ * synced_at은 재고 값이 바뀐 시각이라 unchanged 회차에는 멈춰 있다.
+ * checked_at은 같은 스크립트가 pilot_log에 남긴 최신 ok=true 점검 시각이다.
+ * fail-safe: 조회가 어떤 이유로 실패해도 checked_at은 null이고 피드의 나머지는 200.
+ */
+
+function pilotRoute(onPilot) {
+  return async (url, init) => {
+    if (String(url).includes('/rest/v1/pilot_log')) return onPilot(url, init);
+    return response(200, rowsFor({ P000000N: 'on_sale' }));
+  };
+}
+
+test('checked_at: pilot_log에서 sync_catalog_inventory.py의 최신 ok=true at을 UTC ISO로 싣는다', async () => {
+  const urls = [];
+  const feed = await loadCatalogFeed({
+    env: ENV,
+    now: NOW,
+    fetchImpl: pilotRoute((url) => {
+      urls.push(url);
+      return response(200, [{ at: '2026-12-26T21:32:02+00:00', script: INVENTORY_SYNC_SCRIPT, ok: true }]);
+    })
+  });
+
+  assert.equal(feed.ok, true);
+  assert.equal(feed.inventory.source, 'catalog_inventory');
+  // synced_at(마지막 값 변경)과 checked_at(마지막 확인)은 서로 다른 사실이다.
+  assert.equal(feed.inventory.synced_at, T1);
+  assert.equal(feed.inventory.checked_at, CHECKED_AT);
+  assert.equal(feed.inventory.reason, undefined);
+  assert.equal(JSON.stringify(feed).includes('test-service-key'), false, 'the service key never rides in the feed');
+  assert.equal(JSON.stringify(feed).includes('"ok":true,"script"'), false, 'raw pilot_log rows are not echoed');
+
+  assert.equal(urls.length, 1);
+  const query = new URL(urls[0]).searchParams;
+  assert.equal(new URL(urls[0]).pathname, '/rest/v1/pilot_log');
+  assert.equal(query.get('select'), PILOT_CHECK_SELECT);
+  assert.equal(query.get('script'), 'eq.' + INVENTORY_SYNC_SCRIPT);
+  assert.equal(query.get('ok'), 'eq.true');
+  assert.equal(query.get('order'), 'at.desc,id.desc');
+  assert.equal(query.get('limit'), '1');
+
+  // 확인 시각은 정적 카탈로그로 떨어진 응답에도 실린다 — 서로 다른 사실이다.
+  const fallbackFeed = await loadCatalogFeed({
+    env: ENV,
+    now: NOW,
+    fetchImpl: async (url) => {
+      if (String(url).includes('/rest/v1/pilot_log')) {
+        return response(200, [{ at: CHECKED_AT, script: INVENTORY_SYNC_SCRIPT, ok: true }]);
+      }
+      return response(500, {});
+    }
+  });
+  assert.deepEqual(fallbackFeed.inventory, {
+    source: 'static_catalog', synced_at: null, checked_at: CHECKED_AT, reason: 'OVERLAY_UNAVAILABLE'
+  });
+});
+
+test('checked_at reader: endpoint·service key·alternate env·기본값', async () => {
+  const calls = [];
+  const reader = createPilotCheckReader({
+    env: ENV,
+    fetchImpl: async (url, init) => { calls.push({ url: url, init: init }); return response(200, []); }
+  });
+  assert.equal(reader.configured, true);
+  assert.equal(reader.script, INVENTORY_SYNC_SCRIPT);
+  assert.equal(INVENTORY_SYNC_SCRIPT, 'sync_catalog_inventory.py');
+  assert.equal(DEFAULT_PILOT_TIMEOUT_MS, 800);
+  const result = await reader.read();
+  assert.deepEqual(result, { ok: true, rows: [] });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].init.method, 'GET');
+  assert.equal(calls[0].init.headers.apikey, 'test-service-key');
+  assert.equal(calls[0].init.headers.Authorization, 'Bearer test-service-key');
+  assert.equal(calls[0].init.redirect, 'error');
+  assert.equal(calls[0].init.signal !== undefined, true);
+
+  const alternate = createPilotCheckReader({
+    env: { NEXT_PUBLIC_SUPABASE_URL: 'https://alt.supabase.co/', SUPABASE_SERVICE_KEY: 'svc-key' },
+    script: '  custom_check.py  ',
+    timeoutMs: 50
+  });
+  assert.equal(alternate.configured, true);
+  assert.equal(alternate.script, 'custom_check.py');
+  assert.match(alternate.endpoint, /^https:\/\/alt\.supabase\.co\/rest\/v1\/pilot_log\?/);
+  assert.equal(new URL(alternate.endpoint).searchParams.get('script'), 'eq.custom_check.py');
+
+  // 설정 없음 — 네트워크를 건드리지 않고 NOT_CONFIGURED.
+  for (const env of [
+    {},
+    { SUPABASE_URL: 'https://example.supabase.co' },
+    { SUPABASE_SECRET_KEY: 'k' },
+    { SUPABASE_URL: 'http://example.supabase.co', SUPABASE_SECRET_KEY: 'k' },
+    { SUPABASE_URL: 'not a url', SUPABASE_SECRET_KEY: 'k' }
+  ]) {
+    const none = createPilotCheckReader({ env: env });
+    assert.equal(none.configured, false, JSON.stringify(env));
+    assert.equal(none.endpoint, null);
+    assert.deepEqual(await none.read(), { ok: false, code: 'PILOT_LOG_NOT_CONFIGURED', rows: [] });
+    assert.equal(await loadLatestPilotOkAt({ env: env }), null);
+  }
+  // env를 주지 않으면 process.env를 보고, SUPABASE_URL이 없는 테스트 환경에선 설정 없음이다.
+  const defaultEnvReader = createPilotCheckReader({ env: undefined });
+  assert.equal(typeof defaultEnvReader.configured, 'boolean');
+});
+
+test('checked_at: 행 없음·ok=false·깨진 at·다른 script·쓰레기 행·문자열 ok는 모두 null이다', async () => {
+  const notValues = [
+    response(200, []),
+    response(200, [{ at: CHECKED_AT, script: INVENTORY_SYNC_SCRIPT, ok: false }]),
+    response(200, [{ at: CHECKED_AT, script: INVENTORY_SYNC_SCRIPT, ok: 'true' }]),
+    response(200, [{ at: CHECKED_AT, script: INVENTORY_SYNC_SCRIPT }]),
+    response(200, [{ at: CHECKED_AT, script: 'other_script.py', ok: true }]),
+    response(200, [{ at: 'not-a-date', script: INVENTORY_SYNC_SCRIPT, ok: true }]),
+    response(200, [{ at: '', script: INVENTORY_SYNC_SCRIPT, ok: true }]),
+    response(200, [{ script: INVENTORY_SYNC_SCRIPT, ok: true }]),
+    response(200, [null, 'x', [], 42])
+  ];
+  for (const pilotResponse of notValues) {
+    const feed = await loadCatalogFeed({ env: ENV, now: NOW, fetchImpl: pilotRoute(() => pilotResponse) });
+    assert.equal(feed.ok, true);
+    assert.equal(feed.inventory.source, 'catalog_inventory');
+    assert.equal(feed.inventory.synced_at, T1);
+    assert.equal(feed.inventory.checked_at, null, JSON.stringify(pilotResponse));
+    assert.equal(feed.items.length, 3);
+  }
+
+  // script가 비어 있는 행은 서버 필터를 믿고 받되, ok===true·읽을 수 있는 at이어야 한다.
+  assert.equal(await loadLatestPilotOkAt({
+    env: ENV, fetchImpl: async () => response(200, [{ at: CHECKED_AT, ok: true }])
+  }), CHECKED_AT);
+  // 앞의 행이 깨져 있으면 다음 유효 행을 쓴다.
+  assert.equal(await loadLatestPilotOkAt({
+    env: ENV,
+    fetchImpl: async () => response(200, [null, { at: 'bad', ok: true }, { at: CHECKED_AT, script: INVENTORY_SYNC_SCRIPT, ok: true }])
+  }), CHECKED_AT);
+});
+
+test('checked_at: 미설정·네트워크 오류·타임아웃·HTTP 500·깨진 JSON·비배열은 null이고 피드는 200이다', async () => {
+  const timeout = new Error('timed out'); timeout.name = 'TimeoutError';
+  const aborted = new Error('aborted'); aborted.name = 'AbortError';
+  const cases = [
+    { name: 'timeout', pilot: () => { throw timeout; } },
+    { name: 'abort', pilot: () => { throw aborted; } },
+    { name: 'network', pilot: () => { throw new Error('ECONNREFUSED'); } },
+    { name: '500', pilot: () => response(500, { message: 'boom' }) },
+    { name: '401', pilot: () => response(401, new Error('no body')) },
+    { name: 'null response', pilot: () => null },
+    { name: 'broken json', pilot: () => response(200, new SyntaxError('bad json')) },
+    { name: 'non-array', pilot: () => response(200, { at: CHECKED_AT, ok: true }) }
+  ];
+  for (const item of cases) {
+    const feed = await loadCatalogFeed({
+      env: ENV, now: NOW, checkedAtTimeoutMs: 120, fetchImpl: pilotRoute(item.pilot)
+    });
+    assert.equal(feed.ok, true, item.name);
+    assert.equal(feed.inventory.source, 'catalog_inventory', item.name);
+    assert.equal(feed.inventory.synced_at, T1, item.name);
+    assert.equal(feed.inventory.checked_at, null, item.name);
+    assert.equal(feed.items[0].availability, 'in_stock', item.name);
+    assert.deepEqual(feed.items.map((entry) => entry.price), [42000, 75600, 142800], item.name);
+    const body = JSON.stringify(feed);
+    assert.equal(body.includes('test-service-key'), false, item.name);
+    assert.equal(body.includes('unit_cost'), false, item.name);
+  }
+
+  // 환경 미설정이면 pilot_log는 네트워크를 건드리지 않는다.
+  let touched = 0;
+  const unconfigured = await loadCatalogFeed({
+    env: {},
+    now: NOW,
+    fetchImpl: async (url) => {
+      if (String(url).includes('pilot_log')) touched += 1;
+      return response(200, []);
+    }
+  });
+  assert.equal(touched, 0);
+  assert.deepEqual(unconfigured.inventory, {
+    source: 'static_catalog', synced_at: null, checked_at: null, reason: 'OVERLAY_NOT_CONFIGURED'
+  });
+  assert.equal(unconfigured.items.length, 3);
+
+  // 환경을 읽다가 던져도 checked_at은 null이다.
+  const throwingEnv = {};
+  Object.defineProperty(throwingEnv, 'SUPABASE_URL', { get() { throw new Error('env exploded'); } });
+  assert.equal(await loadLatestPilotOkAt({ env: throwingEnv }), null);
+  assert.equal(await loadLatestPilotOkAt(null), null);
+
+  // timeoutMs만 줘도 확인 시각 조회에 같은 짧은 한도가 쓰인다.
+  const sharedTimeout = await loadCatalogFeed({
+    env: ENV, now: NOW, timeoutMs: 75, fetchImpl: pilotRoute(() => { throw timeout; })
+  });
+  assert.equal(sharedTimeout.inventory.checked_at, null);
+  assert.equal(sharedTimeout.items.length, 3);
+
+  // 핸들러도 확인 시각 조회가 실패하면 200과 null checked_at을 낸다.
+  const handler = createCatalogFeedHandler({
+    env: ENV, now: NOW, fetchImpl: pilotRoute(() => response(503, {}))
+  });
+  const res = feedRes();
+  await handler({ method: 'GET' }, res);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.inventory.checked_at, null);
+  assert.equal(res.body.inventory.source, 'catalog_inventory');
+  assert.equal(res.headers['Cache-Control'], 'public, max-age=60, s-maxage=300');
 });
