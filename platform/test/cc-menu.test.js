@@ -97,19 +97,24 @@ test('each item has one of three states and never claims a source it does not ha
   const summary = menuSummary();
   assert.equal(summary.total, keys.length);
   assert.equal(summary.live + summary.partial + summary.planned, summary.total);
-  assert.equal(summary.live, 15);
-  assert.equal(summary.partial, 6);
+  assert.equal(summary.live, 14);
+  assert.equal(summary.partial, 7);
   assert.equal(summary.planned, 9);
   assert.equal(summary.total, 30);
   assert.ok(summary.planned > 0);
 
   // 2026-12-26 운영자 로그인 /cc 라이브 실측으로 연결이 확인된 6개.
   const byKey = Object.fromEntries(CATEGORIES.flatMap((c) => c.items.map((item) => [item.key, item])));
-  for (const key of ['automation-status', 'deadlines', 'shopify-store', 'automation-schedule', 'pilot-board', 'sheet-db']) {
+  for (const key of ['automation-status', 'deadlines', 'automation-schedule', 'pilot-board', 'sheet-db']) {
     assert.equal(byKey[key].state, 'live', key + ' is live after the 2026-12-26 live check');
     assert.match(byKey[key].source, /2026-12-26 라이브 확인/);
     assert.equal(/Apps Script 새 버전 배포 후/.test(byKey[key].source), false, key + ' source must not wait for a deploy');
   }
+  // Shopify 스토어(fedwyb-x1)는 2026-12-27 00:01 KST 체험 취소·폐쇄되고 5분 동기화도
+  // 00:54 KST 일시정지되어, 이제 '지금 실제 값이 오는' 항목(live)이 아니라
+  // 폐쇄 직전 마지막 스냅샷만 보여 주는 partial이다.
+  assert.equal(byKey['shopify-store'].state, 'partial', 'shopify-store is partial after the store closure');
+  assert.match(byKey['shopify-store'].source, /2026-12-27 00:01 KST 체험 취소·폐쇄/);
   // 활동 로그는 이번 변경으로 live가 됐지만, 이 화면은 PR 머지·배포 뒤에 실측하므로
   // '라이브 확인' 문구를 아직 붙이지 않는다.
   assert.equal(byKey['audit-log'].state, 'live', 'audit-log is live after the operator audit log route');
@@ -118,7 +123,7 @@ test('each item has one of three states and never claims a source it does not ha
   assert.match(byKey['audit-log'].source, /최근 20건/);
   assert.match(byKey['audit-log'].source, /IP·UA·세션해시·user_id 미노출/);
   assert.equal(/2026-12-26 라이브 확인/.test(byKey['audit-log'].source), false, 'not yet verified live in production');
-  for (const key of ['daily-sales', 'channel-products', 'threads-partners', 'cafe24-store', 'korual-cloud', 'secrets']) {
+  for (const key of ['daily-sales', 'channel-products', 'threads-partners', 'cafe24-store', 'korual-cloud', 'secrets', 'shopify-store']) {
     assert.equal(byKey[key].state, 'partial', key + ' stays partial');
   }
 });

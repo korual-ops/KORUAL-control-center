@@ -363,7 +363,7 @@ test('menu-model: cafe24-store becomes partial and korual-cloud count is correct
   assert.equal(audit.state, 'live');
   assert.match(audit.source, /operator_audit_log/);
 
-  assert.deepEqual(menuSummary(), { total: 30, live: 15, partial: 6, planned: 9 });
+  assert.deepEqual(menuSummary(), { total: 30, live: 14, partial: 7, planned: 9 });
 });
 
 test('dashboard carries the Cafe24 block inside 04 채널·마케팅 with unique ids and no planned pill', async () => {

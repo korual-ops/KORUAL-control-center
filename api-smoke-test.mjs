@@ -63,6 +63,35 @@ test('product catalogue is served with the real product 13 prices', async () => 
   assert.equal(payload.includes('contribution'), false);
 });
 
+test('public product feed /api/catalog/feed mirrors the catalogue with feed fields only', async () => {
+  const result = await request('/api/catalog/feed?format=json');
+  assert.equal(result.status, 200);
+  assert.equal(result.body.ok, true);
+  assert.equal(result.body.feed_version, '1');
+  assert.equal(result.body.currency, 'KRW');
+  assert.equal(result.body.store.url, 'https://korual.cafe24.com/product/detail.html?product_no=13');
+
+  const items = result.body.items || [];
+  assert.deepEqual(items.map((item) => item.sku), ['P000000N', 'P000000N-2', 'P000000N-4']);
+  assert.deepEqual(items.map((item) => item.price), [42000, 75600, 142800]);
+  for (const item of items) {
+    assert.ok(item.availability === 'in_stock' || item.availability === 'sold_out');
+    assert.equal(item.currency, 'KRW');
+    assert.equal(item.stock, null);
+    assert.equal(item.url, 'https://korual.cafe24.com/product/detail.html?product_no=13');
+  }
+
+  // Public means public: no cost, no margin, no internal flags.
+  const payload = JSON.stringify(result.body);
+  for (const word of ['unit_cost', 'contribution', 'commission', 'sheet_status']) {
+    assert.equal(payload.includes(word), false, 'feed must not carry ' + word);
+  }
+
+  const badFormat = await request('/api/catalog/feed?format=xml');
+  assert.equal(badFormat.status, 400);
+  assert.equal(badFormat.body.error, 'UNSUPPORTED_FORMAT');
+});
+
 test('B2B quote endpoint is mounted and stays closed while its flag is off', async () => {
   const result = await request('/api/b2b-quote', {
     method: 'POST',

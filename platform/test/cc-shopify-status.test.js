@@ -132,15 +132,16 @@ test('shopifyReasonNote explains every reason code and stays quiet on unknown on
   assert.equal(shopifyReasonNote(undefined), '');
 });
 
-test('the channels menu lists shopify-store as live and the dashboard block carries the KPIs', async () => {
+test('the channels menu lists shopify-store as partial after closure and the dashboard block carries the KPIs', async () => {
   const channels = categoryById('channels');
   const item = channels.items.find((entry) => entry.key === 'shopify-store');
   assert.ok(item, 'shopify-store item exists');
-  assert.equal(item.state, 'live');
+  assert.equal(item.state, 'partial');
   assert.match(item.source, /\/api\/operator\/shopify-status/);
   assert.match(item.source, /Shopify Admin API/);
   assert.match(item.source, /5분 동기화/);
   assert.match(item.source, /2026-12-26 라이브 확인/);
+  assert.match(item.source, /2026-12-27 00:01 KST 체험 취소·폐쇄/);
   assert.equal(/마이그레이션·동기화 전/.test(item.source), false, 'stale pre-migration note removed');
   assert.match(channels.summary, /Shopify 스토어/);
   assert.ok(categoryItemKeys('channels').includes('shopify-store'));
@@ -152,10 +153,12 @@ test('the channels menu lists shopify-store as live and the dashboard block carr
   const block = dashboard.slice(at, dashboard.indexOf('</section>', at));
   for (const id of [
     'kpiShopifyProducts', 'kpiShopifyPublished', 'kpiShopifyPending',
-    'shopifyMarginState', 'shopifyPollState', 'shopifySyncState', 'shopifyNote'
+    'shopifyMarginState', 'shopifyPollState', 'shopifySyncState', 'shopifyNote', 'shopifyClosureNote'
   ]) {
     assert.ok(block.includes('id="' + id + '"'), 'missing id in block: ' + id);
   }
+  assert.match(block, /2026-12-27 00:01 KST Shopify 스토어\(fedwyb-x1, KORUAL\) 체험 취소·폐쇄 완료/);
+  assert.match(block, /5분 동기화는 2026-12-27 00:54 KST 일시정지/);
   assert.match(block, /<dt>상품 수<\/dt>/);
   assert.match(block, /<dt>공개 상품<\/dt>/);
   assert.match(block, /<dt>위탁 대기 주문<\/dt>/);

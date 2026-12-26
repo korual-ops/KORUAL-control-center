@@ -12,6 +12,7 @@ import { loadPublicCatalog, loadOperatorCatalog } from './platform/lib/catalog-i
 import { loadPilotLogView } from './platform/lib/pilot-log.mjs';
 import { loadShopifyStatusView } from './platform/lib/shopify-status.mjs';
 import { createB2BQuoteHandler } from './platform/api/b2b-quote.js';
+import { createCatalogFeedHandler } from './platform/api/catalog/feed.js';
 import quoteEndpoint from './platform/api/quote.js';
 import { createMemoryIdempotencyStore, createSupabaseIdempotencyStore } from './platform/lib/idempotency-store.mjs';
 import { idempotency } from './platform/lib/idempotency-middleware.mjs';
@@ -284,6 +285,15 @@ app.get('/api/catalog', async (_req, res) => {
   } catch (error) {
     return res.json(publicCatalog());
   }
+});
+
+// 공개 상품 피드(Vercel 함수 platform/api/catalog/feed.js와 같은 핸들러).
+// 가격·재고는 /api/catalog과 한 곳에서 오고, 원가·마진·내부 플래그는 없다.
+const catalogFeedEndpoint = createCatalogFeedHandler({ env: process.env });
+app.all('/api/catalog/feed', (req, res) => {
+  Promise.resolve(catalogFeedEndpoint(req, res)).catch(() => {
+    if (!res.headersSent) res.status(500).json({ ok: false, error: 'FEED_ERROR' });
+  });
 });
 
 // B2B 타월 견적 요청. 기본값은 꺼짐(KORUAL_B2B_QUOTE_ENABLED=true 로 켠다).

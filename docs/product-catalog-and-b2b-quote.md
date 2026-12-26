@@ -221,3 +221,58 @@ KORUAL_Operations!Inventory  ──(work/sync_catalog_inventory.py)──▶  Su
 
 - `drop table if exists public.catalog_inventory;` → 즉시 정적 카탈로그로 돌아간다(fail-safe).
 - 코드 배포를 되돌리려면 이 PR을 `git revert`한다(테이블은 남아도 API가 읽지 않는다).
+
+## 10. 공개 상품 피드 — `GET /api/catalog/feed` (2026-12-27)
+
+`/api/catalog`이 상품 페이지용 원본 카탈로그라면, `/api/catalog/feed`는 같은 가격·재고에서
+나온 **외부 피드 소비자용 표준 JSON**(읽기 전용)이다. 수동 배포·DB 변경·Apps Script 수정은
+필요 없다.
+
+- 라우트: Vercel 함수 `platform/api/catalog/feed.js` → `/api/catalog/feed`,
+  Express `server.js`에도 같은 경로를 마운트한다. `platform/vercel.json`에 이 경로를 가로채는
+  rewrite는 없다(`/api/catalog`은 `platform/api/catalog.js` 그대로).
+- 소스: `platform/lib/catalog-feed.mjs`가 `loadPublicCatalogWithRows()`(=`catalog.mjs` +
+  `catalog-inventory.mjs` 오버레이, 800ms 타임아웃 fail-safe) 결과를 허용된 공개 필드로만 조립한다.
+- 캐시: `/api/catalog`과 같은 `Cache-Control: public, max-age=60, s-maxage=300`.
+- 쿼리: `?format=json`(기본). 그 밖의 형식은 `400 UNSUPPORTED_FORMAT`.
+
+응답 예 (2026-12-27, 세 SKU 모두 `sold_out`):
+
+```jsonc
+{
+  "ok": true,
+  "feed_version": "1",
+  "catalog_version": "2026-12-25",
+  "generated_at": "2026-12-27T00:00:00.000Z",
+  "currency": "KRW",
+  "store": { "name": "KORUAL", "url": "https://korual.cafe24.com/product/detail.html?product_no=13" },
+  "inventory": { "source": "catalog_inventory", "synced_at": "2026-12-25T09:25:13.000Z" },
+  "items": [
+    {
+      "sku": "P000000N",
+      "title": "KORUAL BATH TOWEL 1장(케이스 포함)",
+      "price": 42000,
+      "currency": "KRW",
+      "availability": "sold_out",
+      "catalog_availability": "sold_out",
+      "stock": null,
+      "url": "https://korual.cafe24.com/product/detail.html?product_no=13",
+      "updated_at": "2026-12-25T09:25:13.000Z"
+    }
+  ],
+  "notes": ["…"]
+}
+```
+
+| 필드 | 규칙 |
+|---|---|
+| `items[].sku` / `title` / `price` | 공개 카탈로그의 B2C 옵션(`P000000N`, `-2`, `-4`) 그대로. 가격은 KRW 정수 |
+| `items[].availability` | `on_sale` → `in_stock`, 그 밖(`preparing`·`sold_out`) → `sold_out` |
+| `items[].catalog_availability` | 원래 카탈로그 값(`on_sale` / `preparing` / `sold_out`) — 정보 손실 없이 남긴다 |
+| `items[].stock` | 항상 `null` — `catalog_inventory`에는 재고 수량 열이 없다(모르는 수량을 0으로 적지 않는다) |
+| `items[].url` | `buy_channels`의 검증된 https 채널 URL(없으면 `null`) |
+| `items[].updated_at` | 그 SKU의 `catalog_inventory.updated_at`(행이 없거나 깨졌으면 `inventory.synced_at`, 둘 다 없으면 `null`) |
+| `inventory` | `{ source, synced_at, reason? }` — `/api/catalog`과 같은 fail-safe 메타 |
+
+싣지 않는 것: `unit_cost`·`commission`·공헌이익·마진·`sheet_status`·운영 `flags`, B2B 단가표(견적 전용).
+fail-safe: DB·테이블·타임아웃·잘못된 행은 모두 정적 카탈로그 기준 `200`으로 떨어진다(`inventory.reason`).
