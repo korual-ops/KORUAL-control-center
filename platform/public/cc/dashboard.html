@@ -461,13 +461,13 @@
 
       <section class="cat-block" data-item="audit-log">
         <h2>활동 로그</h2>
-        <ul class="slot-list">
-          <li class="slot">
-            <span class="slot-label">운영자 활동 로그</span>
-            <span class="pill tone-muted">준비 중</span>
-            <span class="slot-note">활동 로그 조회 화면이 아직 연결되지 않았습니다.</span>
-          </li>
-        </ul>
+        <div class="panel scroll sub-panel">
+          <table>
+            <thead><tr><th>시각</th><th>역할</th><th>동작</th><th>대상</th><th>결과</th><th>상태코드</th><th>지연시간</th></tr></thead>
+            <tbody id="auditLogRows"></tbody>
+          </table>
+        </div>
+        <p class="block-note" id="auditLogNote">최근 운영자 활동 기록(최대 20건)을 불러오는 중입니다. IP·UA·세션해시·user_id는 표시하지 않습니다.</p>
       </section>
 
       <section class="cat-block" data-item="sheet-db">

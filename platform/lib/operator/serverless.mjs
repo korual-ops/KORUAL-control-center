@@ -36,6 +36,7 @@ import { createOperatorRouter, isInvalidJsonBodyError } from './operator-router.
 import { createOperatorService } from './operator-service.mjs';
 import { loadOperatorCatalog } from '../catalog-inventory.mjs';
 import { loadPilotLogView } from '../pilot-log.mjs';
+import { loadAuditLogView } from '../audit-log.mjs';
 import { loadShopifyStatusView } from '../shopify-status.mjs';
 
 /**
@@ -61,6 +62,8 @@ export function createOperatorApp(overrides) {
     loadCatalog: function () { return loadOperatorCatalog({ env: env }); },
     // 자동화 파일럿 기록 — 최근 20건, 테이블·환경이 없으면 빈 목록(fail-safe).
     loadPilotLog: function () { return loadPilotLogView({ env: env }); },
+    // 운영자 활동 로그 — operator_audit_log 최근 20건(민감 열 미SELECT), 환경이 없으면 빈 목록(fail-safe).
+    loadAuditLog: function () { return loadAuditLogView({ env: env }); },
     // Shopify 연동 현황 — shopify_status 한 행, 테이블·환경이 없으면 숫자 없음(fail-safe).
     loadShopifyStatus: function () { return loadShopifyStatusView({ env: env }); },
     ...(config.router || {})
