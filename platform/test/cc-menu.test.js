@@ -98,8 +98,8 @@ test('each item has one of three states and never claims a source it does not ha
   assert.equal(summary.total, keys.length);
   assert.equal(summary.live + summary.partial + summary.planned, summary.total);
   assert.equal(summary.live, 15);
-  assert.equal(summary.partial, 5);
-  assert.equal(summary.planned, 10);
+  assert.equal(summary.partial, 6);
+  assert.equal(summary.planned, 9);
   assert.equal(summary.total, 30);
   assert.ok(summary.planned > 0);
 
@@ -118,7 +118,7 @@ test('each item has one of three states and never claims a source it does not ha
   assert.match(byKey['audit-log'].source, /최근 20건/);
   assert.match(byKey['audit-log'].source, /IP·UA·세션해시·user_id 미노출/);
   assert.equal(/2026-12-26 라이브 확인/.test(byKey['audit-log'].source), false, 'not yet verified live in production');
-  for (const key of ['daily-sales', 'channel-products', 'threads-partners', 'korual-cloud', 'secrets']) {
+  for (const key of ['daily-sales', 'channel-products', 'threads-partners', 'cafe24-store', 'korual-cloud', 'secrets']) {
     assert.equal(byKey[key].state, 'partial', key + ' stays partial');
   }
 });
@@ -257,7 +257,7 @@ test('planned items are marked as not connected instead of showing invented numb
     }
   }
   // A planned block must not contain a KPI placeholder that looks like a real number.
-  for (const key of ['supplier-orders', 'monthly-pnl', 'fixed-costs', 'card-vat', 'business-docs', 'cafe24-store', 'wadiz-funding', 'contacts', 'b2b-templates', 'b2b-welcome-kit']) {
+  for (const key of ['supplier-orders', 'monthly-pnl', 'fixed-costs', 'card-vat', 'business-docs', 'wadiz-funding', 'contacts', 'b2b-templates', 'b2b-welcome-kit']) {
     const at = dashboard.indexOf('data-item="' + key + '"');
     const end = dashboard.indexOf('</section>', at);
     const block = dashboard.slice(at, end);
@@ -268,17 +268,30 @@ test('planned items are marked as not connected instead of showing invented numb
 test('the channel hub lists Cafe24 and Wadiz honestly with the dated check notes', () => {
   const channels = categoryById('channels');
   const byKey = Object.fromEntries(channels.items.map((item) => [item.key, item]));
-  assert.equal(byKey['cafe24-store'].state, 'planned');
+  assert.equal(byKey['cafe24-store'].state, 'partial');
+  assert.match(byKey['cafe24-store'].source, /\/api\/catalog/);
+  assert.match(byKey['cafe24-store'].source, /catalog_inventory/);
+  assert.match(byKey['cafe24-store'].source, /30분 동기화/);
+  assert.match(byKey['cafe24-store'].source, /상품 13/);
+  assert.match(byKey['cafe24-store'].source, /주문·결제 API는 메일 파싱 우회 중/);
   assert.equal(byKey['wadiz-funding'].state, 'planned');
 
   const cafe24At = dashboard.indexOf('data-item="cafe24-store"');
   const cafe24Block = dashboard.slice(cafe24At, dashboard.indexOf('</section>', cafe24At));
+  assert.match(cafe24Block, /<h2>Cafe24 자사몰<\/h2>/);
+  for (const id of [
+    'kpiCafe24OnSale', 'kpiCafe24SoldOut', 'kpiCafe24Variants',
+    'cafe24Product', 'cafe24CatalogVersion', 'cafe24SyncSource', 'cafe24SyncTime',
+    'cafe24Variants', 'cafe24Note', 'cafe24StoreLink', 'cafe24ReminderNote'
+  ]) {
+    assert.ok(cafe24Block.includes('id="' + id + '"'), 'missing id in block: ' + id);
+  }
+  assert.match(cafe24Block, /<th>옵션<\/th><th>SKU<\/th><th>가격<\/th><th>상태<\/th>/);
   assert.match(cafe24Block, /리마인드 Me/);
   assert.match(cafe24Block, /2027-01-20/);
-  assert.match(cafe24Block, /D-30/);
-  // 연동되지 않은 상태를 연결됐다고 적지 않는다.
-  assert.match(cafe24Block, /class="pill tone-muted">준비 중</);
-  assert.match(cafe24Block, /실시간 연동은 아직 없습니다/);
+  // 연동되지 않은 상태를 연결됐다고 적지 않는다(이제 공개 /api/catalog 실값).
+  assert.equal(/준비 중/.test(cafe24Block), false, 'cafe24 block is no longer planned');
+  assert.equal(/실시간 연동은 아직 없습니다/.test(cafe24Block), false);
 
   const wadizAt = dashboard.indexOf('data-item="wadiz-funding"');
   const wadizBlock = dashboard.slice(wadizAt, dashboard.indexOf('</section>', wadizAt));
@@ -314,11 +327,12 @@ test('the docs hub links KORUAL_CLOUD and states its limits without personal dat
   const cloudAt = dashboard.indexOf('data-item="korual-cloud"');
   const cloudBlock = dashboard.slice(cloudAt, dashboard.indexOf('</section>', cloudAt));
   assert.match(cloudBlock, /본인 2계정 전용/);
-  assert.match(cloudBlock, /비민감 사업 문서 19건/);
-  assert.match(cloudBlock, /19건은 2026-12-23 기준/);
+  assert.match(cloudBlock, /비민감 사업 문서 22건/);
+  assert.match(cloudBlock, /22건은 2026-12-26 기준/);
   assert.equal(/17건/.test(cloudBlock), false, 'stale 17-count note removed from dashboard');
   assert.equal(/17건/.test(byKey['korual-cloud'].source), false, 'stale 17-count note removed from model');
-  assert.match(byKey['korual-cloud'].source, /비민감 사업 문서 19건\(2026-12-23 기준\)/);
+  assert.equal(/19건|2026-12-23 기준/.test(cloudBlock), false, 'stale 19-count note removed from dashboard');
+  assert.match(byKey['korual-cloud'].source, /비민감 사업 문서 22건\(2026-12-26 기준\)/);
   assert.match(cloudBlock, /매일 23:00 자동 동기화/);
   assert.match(cloudBlock, /실시간 건수 조회 API는 아직 연결되지 않았습니다/);
   assert.match(cloudBlock, new RegExp('data-cloud-link href="' + cloudUrl + '"'));
