@@ -24,6 +24,7 @@
 
   const CATALOG_ENDPOINT = '/api/catalog';
   const QUOTE_ENDPOINT = '/api/b2b-quote';
+  const RESTOCK_ENDPOINT = '/api/restock-waitlist';
 
   /* Keep in step with platform/lib/b2b-quote.mjs (CONSENT_VERSION,
    * CONSENT_PURPOSE, RETENTION_DAYS). platform/test/storefront.test.js fails if
@@ -47,6 +48,32 @@
   ]);
 
   const CONSENT_SENTENCE = '위 개인정보 수집·이용 안내를 확인했으며, 견적 안내를 위한 수집·이용에 동의합니다. (보유 ' + CONSENT.retention_days + '일)';
+
+  /* 재입고 알림 신청 — keep in step with platform/lib/restock-waitlist.mjs
+   * (CONSENT_VERSION, CONSENT_PURPOSE, RETENTION_DAYS). platform/test/restock-waitlist.test.js
+   * fails if they drift, because a consent line that cites a different version than the
+   * row records is not consent to the text the person read. */
+  const RESTOCK_CONSENT = Object.freeze({
+    version: '2026-12-27',
+    purpose: '재입고 알림 안내',
+    retention_days: 180
+  });
+
+  const RESTOCK_NOTICE = Object.freeze([
+    { label: '수집 항목', text: '연락처(이메일 또는 휴대폰 번호), 신청한 구성(SKU)' },
+    { label: '수집 목적', text: RESTOCK_CONSENT.purpose },
+    { label: '보유 기간', text: '접수일로부터 ' + RESTOCK_CONSENT.retention_days + '일. 기간이 지나면 지체 없이 삭제하며, 알림 발송을 마치거나 신청을 취소하면 그때 바로 삭제합니다.' },
+    { label: '파기 방법', text: '전자적 파일 형태로 저장된 개인정보는 복구할 수 없는 방법으로 삭제합니다.' },
+    { label: '수집하지 않는 것', text: '주민등록번호, 카드·계좌 정보, 상세 주소는 받지 않습니다. 결제는 이 화면에서 일어나지 않습니다.' },
+    { label: '거부 권한', text: '동의를 거부할 수 있습니다. 다만 연락처가 없으면 재입고 알림을 보내드릴 수 없습니다.' },
+    { label: '처리 위탁', text: '저장은 알림 신청 접수 시스템(Supabase, 클라우드 데이터베이스)에 하며, 담당자 외에는 열람하지 않습니다.' },
+    { label: '문의처', text: '코루알 개인정보 보호책임자 김양수 · korual@naver.com · 0507-1342-7713' }
+  ]);
+
+  const RESTOCK_CONSENT_SENTENCE = '위 개인정보 수집·이용 안내를 확인했으며, 재입고 알림을 위한 수집·이용에 동의합니다. (보유 ' + RESTOCK_CONSENT.retention_days + '일)';
+
+  const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+  const PHONE_DIGITS = /^01[016789]\d{7,8}$/;
 
   const PHONE = /^[0-9+()\-\s]{7,20}$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -452,6 +479,106 @@
     return { version: CONSENT.version, retention_days: CONSENT.retention_days, sentence: CONSENT_SENTENCE, lines: NOTICE.map(function (line) { return { label: line.label, text: line.text }; }) };
   }
 
+  /* ---- 재입고 알림 신청 (품절 SKU 대기 명단) ------------------------------- */
+
+  /** 품절된 B2C 구성 — 재입고 알림 폼의 SKU 선택지. 카탈로그의 availability만 본다. */
+  function soldOutVariants(catalog) {
+    if (!catalogState(catalog).ok) return [];
+    return catalog.variants.filter(function (variant) {
+      return variant && variant.availability === 'sold_out';
+    }).map(function (variant) { return { sku: variant.sku, name: variant.name }; });
+  }
+
+  /**
+   * 연락처 정규화 — 이메일은 소문자, 휴대폰은 숫자만. 서버(restock-waitlist.mjs)와
+   * 같은 규칙이다. 형식이 아니면 value는 빈 문자열.
+   */
+  function normalizeRestockContact(value) {
+    const raw = clean(value, 254);
+    if (!raw) return { type: '', value: '' };
+    if (raw.indexOf('@') !== -1) {
+      const email = raw.toLowerCase();
+      return { type: 'email', value: email.length <= 254 && EMAIL.test(email) ? email : '' };
+    }
+    const digits = raw.replace(/[^0-9]/g, '');
+    return { type: 'phone', value: PHONE_DIGITS.test(digits) ? digits : '' };
+  }
+
+  /**
+   * 재입고 알림 신청을 서버로 보내기 전에 같은 규칙으로 검사한다.
+   * @returns {{ok:true, body:object} | {ok:false, error:string, message:string}}
+   */
+  function restockPayload(input, catalog) {
+    const form = input || {};
+    const sku = clean(form.sku, 40);
+    const allowed = soldOutVariants(catalog);
+    if (!allowed.length) {
+      return { ok: false, error: 'NO_SOLD_OUT_SKU', message: '지금은 품절된 구성이 없어 재입고 알림 신청을 받지 않습니다.' };
+    }
+    if (!sku || !allowed.some(function (item) { return item.sku === sku; })) {
+      return { ok: false, error: 'INVALID_SKU', message: '재입고 알림을 받을 구성을 선택해 주세요.' };
+    }
+    const contact = normalizeRestockContact(form.contact);
+    if (!contact.value) {
+      return {
+        ok: false,
+        error: contact.type === 'phone' ? 'INVALID_PHONE' : 'INVALID_EMAIL',
+        message: '이메일 주소 또는 휴대폰 번호를 정확히 입력해 주세요.'
+      };
+    }
+    if (form.consent !== true) return { ok: false, error: 'CONSENT_REQUIRED', message: '개인정보 수집·이용 안내를 확인하고 동의해 주세요.' };
+    return {
+      ok: true,
+      body: {
+        sku: sku,
+        contact: contact.value,
+        contact_type: contact.type,
+        consent: true,
+        consent_version: RESTOCK_CONSENT.version
+      }
+    };
+  }
+
+  /** 재입고 알림 신청 응답을 고객에게 보여 줄 말로 바꾼다. */
+  function restockOutcome(status, body) {
+    if (status === 201 && body && body.ok === true) {
+      return {
+        ok: true,
+        kind: 'accepted',
+        message: '재입고 알림 신청을 접수했습니다. 재입고되면 남겨 주신 연락처로 알려드립니다.'
+      };
+    }
+    const byCode = {
+      FEATURE_DISABLED: '재입고 알림 신청 기능이 아직 열려 있지 않습니다. 접수되지 않았습니다.',
+      WAITLIST_STORE_NOT_CONFIGURED: '알림 신청 저장소가 준비되지 않아 접수할 수 없습니다. 접수되지 않았습니다.',
+      RATE_LIMITED: '같은 네트워크에서 요청이 너무 많습니다. 10분 뒤 다시 시도해 주세요.',
+      CONSENT_REQUIRED: '개인정보 수집·이용 동의가 확인되지 않았습니다.',
+      INVALID_SKU: '선택한 구성을 다시 확인해 주세요.',
+      INVALID_EMAIL: '이메일 주소 형식을 확인해 주세요.',
+      INVALID_PHONE: '휴대폰 번호 형식을 확인해 주세요.',
+      INVALID_CONTACT: '이메일 또는 휴대폰 번호 중 하나만 입력해 주세요.',
+      INVALID_CONTACT_TYPE: '연락처 종류를 다시 확인해 주세요.'
+    };
+    const code = body && typeof body === 'object' ? String(body.error || '') : '';
+    if (status === 429) return { ok: false, kind: 'rate_limited', code: code || 'RATE_LIMITED', message: byCode.RATE_LIMITED };
+    return {
+      ok: false,
+      kind: status >= 500 ? 'unavailable' : 'rejected',
+      code: code,
+      message: byCode[code] || '요청을 처리하지 못했습니다. 접수되지 않았습니다.'
+    };
+  }
+
+  /** 재입고 알림 폼이 보여 주는 개인정보 안내. */
+  function restockConsentBlock() {
+    return {
+      version: RESTOCK_CONSENT.version,
+      retention_days: RESTOCK_CONSENT.retention_days,
+      sentence: RESTOCK_CONSENT_SENTENCE,
+      lines: RESTOCK_NOTICE.map(function (line) { return { label: line.label, text: line.text }; })
+    };
+  }
+
   /* ---- DOM wiring (skipped when there is no document: Node tests) --------- */
 
   function cell(tag, textValue, className) {
@@ -482,6 +609,15 @@
     const docPanel = document.getElementById('quoteDocumentPanel');
     const docBody = document.getElementById('quoteDocument');
     const printButton = document.getElementById('quotePrint');
+    const restockBlock = document.getElementById('restockBlock');
+    const restockForm = document.getElementById('restockForm');
+    const restockSku = document.getElementById('restockSku');
+    const restockContact = document.getElementById('restockContact');
+    const restockConsent = document.getElementById('restockConsent');
+    const restockSubmit = document.getElementById('restockSubmit');
+    const restockFormStatus = document.getElementById('restockStatus');
+    const restockConsentText = document.getElementById('restockConsentSentence');
+    const restockNoticeBody = document.getElementById('restockPrivacyNotice');
 
     const block = consentBlock();
     if (consentText) consentText.textContent = block.sentence;
@@ -501,6 +637,41 @@
     // One submission at a time: two quote rows for one click would need a phone
     // call to sort out, and the quote endpoint has no idempotency key of its own.
     let submitting = false;
+    let restockSubmitting = false;
+
+    function restockOpen() {
+      return Boolean(restockForm && restockConsent && restockConsent.checked && catalogState(catalog).ok && soldOutVariants(catalog).length > 0);
+    }
+
+    function setRestockEnabled() {
+      if (restockSubmit) restockSubmit.disabled = !restockOpen();
+    }
+    setRestockEnabled();
+
+    /* 품절 SKU가 있을 때만 「재입고 알림 신청」 블록을 보여 준다. SKU 선택지는
+     * 카탈로그의 품절 구성 그대로다. 품절이 풀리면 블록을 숨긴다. */
+    function renderRestock(payload) {
+      if (!restockBlock) return;
+      const options = soldOutVariants(payload);
+      if (!options.length) {
+        restockBlock.hidden = true;
+        setRestockEnabled();
+        return;
+      }
+      restockBlock.hidden = false;
+      if (restockSku) {
+        const previous = restockSku.value;
+        restockSku.innerHTML = '';
+        options.forEach(function (item) {
+          const option = document.createElement('option');
+          option.value = item.sku;
+          option.textContent = item.name;
+          restockSku.appendChild(option);
+        });
+        if (previous && options.some(function (item) { return item.sku === previous; })) restockSku.value = previous;
+      }
+      setRestockEnabled();
+    }
 
     function formOpen() {
       return Boolean(form && consent && consent.checked && catalogState(catalog).ok);
@@ -627,11 +798,13 @@
       if (!state.ok) {
         showMessage('error', state.message);
         if (buyBox) buyBox.innerHTML = '<p class="note">가격표를 불러오지 못해 구매 채널도 표시하지 않습니다.</p>';
+        if (restockBlock) restockBlock.hidden = true;
         setFormEnabled();
         return;
       }
       showMessage('ready', '가격 기준일 ' + (state.version || '확인 중') + ' · 재고와 배송은 채널에서 최종 확인됩니다.');
       renderChannels(payload);
+      renderRestock(payload);
 
       if (variantBody) {
         variantBody.innerHTML = '';
@@ -743,6 +916,76 @@
     if (quantitySelect) quantitySelect.addEventListener('change', updateQuantityLine);
     if (printButton) printButton.addEventListener('click', function () { globalThis.print(); });
 
+    if (restockConsentText) restockConsentText.textContent = RESTOCK_CONSENT_SENTENCE;
+    if (restockNoticeBody && !restockNoticeBody.children.length) {
+      RESTOCK_NOTICE.forEach(function (line) {
+        const rowNode = document.createElement('tr');
+        rowNode.appendChild(cell('th', line.label));
+        rowNode.appendChild(cell('td', line.text));
+        restockNoticeBody.appendChild(rowNode);
+      });
+    }
+    if (restockConsent) restockConsent.addEventListener('change', setRestockEnabled);
+
+    if (restockForm) {
+      restockForm.addEventListener('submit', function (event) {
+        event.preventDefault();
+        if (restockSubmitting) return;
+        const values = {};
+        Array.prototype.forEach.call(restockForm.elements, function (element) {
+          if (!element.name) return;
+          values[element.name] = element.type === 'checkbox' ? element.checked : element.value;
+        });
+        const prepared = restockPayload(values, catalog);
+        if (!prepared.ok) {
+          if (restockFormStatus) {
+            restockFormStatus.textContent = prepared.message;
+            restockFormStatus.setAttribute('data-state', 'error');
+            restockFormStatus.hidden = false;
+          }
+          return;
+        }
+        if (restockSubmit) { restockSubmit.disabled = true; restockSubmit.textContent = '보내는 중…'; }
+        restockSubmitting = true;
+        fetch(RESTOCK_ENDPOINT, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+          body: JSON.stringify(prepared.body)
+        })
+          .then(function (response) {
+            return response.text().then(function (raw) {
+              let parsed;
+              try { parsed = JSON.parse(raw); } catch (error) { parsed = { error: 'BAD_RESPONSE' }; }
+              const outcome = restockOutcome(response.status, parsed);
+              if (restockFormStatus) {
+                restockFormStatus.textContent = outcome.message;
+                restockFormStatus.setAttribute('data-state', outcome.ok ? 'accepted' : 'error');
+                restockFormStatus.hidden = false;
+              }
+              if (outcome.ok) {
+                restockForm.reset();
+                if (restockConsent) restockConsent.checked = false;
+                setRestockEnabled();
+                if (restockSubmit) restockSubmit.textContent = '신청 완료';
+              } else if (restockSubmit) {
+                restockSubmit.disabled = false;
+                restockSubmit.textContent = '재입고 알림 신청';
+              }
+              restockSubmitting = false;
+            });
+          })
+          .catch(function () {
+            restockSubmitting = false;
+            if (restockFormStatus) {
+              restockFormStatus.textContent = '네트워크 오류로 접수되지 않았습니다. 다시 시도해 주세요.';
+              restockFormStatus.setAttribute('data-state', 'error');
+              restockFormStatus.hidden = false;
+            }
+            if (restockSubmit) { restockSubmit.disabled = false; restockSubmit.textContent = '재입고 알림 신청'; }
+          });
+      });
+    }
+
     if (form) {
       form.addEventListener('submit', function (event) {
         event.preventDefault();
@@ -805,7 +1048,11 @@
   globalThis.KorualStorefront = Object.freeze({
     CATALOG_ENDPOINT: CATALOG_ENDPOINT,
     QUOTE_ENDPOINT: QUOTE_ENDPOINT,
+    RESTOCK_ENDPOINT: RESTOCK_ENDPOINT,
     CONSENT: CONSENT,
+    RESTOCK_CONSENT: RESTOCK_CONSENT,
+    RESTOCK_NOTICE: RESTOCK_NOTICE,
+    RESTOCK_CONSENT_SENTENCE: RESTOCK_CONSENT_SENTENCE,
     ISSUER: ISSUER,
     savingsText: savingsText,
     buyChannel: buyChannel,
@@ -827,6 +1074,11 @@
     quotePayload: quotePayload,
     quoteOutcome: quoteOutcome,
     consentBlock: consentBlock,
+    soldOutVariants: soldOutVariants,
+    normalizeRestockContact: normalizeRestockContact,
+    restockPayload: restockPayload,
+    restockOutcome: restockOutcome,
+    restockConsentBlock: restockConsentBlock,
     mount: mount
   });
 

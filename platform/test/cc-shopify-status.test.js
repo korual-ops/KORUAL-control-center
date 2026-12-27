@@ -177,7 +177,7 @@ test('app.js loads /shopify-status and renders the model', async () => {
   assert.match(app, /request\("\/shopify-status"\)/);
   assert.match(app, /renderShopifyStatus\(/);
   assert.match(app, /loadShopifyStatus\(/);
-  assert.match(app, /Promise\.all\(\[loadSummary\(\), loadPilotBoard\(\), loadShopifyStatus\(\), loadAuditLog\(\), loadCafe24Catalog\(\), loadMarketSnapshots\(\)\]\)/);
+  assert.match(app, /Promise\.all\(\[loadSummary\(\), loadPilotBoard\(\), loadShopifyStatus\(\), loadAuditLog\(\), loadCafe24Catalog\(\), loadMarketSnapshots\(\), loadRestockWaitlist\(\)\]\)/);
   assert.match(app, /setKpi\("#kpiShopifyProducts"/);
   assert.match(app, /setKpi\("#kpiShopifyPublished"/);
   assert.match(app, /setKpi\("#kpiShopifyPending"/);

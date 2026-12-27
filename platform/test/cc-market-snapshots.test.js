@@ -317,10 +317,10 @@ test('app.js loads /market-snapshots through the operator BFF fail-safe and rend
   // refresh는 요약·파일럿·Shopify·활동 로그·Cafe24와 함께 외부 자료를 부르고,
   // 연결 배지 조건에 시장 스냅샷을 넣는다.
   const refresh = app.slice(app.indexOf('function refresh()'), app.indexOf('/* 헤더 커밋 배지'));
-  assert.match(refresh, /Promise\.all\(\[loadSummary\(\), loadPilotBoard\(\), loadShopifyStatus\(\), loadAuditLog\(\), loadCafe24Catalog\(\), loadMarketSnapshots\(\)\]\)/);
+  assert.match(refresh, /Promise\.all\(\[loadSummary\(\), loadPilotBoard\(\), loadShopifyStatus\(\), loadAuditLog\(\), loadCafe24Catalog\(\), loadMarketSnapshots\(\), loadRestockWaitlist\(\)\]\)/);
   assert.match(refresh, /var market = all\[5\]/);
-  assert.match(refresh, /if \(summary\.auth \|\| pilot\.auth \|\| shopify\.auth \|\| audit\.auth \|\| market\.auth\) return backToLogin\(\);/);
-  assert.match(refresh, /if \(result\.ok && summary\.ok && pilot\.ok && shopify\.ok && audit\.ok && market\.ok\) \{/);
+  assert.match(refresh, /if \(summary\.auth \|\| pilot\.auth \|\| shopify\.auth \|\| audit\.auth \|\| market\.auth \|\| restock\.auth\) return backToLogin\(\);/);
+  assert.match(refresh, /if \(result\.ok && summary\.ok && pilot\.ok && shopify\.ok && audit\.ok && market\.ok && restock\.ok\) \{/);
   assert.match(refresh, /if \(!market\.ok\)/);
   assert.match(refresh, /market\.code \|\| "UNKNOWN"/);
 

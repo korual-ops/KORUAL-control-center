@@ -97,12 +97,14 @@ test('each item has one of three states and never claims a source it does not ha
   const summary = menuSummary();
   assert.equal(summary.total, keys.length);
   assert.equal(summary.live + summary.partial + summary.planned, summary.total);
+  // 2026-12-27 PR #110: restock-waitlist(재입고 알림 대기) 항목을 orders에 추가했다
+  // (마이그레이션 20261227_restock_waitlist_v1.sql 운영 적용 전이라 partial).
   // 2026-12-27 PR #109: monthly-pnl(월별 손익)을 planned → partial로 올렸다
   // (Apps Script 2026-12-27-v13 배포 전까지 live가 아니다).
   assert.equal(summary.live, 14);
-  assert.equal(summary.partial, 9);
+  assert.equal(summary.partial, 10);
   assert.equal(summary.planned, 8);
-  assert.equal(summary.total, 31);
+  assert.equal(summary.total, 32);
   assert.ok(summary.planned > 0);
 
   // 2026-12-26 운영자 로그인 /cc 라이브 실측으로 연결이 확인된 6개.
@@ -125,7 +127,7 @@ test('each item has one of three states and never claims a source it does not ha
   assert.match(byKey['audit-log'].source, /최근 20건/);
   assert.match(byKey['audit-log'].source, /IP·UA·세션해시·user_id 미노출/);
   assert.equal(/2026-12-26 라이브 확인/.test(byKey['audit-log'].source), false, 'not yet verified live in production');
-  for (const key of ['daily-sales', 'monthly-pnl', 'channel-products', 'threads-partners', 'cafe24-store', 'korual-cloud', 'secrets', 'shopify-store', 'market-snapshots']) {
+  for (const key of ['daily-sales', 'monthly-pnl', 'channel-products', 'threads-partners', 'cafe24-store', 'korual-cloud', 'secrets', 'shopify-store', 'market-snapshots', 'restock-waitlist']) {
     assert.equal(byKey[key].state, 'partial', key + ' stays partial');
   }
   // 월별 손익: 응답 monthly 블록은 준비됐지만 라이브 Apps Script(v12) 배포 전이라 partial.
@@ -153,7 +155,7 @@ test('the model answers lookups and hash routes without touching the browser', (
   assert.deepEqual(resolveRoute('#pipeline'), { category: '', anchor: 'pipeline' });
   assert.deepEqual(resolveRoute('#unknown-anchor'), { category: '', anchor: 'unknown-anchor' });
 
-  assert.deepEqual(categoryItemKeys('orders'), ['pipeline', 'invoice', 'quotes', 'inventory', 'recent-orders', 'supplier-orders']);
+  assert.deepEqual(categoryItemKeys('orders'), ['pipeline', 'invoice', 'quotes', 'inventory', 'restock-waitlist', 'recent-orders', 'supplier-orders']);
   assert.deepEqual(categoryItemKeys('nope'), []);
   assert.deepEqual(categoryItemKeys(null), []);
 

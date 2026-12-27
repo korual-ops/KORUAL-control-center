@@ -363,7 +363,7 @@ test('menu-model: cafe24-store becomes partial and korual-cloud count is correct
   assert.equal(audit.state, 'live');
   assert.match(audit.source, /operator_audit_log/);
 
-  assert.deepEqual(menuSummary(), { total: 31, live: 14, partial: 9, planned: 8 });
+  assert.deepEqual(menuSummary(), { total: 32, live: 14, partial: 10, planned: 8 });
 });
 
 test('dashboard carries the Cafe24 block inside 04 채널·마케팅 with unique ids and no planned pill', async () => {
@@ -427,9 +427,9 @@ test('app.js loads GET /api/catalog fail-safe and renders the Cafe24 block witho
   // refresh는 요약·파일럿·Shopify와 함께 공개 카탈로그를 부르지만,
   // 연결 배지 조건에는 카탈로그를 넣지 않는다(fail-safe).
   const refresh = app.slice(app.indexOf('function refresh()'), app.indexOf('/* 헤더 커밋 배지'));
-  assert.match(refresh, /Promise\.all\(\[loadSummary\(\), loadPilotBoard\(\), loadShopifyStatus\(\), loadAuditLog\(\), loadCafe24Catalog\(\), loadMarketSnapshots\(\)\]\)/);
+  assert.match(refresh, /Promise\.all\(\[loadSummary\(\), loadPilotBoard\(\), loadShopifyStatus\(\), loadAuditLog\(\), loadCafe24Catalog\(\), loadMarketSnapshots\(\), loadRestockWaitlist\(\)\]\)/);
   assert.match(refresh, /var cafe24 = all\[4\]/);
-  assert.match(refresh, /if \(result\.ok && summary\.ok && pilot\.ok && shopify\.ok && audit\.ok && market\.ok\) \{/);
+  assert.match(refresh, /if \(result\.ok && summary\.ok && pilot\.ok && shopify\.ok && audit\.ok && market\.ok && restock\.ok\) \{/);
   assert.match(refresh, /if \(!cafe24\.ok\)/);
 
   // 렌더 함수는 HTML 문자열을 넣지 않는다(textContent·createElement만).

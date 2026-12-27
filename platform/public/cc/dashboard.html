@@ -111,7 +111,7 @@
         <span class="cat-no">02</span>
         <div>
           <h1 class="cat-title">주문 · 물류 · 재고</h1>
-          <p class="cat-desc">채널별 주문·출고, SKU 재고·품절, 송월샵·포장재 발주, B2B 견적·정산</p>
+          <p class="cat-desc">채널별 주문·출고, SKU 재고·품절, 재입고 알림 대기, 송월샵·포장재 발주, B2B 견적·정산</p>
         </div>
       </div>
 
@@ -160,6 +160,28 @@
           </div>
         </div>
         <p class="block-note">운영시트 Inventory의 품절·부족 SKU(최대 5건)와 B2B 대기 견적 수입니다. 재고 수량 전량은 아직 API에 없습니다.</p>
+      </section>
+
+      <section class="cat-block" data-item="restock-waitlist">
+        <h2>재입고 알림 대기</h2>
+        <div class="kpis">
+          <dl class="kpi"><dt>대기 인원</dt><dd><span id="kpiRestockWaiting">—</span><span>명</span></dd></dl>
+          <dl class="kpi"><dt>알림 발송</dt><dd><span id="kpiRestockNotified">—</span><span>명</span></dd></dl>
+          <dl class="kpi"><dt>취소</dt><dd><span id="kpiRestockCancelled">—</span><span>명</span></dd></dl>
+        </div>
+        <div class="panel scroll sub-panel">
+          <table>
+            <thead><tr><th>구성</th><th>SKU</th><th>대기</th></tr></thead>
+            <tbody id="restockSkuRows"></tbody>
+          </table>
+        </div>
+        <div class="panel scroll sub-panel">
+          <table>
+            <thead><tr><th>신청 시각</th><th>구성</th><th>연락처(마스킹)</th><th>유형</th><th>상태</th></tr></thead>
+            <tbody id="restockWaitlistRows"></tbody>
+          </table>
+        </div>
+        <p class="block-note" id="restockWaitlistNote">재입고 알림 대기를 불러오는 중입니다. 연락처는 서버가 마스킹한 값만 표시합니다.</p>
       </section>
 
       <section class="cat-block" data-item="recent-orders">

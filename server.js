@@ -12,7 +12,9 @@ import { loadPublicCatalog, loadOperatorCatalog } from './platform/lib/catalog-i
 import { loadPilotLogView } from './platform/lib/pilot-log.mjs';
 import { loadShopifyStatusView } from './platform/lib/shopify-status.mjs';
 import { loadMarketSnapshotsView } from './platform/lib/market-snapshots.mjs';
+import { loadRestockWaitlistView } from './platform/lib/restock-waitlist.mjs';
 import { createB2BQuoteHandler } from './platform/api/b2b-quote.js';
+import { createRestockWaitlistHandler } from './platform/api/restock-waitlist.js';
 import { createCatalogFeedHandler } from './platform/api/catalog/feed.js';
 import quoteEndpoint from './platform/api/quote.js';
 import { createMemoryIdempotencyStore, createSupabaseIdempotencyStore } from './platform/lib/idempotency-store.mjs';
@@ -302,6 +304,11 @@ app.all('/api/catalog/feed', (req, res) => {
 const b2bQuoteEndpoint = createB2BQuoteHandler({ env: process.env });
 app.all('/api/b2b-quote', (req, res) => b2bQuoteEndpoint.handle(req, res));
 
+// 재입고 알림 신청(품절 SKU 대기 명단). 기본값은 꺼짐(KORUAL_RESTOCK_WAITLIST_ENABLED=true 로 켠다).
+// Vercel 함수(platform/api/restock-waitlist.js)와 같은 핸들러를 쓴다.
+const restockWaitlistEndpoint = createRestockWaitlistHandler({ env: process.env });
+app.all('/api/restock-waitlist', (req, res) => restockWaitlistEndpoint.handle(req, res));
+
 // 견적 조회(동일 출처). platform/api/quote.js가 Vercel 함수이자 이 라우트의 본체다.
 app.all('/api/quote', (req, res) => quoteEndpoint(req, res));
 
@@ -335,7 +342,9 @@ const operatorRouter = createOperatorRouter({
   // /cc Shopify 연동 현황 — shopify_status 한 행, 테이블·환경이 없으면 숫자 없음.
   loadShopifyStatus: function () { return loadShopifyStatusView({ env: process.env }); },
   // /cc 외부 자료·환율·공개 피드 상태 — market_snapshots 최근 7일, 테이블·환경이 없으면 빈 목록.
-  loadMarketSnapshots: function () { return loadMarketSnapshotsView({ env: process.env }); }
+  loadMarketSnapshots: function () { return loadMarketSnapshotsView({ env: process.env }); },
+  // /cc 재입고 알림 대기 — restock_waitlist 현황(연락처 마스킹), 테이블·환경이 없으면 available:false.
+  loadRestockWaitlist: function () { return loadRestockWaitlistView({ env: process.env }); }
 });
 app.use('/operator/api', operatorRouter);
 
