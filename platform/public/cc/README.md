@@ -15,6 +15,9 @@ menu.js         카테고리 탭 전환·해시 주소(#orders)·키보드 이�
 pipeline.js     보드 그리기·자료 조회·송장번호 등록 (모듈 스크립트)
 pipeline-model.js  단계 판정·집계 순수 함수 (DOM·네트워크 없음, Node 테스트가 같이 읽는다)
 restock-model.js  재입고 알림 대기(restock_waitlist) 응답을 02 주문·물류·재고 블록 값으로 바꾸는 순수 함수
+quote-print-model.js  B2B 견적 행 → KORUAL B2B 견적서 값(견적번호·발행일·유효기간·공급자·품목·금액·조건, 순수 함수)
+quote-sheet.js  견적서 모달 렌더(textContent만)·열기/닫기·「인쇄 / PDF 저장」→ window.print()
+quote-print.css  견적서 모달(화면) · @media print A4 세로 인쇄(버튼·메뉴 숨김, 흰 배경 + 얇은 검정·골드 선)
 auth.js         로그인 (POST /api/operator/session)
 app.js          대시보드 (세션 확인 → 견적 조회 → 2분 자동 갱신, 로그아웃 · /api/version 커밋 배지, 모듈 스크립트)
 config.js       ★ API 주소(apiBase = /api/operator), 운영시트·KORUAL_CLOUD 링크
@@ -139,6 +142,24 @@ Content의 Threads 실적을 같은 응답에 추가한다. 탭이 없거나 비
 | 플래그 | `KORUAL_RESTOCK_WAITLIST_ENABLED=true` + Supabase 환경변수 + `restock_waitlist` 테이블이 모두 있어야 신청을 받는다. 하나라도 없으면 공개 POST는 503(`FEATURE_DISABLED`·`WAITLIST_STORE_NOT_CONFIGURED`·`WAITLIST_STORE_UNAVAILABLE`) |
 | 메뉴 상태 | `restock-waitlist`는 `partial` — 마이그레이션 `20261227_restock_waitlist_v1.sql`은 파일만 작성했고 운영 DB에는 아직 적용하지 않았다 |
 | 남은 일 | 대표 승인 뒤 Supabase SQL Editor에서 `platform/db/migrations/20261227_restock_waitlist_v1.sql` 실행 → Vercel 환경변수 `KORUAL_RESTOCK_WAITLIST_ENABLED=true` 설정 → 머지·승격 → 상품 페이지에서 실제 신청 1건(테스트 연락처)과 `/cc` 02 탭 표시 실측 |
+
+## B2B 견적서 원클릭 출력 (2026-12-27)
+
+`/cc` 02 주문·물류·재고 「대기 견적 · B2B 견적·정산」 표의 각 행에 **「견적서 출력」** 버튼이 있다.
+누르면 모달에 KORUAL B2B 견적서가 열리고, 툴바의 **「인쇄 / PDF 저장」** 이 `window.print()`를 불러
+브라우저 인쇄 대화상자에서 인쇄하거나 PDF로 저장한다(외부 라이브러리·외부 이미지·폰트 없음).
+
+| 항목 | 내용 |
+| --- | --- |
+| 데이터 | 이미 받아 둔 `GET /api/operator/b2b-quotes` 행의 스냅샷(`request_code`·`created_at`·`valid_until`·`company`·`contact_name`·`phone`·`region`·`quantity`·`sku`·`unit_amount`·`total_amount`·`vat`·`shipping`·`lead_time_business_days`·`desired_date`·`memo`·`status`). 새 API·DB 변경 없음 |
+| 견적서 항목 | 견적번호 · 발행일(`created_at` KST) · 유효기간(저장된 `valid_until`, 없으면 `created_at` KST + `B2B_TERMS.quote_valid_days`=7일) · 상태 · 공급자(상호·대표자·사업자등록번호·통신판매업 신고·사업장 주소·연락처·이메일) · 공급받는 곳(회사·담당자·연락처·납품 지역) · 품목/규격/SKU/수량/단가/금액 · 공급가액/부가세/합계 · 희망 납기일 · 메모 · 입금·계약 조건 |
+| 금액·조건 | 저장된 금액·단가가 먼저. 없을 때만 단가 = 금액 ÷ 수량(반올림), 금액 = 단가 × 수량으로 계산하고 계산할 수 없으면 `미기재`. 조건은 `B2B_TERMS`(VAT 별도·배송비 포함·결제 후 3영업일 출고·견적 유효 7일)와 같은 값(테스트가 대조) |
+| 공급자 정보 | `platform/storefront.js`의 `ISSUER`(공개 상품 페이지 푸터와 같은 값)만 사용. **입금 계좌는 저장소에 확정 상수가 없어 `미기재 — 담당자 확인 후 안내`로 표시**한다(지어내지 않음) |
+| 권한 | 기존 `GET /api/operator/b2b-quotes`(ADMIN·MANAGER 전용, GUEST 403·무인증 401) 그대로. MANAGER에게는 서버가 마스킹한 연락처가 찍힌다. ADMIN 전용 회신 칸(상태·메모)은 종전대로 |
+| XSS | `quote-sheet.js`는 `createElement` + `textContent`만 사용(`innerHTML`·`insertAdjacentHTML`·`document.write` 없음). 닫을 때 시트 내용을 비운다 |
+| 인쇄 CSS | `quote-print.css` — `@page { size: A4 portrait; margin: 14mm }`, `@media print`에서 `body.quote-sheet-open > *` 숨기고 `#quoteSheetModal`만 출력. 툴바·버튼·메뉴·헤더 숨김, 흰 배경 + 얇은 검정·골드 선, `break-inside: avoid` |
+| 메뉴 상태 | `quotes`는 `live` 유지(설명만 견적서 출력 추가) — 합계 `live 14 · partial 10 · planned 8 / 총 32` |
+| 실측 필요 | 운영 `b2b_quote_requests`가 0건이라 실제 행으로 화면·인쇄 미리보기는 머지·배포 뒤 첫 견적(또는 테스트 행)로 확인해야 한다 |
 
 ## 로컬에서 확인
 
