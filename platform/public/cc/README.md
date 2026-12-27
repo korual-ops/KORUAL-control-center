@@ -10,7 +10,7 @@ style.css       블랙·골드 스타일
 pipeline.css    주문 파이프라인 보드 배치(데스크톱 4열 → 900px 이하 2열 → 600px 이하 1열)
 menu.css        필수 6개 카테고리 메뉴 배치(데스크톱 왼쪽 레일 → 860px 이하 가로 스크롤 탭)
 menu-model.js   카테고리 6개·항목·데이터 연결 상태(순수 함수, DOM·네트워크 없음, Node 테스트가 같이 읽는다)
-summary-model.js  요약 확장 블록(Briefing·Automations·Decisions·Threads)을 화면 값으로 바꾸는 순수 함수
+summary-model.js  요약 확장 블록(Briefing·Automations·Decisions·Threads·월별 손익)을 화면 값으로 바꾸는 순수 함수
 menu.js         카테고리 탭 전환·해시 주소(#orders)·키보드 이동 (모듈 스크립트, 데이터를 바꾸지 않는다)
 pipeline.js     보드 그리기·자료 조회·송장번호 등록 (모듈 스크립트)
 pipeline-model.js  단계 판정·집계 순수 함수 (DOM·네트워크 없음, Node 테스트가 같이 읽는다)
@@ -42,6 +42,7 @@ code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않�
 | 대기 견적 회신 (ADMIN) | `PATCH /api/operator/b2b-quotes/:request_code` | 실제 값 (상태·메모만 변경, 2026-12-16) |
 | 오늘·이번 달 매출/주문/공헌이익, 품절 SKU, 최근 주문·업로드 | 운영시트 요약(`summary`) 게이트웨이 (`POST /api/operator/automation/summary` → Vercel `/api/korual` → Apps Script) | 실제 값 · 헤더 `Sheets · Apps Script HH:MM` 배지로 연결 상태 표시 |
 | Briefing 핵심 KPI·마감, Automations 스케줄, Decisions 결정 대기, Content Threads 실적 | 위와 같은 `summary`의 `briefing`·`deadlines`·`automations`·`decisions`·`threads` (Apps Script `2026-12-25-v12`) | 2026-12-26 라이브 확인 — 운영자 로그인 `/cc`에서 실제 값 표시(메뉴 상태 `live`, `threads-partners`만 쿠팡파트너스 수익 미연결로 `partial`). 구버전 payload면 `Apps Script 새 버전 배포 후 표시됩니다.` 안내 |
+| 월별 손익(최근 6개월) | 위와 같은 `summary`의 `monthly` — 운영시트 `Orders` 탭 `주문일`·`결제금액`·`공헌이익` (Apps Script `2026-12-27-v13`) | 배포 대기 — 라이브가 v12면 `아직 월별 손익 데이터가 없습니다 · Apps Script 새 버전 배포 후 표시됩니다.` 안내(메뉴 상태 `partial`) |
 | 4단계 주문 파이프라인 | 운영시트 `Orders`(`GET /api/operator/records/orders`) + `summary`의 `Inventory` 품절·부족 표시 | 실제 값(아래 규칙) |
 
 ## 4단계 주문 파이프라인 보드 (2026-12-15)
@@ -74,7 +75,7 @@ code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않�
 | --- | --- | --- | --- |
 | 01 | 홈 · 오늘 | 오늘 브리핑(오늘 주문·매출·공헌이익 + Briefing 탭 핵심 KPI), 결정 대기(운영시트 Decisions 탭 + 주문 파이프라인 주문 처리 할 일), 정기 자동화 상태(Sheets·BFF 연결 배지), 마감 알림(Briefing 탭 D-·마감 행) | — |
 | 02 | 주문 · 물류 · 재고 | 채널별 주문·출고 파이프라인, 송장 출력·등록, B2B 견적·정산(대기 견적 회신), SKU 재고·품절, 최근 주문 | 송월샵·포장재 발주 |
-| 03 | 매출 · 결산 · 경비 | 이번 달 매출 | 일일 매출·매입(일부: 오늘 매출은 홈 · 오늘), 월별 손익, 고정지출(구독·호스팅), 사업용 카드·부가세 매입 증빙 |
+| 03 | 매출 · 결산 · 경비 | 이번 달 매출 | 일일 매출·매입(일부: 오늘 매출은 홈 · 오늘), 월별 손익(일부: `summary.monthly` 최근 6개월 — Apps Script v13 배포 후 표시, 현재 라이브는 v12), 고정지출(구독·호스팅), 사업용 카드·부가세 매입 증빙 |
 | 04 | 채널 · 마케팅 | — | 상품 상태·최근 업로드(일부: 운영시트 Content/Products), Cafe24 자사몰(일부: 공개 `/api/catalog` · Supabase catalog_inventory 30분 동기화 — 상품 13 옵션별 가격·품절 현황, 주문·결제 API는 연결 전 · 리마인드 Me 2027-01-20 종료 점검 메모), Shopify 스토어 연동 현황(일부: `shopify_status` 5분 동기화 → `/api/operator/shopify-status`였으나 2026-12-27 00:01 KST 체험 취소·폐쇄 + 00:54 KST 동기화 일시정지로 폐쇄 직전 마지막 스냅샷만 표시), 와디즈 2027 펀딩(준비중 · 2027-01-01 00:00 이후 오픈 예약 · 12/31 이전 클릭 금지 · 라이트 7% 요금제 · 실행킷 v3: 4장 3단 가격 59,000/69,000/79,000원 · 소액 CPA 테스트 게이트 · 새소식 10건 캘린더), 쓰레드·쿠팡파트너스 실적(일부: Content 탭 Threads 집계 — 2026-12-26 라이브 확인, 쿠팡파트너스 수익은 연결 전), 외부 자료·환율·피드 상태(일부: `market_snapshots` ← `work/collect_external.py`의 `market_YYYY-MM-DD.json`·`work/sync_market_snapshot.py` → `GET /api/operator/market-snapshots` 최근 7일 — 마이그레이션 적용·동기화 후 표시) |
 | 05 | 자료 · 서류함 | — | 사업자 서류함, KORUAL_CLOUD 구글 드라이브 허브(일부: 폴더 링크 · 본인 2계정 전용 · 비민감 사업 문서 22건(2026-12-26 기준) · 매일 23:00 자동 동기화, 실시간 건수 API는 연결 전), 거래처 연락처, B2B 제안서·견적 양식, B2B 웰컴키트·작업지시서 초안(승인 전 미발송) |
 | 06 | 시스템 · 보안 | 자동실행 스케줄(Automations 탭), 자동화 파일럿 보드(pilot_log 최근 20건), 활동 로그(operator_audit_log 최근 20건), 운영시트·DB 연동(Sheets·Apps Script v12·BFF 세션) | 토큰·비밀번호 보관(일부: httpOnly 세션 쿠키 적용) |
@@ -105,6 +106,21 @@ Content의 Threads 실적을 같은 응답에 추가한다. 탭이 없거나 비
   `Apps Script 새 버전 배포 후 표시됩니다.` 안내를 보여 준다(`summary-model.js`의 `DEPLOY_NOTE` 폴백).
 - 앱 배포 순서(참고): Apps Script 편집기에서 `platform/apps-script/Code.gs`·`CRUD.gs`를 붙여넣기 →
   새 버전으로 배포 → `/cc`에서 값 확인.
+
+## 월별 손익 (2026-12-27, Apps Script 2026-12-27-v13 배포 대기)
+
+`platform/apps-script/Code.gs`의 `summary_()`는 이미 읽고 있는 `Orders` 탭 같은 루프에서
+최근 6개월 월별 손익을 함께 집계해 `monthly: [{ month, orders, sales, margin }]`를
+돌려준다(새 탭·새 DB 없음). 월 키는 KST `YYYY-MM`, 정렬은 최신 월 먼저, 최대 6개월이다.
+주문일이 비었거나 월이 되지 않는 행은 월별 집계에서만 빼고, `TEST-` 주문은 기존처럼 빠진다.
+
+| 항목 | 내용 |
+| --- | --- |
+| 응답 필드 | `monthly: [{ month, orders, sales, margin }]` — `orders` 주문 수, `sales` 결제금액 합, `margin` 공헌이익 합 |
+| 화면 | 03 매출·결산·경비 「월별 손익」 표(월 · 주문 · 매출 · 공헌이익 · 이익률). 이익률 = `margin / sales × 100`(소수 첫째 자리), 매출이 0인 달은 `—` |
+| 빈 상태 | 라이브 Apps Script가 v12라 `monthly`가 없으면 `아직 월별 손익 데이터가 없습니다 · Apps Script 새 버전 배포 후 표시됩니다.` 안내만 보여 준다(0을 채우지 않는다) |
+| 메뉴 상태 | `monthly-pnl`은 `partial` — `menuSummary()` 합계 `live 14 · partial 9 · planned 8 / 총 31` |
+| 남은 일 | 대표가 Apps Script 편집기에 `platform/apps-script/Code.gs`(v13)를 붙여 새 버전 배포 → `/cc` 03 탭에서 실측 → `live` 승격 |
 
 ## 로컬에서 확인
 

@@ -18,9 +18,15 @@
  * Decisions)와 Content의 Threads 실적을 summary에 추가했다(automations·decisions·
  * briefing·deadlines·threads). 새 블록은 탭이 없거나 비어도 예외 없이 빈 값으로
  * 돌려주고, 탭 읽기 실패는 각각 try/catch로 막아 기존 요약 필드가 깨지지 않는다.
+ *
+ * 2026-12-27-v13: summary_가 이미 읽고 있는 Orders 탭 같은 루프에서 최근 6개월
+ * 월별 손익 monthly: [{ month, orders, sales, margin }]을 함께 집계해 돌려준다
+ * (KST YYYY-MM, 최신 월 먼저). 주문일이 비었거나 형식이 맞지 않는 행은 월별
+ * 집계에서만 빼고, 기존 today·month·soldOut·recentOrders 등 필드는 그대로다.
+ * 새 탭·새 DB 없이 끝난다.
  */
 
-const API_VERSION = '2026-12-25-v12';
+const API_VERSION = '2026-12-27-v13';
 const PROPS = PropertiesService.getScriptProperties();
 const CONFIG = {
   spreadsheetId: PROPS.getProperty('KORUAL_SPREADSHEET_ID'),
@@ -121,6 +127,7 @@ function summary_() {
   let todaySales = 0;
   let todayMargin = 0;
   let monthSales = 0;
+  const monthlyBuckets = Object.create(null);
   const recent = [];
   orders.rows.forEach(function (row) {
     const id = String(pick_(orders.headers, row, '주문번호') || pick_(orders.headers, row, '주문ID') || '').trim();
@@ -143,7 +150,26 @@ function summary_() {
       todayMargin += margin;
     }
     if (date.slice(0, 7) === month) monthSales += amount;
+    /* v13: 같은 루프에서 월별 손익을 모은다. 날짜가 비었거나 월(YYYY-MM)이 되지
+       않는 행은 월별 집계에서만 건너뛴다(위 recent·today 동작은 그대로). */
+    const monthKey = date.slice(0, 7);
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey)) {
+      const bucket = monthlyBuckets[monthKey]
+        || (monthlyBuckets[monthKey] = { month: monthKey, orders: 0, sales: 0, margin: 0 });
+      bucket.orders += 1;
+      bucket.sales += amount;
+      bucket.margin += margin;
+    }
   });
+  /* 최신 월 먼저, 최대 6개월. 주문이 한 건도 없으면 빈 배열이다. */
+  const monthly = Object.keys(monthlyBuckets)
+    .sort()
+    .reverse()
+    .slice(0, 6)
+    .map(function (key) {
+      const bucket = monthlyBuckets[key];
+      return { month: bucket.month, orders: bucket.orders, sales: bucket.sales, margin: bucket.margin };
+    });
 
   const inventory = readTab_('Inventory');
   const soldOut = [];
@@ -212,6 +238,7 @@ function summary_() {
     ok: true,
     today: { orders: todayOrders, sales: todaySales, margin: todayMargin },
     month: { sales: monthSales },
+    monthly: monthly,
     soldOut: { count: soldOut.length, items: soldOut.slice(0, 5) },
     recentOrders: recent.slice(-10).reverse(),
     recentContent: uploads.reverse().slice(0, 5),

@@ -187,7 +187,7 @@ test('system category lists audit-log as live with the exact source, and the men
   assert.equal(CATEGORIES.find((category) => category.id === 'system').items.some((entry) => entry.key === 'audit-log'), true);
 
   const summary = menuSummary();
-  assert.deepEqual(summary, { total: 31, live: 14, partial: 8, planned: 9 });
+  assert.deepEqual(summary, { total: 31, live: 14, partial: 9, planned: 8 });
 });
 
 test('dashboard renders the audit-log table inside 06 시스템·보안 with the seven columns', async () => {

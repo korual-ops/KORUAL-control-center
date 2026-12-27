@@ -220,13 +220,13 @@
 
       <section class="cat-block" data-item="monthly-pnl">
         <h2>월별 손익</h2>
-        <ul class="slot-list">
-          <li class="slot">
-            <span class="slot-label">월별 손익</span>
-            <span class="pill tone-muted">준비 중</span>
-            <span class="slot-note">월별 손익 API가 아직 연결되지 않았습니다. 지금은 운영시트에서 확인합니다.</span>
-          </li>
-        </ul>
+        <div class="panel scroll">
+          <table>
+            <thead><tr><th>월</th><th>주문</th><th>매출</th><th>공헌이익</th><th>이익률</th></tr></thead>
+            <tbody id="monthlyPnlRows"></tbody>
+          </table>
+        </div>
+        <p class="block-note" id="monthlyPnlNote">운영시트 Orders 탭의 주문일·결제금액·공헌이익을 최근 6개월로 묶어 월별 손익을 표시합니다.</p>
       </section>
 
       <section class="cat-block" data-item="fixed-costs">

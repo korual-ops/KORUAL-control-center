@@ -372,11 +372,11 @@ test('a failing new-tab read is isolated and does not break the existing summary
   assert.equal(result.decisions.count, 1, '다른 새 블록은 정상으로 온다');
 });
 
-test('ping and doGet report the v12 API version', async () => {
+test('ping and doGet report the current API version', async () => {
   const runtime = await createRuntime({});
-  assert.equal(runtime.call('ping', {}).version, '2026-12-25-v12');
+  assert.equal(runtime.call('ping', {}).version, '2026-12-27-v13');
   const get = JSON.parse(runtime.context.doGet().getContent());
-  assert.equal(get.version, '2026-12-25-v12');
+  assert.equal(get.version, '2026-12-27-v13');
 });
 
 /* ── summary-model.js 순수 변환 ─────────────────────────────────────────── */
