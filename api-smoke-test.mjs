@@ -104,6 +104,18 @@ test('B2B quote endpoint is mounted and stays closed while its flag is off', asy
   assert.equal(result.body.error, 'FEATURE_DISABLED');
 });
 
+test('restock waitlist endpoint is mounted and stays closed while its flag is off', async () => {
+  const result = await request('/api/restock-waitlist', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ sku: 'P000000N', contact: 'buyer@example.com', consent: true })
+  });
+  // Mounted on this host and refusing by policy — not a 404 HTML page.
+  assert.equal(result.status, 503);
+  assert.equal(result.body.ok, false);
+  assert.equal(result.body.error, 'FEATURE_DISABLED');
+});
+
 test('service request validation rejects missing fields before database access', async () => {
   const result = await request('/service-requests', {
     method: 'POST',

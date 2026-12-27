@@ -34,7 +34,9 @@ export const API_RATE_LIMITS = Object.freeze({
   // A customer compares a few conditions in a row; 20 in ten minutes is generous.
   quote: { windowMs: 10 * 60 * 1000, max: 20 },
   // An actual inquiry: 5 per ten minutes per IP, the same budget as before.
-  b2b: { windowMs: 10 * 60 * 1000, max: 5 }
+  b2b: { windowMs: 10 * 60 * 1000, max: 5 },
+  // 재입고 알림 신청: 견적 문의와 같은 5 per ten minutes per IP.
+  restock: { windowMs: 10 * 60 * 1000, max: 5 }
 });
 
 /** How long the shared counter RPC may take before the instance falls back.
@@ -126,7 +128,7 @@ function throttledLogger(log, clock) {
 /**
  * @param {object} [options]
  * @param {object} [options.env]        environment to read (defaults to process.env)
- * @param {'quote'|'b2b'} [options.surface]
+ * @param {'quote'|'b2b'|'restock'} [options.surface]
  * @param {string} [options.mode]       'postgres' | 'memory'
  * @param {number} [options.max]        override the surface's per-window limit
  * @param {number} [options.windowMs]   override the surface's window
@@ -137,7 +139,7 @@ function throttledLogger(log, clock) {
 export function createApiRateLimiter(options) {
   const input = options || {};
   const env = input.env || process.env;
-  const surface = input.surface === 'b2b' ? 'b2b' : 'quote';
+  const surface = input.surface === 'b2b' || input.surface === 'restock' ? input.surface : 'quote';
   const preset = API_RATE_LIMITS[surface];
   const windowMs = Number.isFinite(input.windowMs) && input.windowMs > 0 ? input.windowMs : preset.windowMs;
   const max = Number.isSafeInteger(input.max) && input.max > 0 ? input.max : preset.max;

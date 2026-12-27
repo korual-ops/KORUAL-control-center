@@ -327,7 +327,8 @@ test('monthly-pnl is promoted to partial with an honest source and menu counts s
   assert.match(item.source, /최근 6개월/);
   assert.match(item.source, /2026-12-27-v13/);
   assert.match(item.source, /현재 라이브는 v12/);
-  assert.deepEqual(menuSummary(), { total: 31, live: 14, partial: 9, planned: 8 });
+  // PR #110(재입고 알림 대기, partial) 추가 후 합계.
+  assert.deepEqual(menuSummary(), { total: 32, live: 14, partial: 10, planned: 8 });
 });
 
 test('dashboard renders the monthly-pnl table inside 03 매출·결산·경비', async () => {

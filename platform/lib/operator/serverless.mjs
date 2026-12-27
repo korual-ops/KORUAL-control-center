@@ -39,6 +39,7 @@ import { loadPilotLogView } from '../pilot-log.mjs';
 import { loadAuditLogView } from '../audit-log.mjs';
 import { loadShopifyStatusView } from '../shopify-status.mjs';
 import { loadMarketSnapshotsView } from '../market-snapshots.mjs';
+import { loadRestockWaitlistView } from '../restock-waitlist.mjs';
 
 /**
  * Builds the Express app. Exported so a test can inject a fake service instead
@@ -69,6 +70,8 @@ export function createOperatorApp(overrides) {
     loadShopifyStatus: function () { return loadShopifyStatusView({ env: env }); },
     // 외부 자료·환율·공개 피드 상태 — market_snapshots 최근 7일, 테이블·환경이 없으면 빈 목록(fail-safe).
     loadMarketSnapshots: function () { return loadMarketSnapshotsView({ env: env }); },
+    // 재입고 알림 대기 — restock_waitlist 대기 현황(연락처 마스킹), 테이블·환경이 없으면 available:false 빈 상태(fail-safe).
+    loadRestockWaitlist: function () { return loadRestockWaitlistView({ env: env }); },
     ...(config.router || {})
   }));
   app.use(function notFound(_req, res) {

@@ -27,6 +27,7 @@ import { emptyPilotLogView } from '../pilot-log.mjs';
 import { emptyAuditLogView } from '../audit-log.mjs';
 import { emptyShopifyStatusView } from '../shopify-status.mjs';
 import { emptyMarketSnapshotsView } from '../market-snapshots.mjs';
+import { emptyRestockWaitlistView } from '../restock-waitlist.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SESSION_BODY_BYTES = 8 * 1024;
@@ -126,6 +127,8 @@ function publicUser(profile) {
  *                                                Hosts pass shopify-status.mjs's loadShopifyStatusView; missing = 숫자 없음.
  * @param {Function} [options.loadMarketSnapshots] async () => 외부 자료 스냅샷 최근 7일 + 이유 코드.
  *                                                Hosts pass market-snapshots.mjs's loadMarketSnapshotsView; missing = 빈 목록.
+ * @param {Function} [options.loadRestockWaitlist] async () => 재입고 알림 대기 현황 + 이유 코드.
+ *                                                Hosts pass restock-waitlist.mjs's loadRestockWaitlistView; missing = available:false 빈 상태.
  */
 export function createOperatorRouter(options) {
   const config = options || {};
@@ -135,6 +138,7 @@ export function createOperatorRouter(options) {
   const loadAuditLog = typeof config.loadAuditLog === 'function' ? config.loadAuditLog : null;
   const loadShopifyStatus = typeof config.loadShopifyStatus === 'function' ? config.loadShopifyStatus : null;
   const loadMarketSnapshots = typeof config.loadMarketSnapshots === 'function' ? config.loadMarketSnapshots : null;
+  const loadRestockWaitlist = typeof config.loadRestockWaitlist === 'function' ? config.loadRestockWaitlist : null;
   const env = config.env || process.env;
   const clock = config.now || function () { return Date.now(); };
   const gateway = config.gateway || callAutomationGateway;
@@ -618,6 +622,34 @@ export function createOperatorRouter(options) {
   });
   // GET만 허용 — 다른 메서드는 같은 인증 파이프라인을 지난 뒤 405로 답한다.
   router.all('/market-snapshots', function marketSnapshotsMethodNotAllowed(_req, res) {
+    res.set('Allow', 'GET');
+    return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED', allow: ['GET'] });
+  });
+
+  /* 재입고 알림 대기 (2026-12-27) — Supabase `restock_waitlist`의 대기 현황.
+   * 상품 페이지(product.html)의 품절 SKU 3종 「재입고 알림 신청」이 쌓이는 곳이다.
+   * 읽기 전용이고, 연락처는 로더(restock-waitlist.mjs)가 마스킹한 뒤에만 싣는다
+   * (원문 연락처는 응답에 없다). 고객 연락처가 담기므로 GUEST는 막고 ADMIN·MANAGER만
+   * 읽는다. 테이블·환경이 없거나 로더가 실패해도 available:false 빈 상태로 답한다. */
+  router.get('/restock-waitlist', async function restockWaitlist(req, res) {
+    if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+      return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+    }
+    if (!loadRestockWaitlist) return res.json(emptyRestockWaitlistView('RESTOCK_WAITLIST_NOT_CONFIGURED', clock()));
+    try {
+      const payload = await loadRestockWaitlist();
+      if (!payload || typeof payload !== 'object' || payload.ok !== true) {
+        const reason = payload && typeof payload.reason === 'string' ? payload.reason : 'RESTOCK_WAITLIST_UNAVAILABLE';
+        return res.json(emptyRestockWaitlistView(reason, clock()));
+      }
+      return res.json(payload);
+    } catch (error) {
+      if (log && typeof log.warn === 'function') log.warn('operator restock waitlist loader failed; serving empty state');
+      return res.json(emptyRestockWaitlistView('RESTOCK_WAITLIST_UNAVAILABLE', clock()));
+    }
+  });
+  // GET만 허용 — 다른 메서드는 같은 인증 파이프라인을 지난 뒤 405로 답한다.
+  router.all('/restock-waitlist', function restockWaitlistMethodNotAllowed(_req, res) {
     res.set('Allow', 'GET');
     return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED', allow: ['GET'] });
   });

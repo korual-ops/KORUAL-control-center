@@ -24,6 +24,7 @@ import { auditLogView } from './audit-model.js';
 import { shopifyStatusView } from './shopify-model.js';
 import { cafe24StoreView } from './cafe24-model.js';
 import { marketSnapshotsView } from './market-model.js';
+import { restockWaitlistView } from './restock-model.js';
 
 (function () {
   "use strict";
@@ -636,6 +637,68 @@ import { marketSnapshotsView } from './market-model.js';
     });
   }
 
+  /* 재입고 알림 대기 (2026-12-27) — `GET /api/operator/restock-waitlist`.
+   * 대기·알림 발송·취소 건수, SKU별 대기 인원, 최근 신청 목록(연락처는 서버가 마스킹).
+   * available:false(테이블 미적용·DB 미연결)면 0으로 채우지 않고 KPI는 '—'다. */
+  var RESTOCK_SKU_COLS = ["구성", "SKU", "대기"];
+  var RESTOCK_COLS = ["신청 시각", "구성", "연락처(마스킹)", "유형", "상태"];
+
+  function renderRestockWaitlist(body) {
+    var view = restockWaitlistView(body);
+    setKpi("#kpiRestockWaiting", view.kpis.waiting == null ? dash : num(view.kpis.waiting), view.kpis.waiting != null);
+    setKpi("#kpiRestockNotified", view.kpis.notified == null ? dash : num(view.kpis.notified), view.kpis.notified != null);
+    setKpi("#kpiRestockCancelled", view.kpis.cancelled == null ? dash : num(view.kpis.cancelled), view.kpis.cancelled != null);
+
+    var skuRows = view.skus.map(function (row) {
+      return { "구성": row.label, "SKU": row.sku, "대기": row.waiting == null ? dash : num(row.waiting) + "명" };
+    });
+    renderTable("#restockSkuRows", skuRows, RESTOCK_SKU_COLS, view.message || "SKU별 대기 현황이 없습니다.");
+
+    var rows = view.items.map(function (it) {
+      return {
+        "신청 시각": formatShopifyTime(it.createdAt),
+        "구성": it.label,
+        "연락처(마스킹)": it.contact || dash,
+        "유형": it.contactLabel || dash,
+        "상태": it.statusLabel
+      };
+    });
+    renderTable("#restockWaitlistRows", rows, RESTOCK_COLS, view.message || "아직 재입고 알림 신청이 없습니다.");
+
+    var parts = [];
+    if (!view.hasData) {
+      parts.push(view.message);
+      if (view.note && view.note !== view.message) parts.push(view.note);
+    } else {
+      parts.push("대기 " + num(view.kpis.waiting) + "명 · 전체 " + num(view.kpis.total) + "건");
+      if (view.truncated) parts.push("최근 200건 기준 집계");
+      parts.push("연락처는 서버에서 마스킹해 표시합니다");
+    }
+    if (view.checkedAt) parts.push("마지막 확인 " + formatShopifyTime(view.checkedAt));
+    setText("#restockWaitlistNote", parts.join(" · "));
+  }
+
+  function loadRestockWaitlist() {
+    return request("/restock-waitlist").then(function (res) {
+      var body = res.body || {};
+      if (res.status === 401) return { auth: true, code: body.error };
+      if (res.status === 403) {
+        // GUEST 등 권한 없는 계정은 이 블록만 보이지 않고, 다른 패널은 그대로 둔다.
+        renderRestockWaitlist({ ok: false, reason: body.error || "ROLE_FORBIDDEN" });
+        return { ok: true, skipped: true, code: body.error || "ROLE_FORBIDDEN" };
+      }
+      if (res.status !== 200 || body.ok !== true) {
+        renderRestockWaitlist({ ok: false, reason: body.error || ("HTTP_" + res.status), items: [] });
+        return { ok: false, code: body.error || ("HTTP_" + res.status) };
+      }
+      renderRestockWaitlist(body);
+      return { ok: true };
+    }).catch(function () {
+      renderRestockWaitlist(null);
+      return { ok: false, code: "NETWORK" };
+    });
+  }
+
   var STATUS = {
     REQUESTED: "접수", CONTACTED: "연락함", QUOTED: "견적 발송",
     ORDERED: "주문", CLOSED: "종료", CANCELLED: "취소"
@@ -905,19 +968,20 @@ import { marketSnapshotsView } from './market-model.js';
     function refresh() {
       loadQuotes().then(function (result) {
         if (result.auth) return backToLogin();
-        return Promise.all([loadSummary(), loadPilotBoard(), loadShopifyStatus(), loadAuditLog(), loadCafe24Catalog(), loadMarketSnapshots()]).then(function (all) {
+        return Promise.all([loadSummary(), loadPilotBoard(), loadShopifyStatus(), loadAuditLog(), loadCafe24Catalog(), loadMarketSnapshots(), loadRestockWaitlist()]).then(function (all) {
           var summary = all[0];
           var pilot = all[1];
           var shopify = all[2];
           var audit = all[3];
           var cafe24 = all[4];
           var market = all[5];
-          if (summary.auth || pilot.auth || shopify.auth || audit.auth || market.auth) return backToLogin();
+          var restock = all[6];
+          if (summary.auth || pilot.auth || shopify.auth || audit.auth || market.auth || restock.auth) return backToLogin();
           // 공개 카탈로그(Cafe24 자사몰)는 실패해도 다른 패널의 연결 배지·오류 상자를 바꾸지 않는다.
           if (!cafe24.ok) {
             setText("#cafe24Note", "Cafe24 자사몰 현황을 불러오지 못했습니다 (" + (cafe24.code || "UNKNOWN") + "). 다른 패널은 정상입니다.");
           }
-          if (result.ok && summary.ok && pilot.ok && shopify.ok && audit.ok && market.ok) {
+          if (result.ok && summary.ok && pilot.ok && shopify.ok && audit.ok && market.ok && restock.ok) {
             badge("동기화 " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }), "ok");
             var box = $("#errorBox");
             if (box) box.hidden = true;
@@ -943,6 +1007,9 @@ import { marketSnapshotsView } from './market-model.js';
           }
           if (!market.ok) {
             setText("#marketNote", "외부 자료·환율·피드 상태를 불러오지 못했습니다 (" + (market.code || "UNKNOWN") + "). 로그인·요약은 정상입니다.");
+          }
+          if (!restock.ok) {
+            setText("#restockWaitlistNote", "재입고 알림 대기를 불러오지 못했습니다 (" + (restock.code || "UNKNOWN") + "). 로그인·요약은 정상입니다.");
           }
         });
       }).catch(function () {
