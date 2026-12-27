@@ -98,9 +98,9 @@ test('each item has one of three states and never claims a source it does not ha
   assert.equal(summary.total, keys.length);
   assert.equal(summary.live + summary.partial + summary.planned, summary.total);
   assert.equal(summary.live, 14);
-  assert.equal(summary.partial, 7);
+  assert.equal(summary.partial, 8);
   assert.equal(summary.planned, 9);
-  assert.equal(summary.total, 30);
+  assert.equal(summary.total, 31);
   assert.ok(summary.planned > 0);
 
   // 2026-12-26 운영자 로그인 /cc 라이브 실측으로 연결이 확인된 6개.
@@ -123,7 +123,7 @@ test('each item has one of three states and never claims a source it does not ha
   assert.match(byKey['audit-log'].source, /최근 20건/);
   assert.match(byKey['audit-log'].source, /IP·UA·세션해시·user_id 미노출/);
   assert.equal(/2026-12-26 라이브 확인/.test(byKey['audit-log'].source), false, 'not yet verified live in production');
-  for (const key of ['daily-sales', 'channel-products', 'threads-partners', 'cafe24-store', 'korual-cloud', 'secrets', 'shopify-store']) {
+  for (const key of ['daily-sales', 'channel-products', 'threads-partners', 'cafe24-store', 'korual-cloud', 'secrets', 'shopify-store', 'market-snapshots']) {
     assert.equal(byKey[key].state, 'partial', key + ' stays partial');
   }
 });

@@ -22,6 +22,7 @@ import { pilotBoardView } from './pilot-model.js';
 import { auditLogView } from './audit-model.js';
 import { shopifyStatusView } from './shopify-model.js';
 import { cafe24StoreView } from './cafe24-model.js';
+import { marketSnapshotsView } from './market-model.js';
 
 (function () {
   "use strict";
@@ -533,6 +534,73 @@ import { cafe24StoreView } from './cafe24-model.js';
     });
   }
 
+  /* 외부 자료·환율·공개 피드 상태 (2026-12-27) — `GET /api/operator/market-snapshots` 최근 7일.
+   * CNY→KRW 환율·출처, X 공개 반응 중복 제거 건수·검색어별 건수, 공개 피드 확인·동기화
+   * 시각과 품절 수를 보여 준다. 스냅샷이 없으면 0으로 채우지 않고 KPI는 '—', 이유는
+   * 메모로 보여 준다. 실패해도 다른 패널을 건드리지 않는 fail-safe 블록이다. */
+  var MARKET_COLS = ["수집일", "CNY→KRW", "X 중복 제거", "공개 피드 품절", "피드 확인"];
+
+  function renderMarketSnapshots(body) {
+    var view = marketSnapshotsView(body);
+    var latest = view.latest;
+    var hasFx = Boolean(latest && latest.fxRate != null);
+    var hasX = Boolean(latest && latest.xUniquePosts != null);
+    var hasSoldOut = Boolean(latest && latest.feedSoldOutCount != null);
+    setKpi("#kpiMarketFx", hasFx ? latest.fxLabel : dash, hasFx);
+    setKpi("#kpiMarketXPosts", hasX ? num(latest.xUniquePosts) : dash, hasX);
+    setKpi("#kpiMarketFeedSoldOut", hasSoldOut ? num(latest.feedSoldOutCount) : dash, hasSoldOut);
+
+    setStatusValue("#marketFxSource", latest && latest.fxSourceLabel ? latest.fxSourceLabel : dash, latest && latest.fxSourceLabel ? "ok" : "");
+    setStatusValue("#marketCollectedAt", latest && latest.collectedAt ? formatShopifyTime(latest.collectedAt) : dash, latest && latest.collectedAt ? "ok" : "");
+    setStatusValue("#marketFeedChecked", latest && latest.feedCheckedAt ? formatShopifyTime(latest.feedCheckedAt) : dash, latest && latest.feedCheckedAt ? "ok" : "");
+    setStatusValue("#marketFeedSynced", latest && latest.feedSyncedAt ? formatShopifyTime(latest.feedSyncedAt) : dash, latest && latest.feedSyncedAt ? "ok" : "");
+    var hasQueries = Boolean(latest && latest.xQueries.length);
+    var queryText = hasQueries
+      ? latest.xQueries.map(function (q) { return q.query + " " + num(q.count); }).join(" · ")
+      : dash;
+    setStatusValue("#marketXQueries", queryText, hasQueries ? "ok" : "");
+
+    var rows = view.trend.map(function (r) {
+      return {
+        "수집일": r.date,
+        "CNY→KRW": r.fxLabel || dash,
+        "X 중복 제거": r.xUniquePosts == null ? dash : num(r.xUniquePosts) + "건",
+        "공개 피드 품절": r.feedSoldOutCount == null
+          ? dash
+          : num(r.feedSoldOutCount) + (r.feedItemsCount == null ? "" : " / " + num(r.feedItemsCount) + "개"),
+        "피드 확인": r.feedCheckedAt ? formatShopifyTime(r.feedCheckedAt) : dash
+      };
+    });
+    renderTable("#marketTrendRows", rows, MARKET_COLS, view.message || "외부 자료 스냅샷이 없습니다.");
+
+    var parts = [];
+    if (!view.hasData) {
+      parts.push(view.message);
+      if (view.note) parts.push(view.note);
+    } else {
+      parts.push("일별 스냅샷 " + num(view.stats.days) + "일 · 최근 수집 " + formatShopifyTime(latest.collectedAt));
+      if (latest.xQueriesNote) parts.push(latest.xQueriesNote);
+    }
+    if (view.checkedAt) parts.push("마지막 확인 " + formatShopifyTime(view.checkedAt));
+    setText("#marketNote", parts.join(" · "));
+  }
+
+  function loadMarketSnapshots() {
+    return request("/market-snapshots").then(function (res) {
+      var body = res.body || {};
+      if (res.status === 401) return { auth: true, code: body.error };
+      if (res.status !== 200 || body.ok !== true) {
+        renderMarketSnapshots({ ok: false, reason: body.error || ("HTTP_" + res.status), items: [] });
+        return { ok: false, code: body.error || ("HTTP_" + res.status) };
+      }
+      renderMarketSnapshots(body);
+      return { ok: true };
+    }).catch(function () {
+      renderMarketSnapshots(null);
+      return { ok: false, code: "NETWORK" };
+    });
+  }
+
   var STATUS = {
     REQUESTED: "접수", CONTACTED: "연락함", QUOTED: "견적 발송",
     ORDERED: "주문", CLOSED: "종료", CANCELLED: "취소"
@@ -801,18 +869,19 @@ import { cafe24StoreView } from './cafe24-model.js';
     function refresh() {
       loadQuotes().then(function (result) {
         if (result.auth) return backToLogin();
-        return Promise.all([loadSummary(), loadPilotBoard(), loadShopifyStatus(), loadAuditLog(), loadCafe24Catalog()]).then(function (all) {
+        return Promise.all([loadSummary(), loadPilotBoard(), loadShopifyStatus(), loadAuditLog(), loadCafe24Catalog(), loadMarketSnapshots()]).then(function (all) {
           var summary = all[0];
           var pilot = all[1];
           var shopify = all[2];
           var audit = all[3];
           var cafe24 = all[4];
-          if (summary.auth || pilot.auth || shopify.auth || audit.auth) return backToLogin();
+          var market = all[5];
+          if (summary.auth || pilot.auth || shopify.auth || audit.auth || market.auth) return backToLogin();
           // 공개 카탈로그(Cafe24 자사몰)는 실패해도 다른 패널의 연결 배지·오류 상자를 바꾸지 않는다.
           if (!cafe24.ok) {
             setText("#cafe24Note", "Cafe24 자사몰 현황을 불러오지 못했습니다 (" + (cafe24.code || "UNKNOWN") + "). 다른 패널은 정상입니다.");
           }
-          if (result.ok && summary.ok && pilot.ok && shopify.ok && audit.ok) {
+          if (result.ok && summary.ok && pilot.ok && shopify.ok && audit.ok && market.ok) {
             badge("동기화 " + new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }), "ok");
             var box = $("#errorBox");
             if (box) box.hidden = true;
@@ -835,6 +904,9 @@ import { cafe24StoreView } from './cafe24-model.js';
           }
           if (!audit.ok) {
             setText("#auditLogNote", "활동 로그를 불러오지 못했습니다 (" + (audit.code || "UNKNOWN") + "). 로그인·요약은 정상입니다.");
+          }
+          if (!market.ok) {
+            setText("#marketNote", "외부 자료·환율·피드 상태를 불러오지 못했습니다 (" + (market.code || "UNKNOWN") + "). 로그인·요약은 정상입니다.");
           }
         });
       }).catch(function () {
