@@ -11,6 +11,9 @@
  *   5) 64KB를 넘는 본문은 413. 메서드는 POST만(아니면 405).
  *   6) `?env=`는 upstream 호스트 선택. 없거나 `live`면 api.nhplug.com:8443(운영),
  *      `mock`이면 moapi.nhplug.com:8443(모의투자). 그 외 값(대소문자 변형 포함)은 400 INVALID_ENV.
+ *   7) `?fmt=`는 upstream Content-Type 선택. 없거나 `json`이면 application/json(기본),
+ *      `form`이면 application/x-www-form-urlencoded(Accept는 application/json 그대로).
+ *      그 외 값(대소문자 변형·빈 문자열·배열/객체 등)은 400 INVALID_FMT. env와 독립이다.
  *
  * 실제 네트워크 호출은 하지 않는다 — https transport는 전부 fake로 주입한다.
  */
@@ -26,10 +29,12 @@ import handlerDefault, {
   createNhProxyHandler,
   validateUpstreamPath,
   resolveUpstreamHost,
+  resolveUpstreamContentType,
   UPSTREAM_PROTOCOL,
   UPSTREAM_HOST,
   UPSTREAM_MOCK_HOST,
   UPSTREAM_HOSTS,
+  UPSTREAM_CONTENT_TYPES,
   UPSTREAM_PORT,
   ALLOWED_PATH_PREFIXES,
   MAX_PATH_LENGTH,
@@ -115,6 +120,7 @@ test('nhproxy constants: upstream api.nhplug.com:8443, 3 prefix whitelist, 200�
   assert.equal(UPSTREAM_HOST, 'api.nhplug.com');
   assert.equal(UPSTREAM_MOCK_HOST, 'moapi.nhplug.com');
   assert.deepEqual(UPSTREAM_HOSTS, { live: 'api.nhplug.com', mock: 'moapi.nhplug.com' });
+  assert.deepEqual(UPSTREAM_CONTENT_TYPES, { json: 'application/json', form: 'application/x-www-form-urlencoded' });
   assert.equal(UPSTREAM_PORT, 8443);
   assert.deepEqual([...ALLOWED_PATH_PREFIXES], ['/oauth2/', '/n2/', '/krstock/']);
   assert.equal(MAX_PATH_LENGTH, 200);
@@ -132,6 +138,19 @@ test('resolveUpstreamHost: absent/live is the live host, mock is moapi, anything
   ];
   for (const bad of refused) {
     assert.equal(resolveUpstreamHost(bad), null, JSON.stringify(bad));
+  }
+});
+
+test('resolveUpstreamContentType: absent/json is application/json, form is x-www-form-urlencoded, anything else is null', () => {
+  assert.equal(resolveUpstreamContentType(undefined), 'application/json');
+  assert.equal(resolveUpstreamContentType('json'), 'application/json');
+  assert.equal(resolveUpstreamContentType('form'), 'application/x-www-form-urlencoded');
+  const refused = [
+    '', 'FORM', 'Form', 'JSON', 'Json', 'urlencoded', 'x-www-form-urlencoded', ' form', 'form ',
+    'form-urlencoded', 'toString', '__proto__', null, 0, 123, true, ['form'], ['form', 'json'], { form: true }
+  ];
+  for (const bad of refused) {
+    assert.equal(resolveUpstreamContentType(bad), null, JSON.stringify(bad));
   }
 });
 
@@ -376,6 +395,130 @@ test('express query parser forms: first array value, and raw req.url when req.qu
   assert.equal(transport.calls.length, 2);
 });
 
+/* ---- fmt Content-Type 선택 (JSON / x-www-form-urlencoded) ---------------------- */
+
+test('fmt absent or json keeps Content-Type: application/json', async () => {
+  const transport = fakeTransport({ statusCode: 200, chunks: ['{}'] });
+  const absent = await invoke({ env: ENV, transport });
+  assert.equal(absent.statusCode, 200);
+  assert.equal(transport.calls[0].options.headers['Content-Type'], 'application/json');
+
+  const explicit = await invoke({ env: ENV, transport }, { query: { path: '/n2/acctinfo', fmt: 'json' } });
+  assert.equal(explicit.statusCode, 200);
+  assert.equal(transport.calls[1].options.headers['Content-Type'], 'application/json');
+  assert.equal(transport.calls[1].options.headers.Accept, 'application/json');
+  assert.equal(transport.calls.length, 2);
+});
+
+test('fmt=form sends Content-Type: application/x-www-form-urlencoded with the raw form body and Accept: application/json', async () => {
+  const transport = fakeTransport({ statusCode: 200, chunks: ['{"access_token":"t"}'] });
+  const body = 'grant_type=client_credentials&appkey=app-k&appsecretkey=app-s&scope=oob';
+  const res = await invoke({ env: ENV, transport }, { query: { path: '/oauth2/token', fmt: 'form' }, body });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body, '{"access_token":"t"}');
+  assert.equal(transport.calls.length, 1);
+  const call = transport.calls[0];
+  assert.equal(call.options.path, '/oauth2/token');
+  assert.equal(call.body, body, '폼 본문도 파싱·재직렬화 없이 원문 그대로여야 한다');
+  assert.equal(call.options.headers['Content-Type'], 'application/x-www-form-urlencoded');
+  assert.equal(call.options.headers.Accept, 'application/json');
+  assert.equal(call.options.headers['Content-Length'], String(Buffer.byteLength(body, 'utf8')));
+  assert.equal(call.options.headers.Authorization, TOKEN);
+
+  // 한글 폼 본문은 바이트 길이로 Content-Length를 계산한다.
+  const hangulBody = 'name=' + encodeURIComponent('나무');
+  const hangul = await invoke({ env: ENV, transport }, { query: { path: '/oauth2/token', fmt: 'form' }, body: hangulBody });
+  assert.equal(hangul.statusCode, 200);
+  assert.equal(transport.calls[1].options.headers['Content-Type'], 'application/x-www-form-urlencoded');
+  assert.equal(transport.calls[1].options.headers['Content-Length'], String(Buffer.byteLength(hangulBody, 'utf8')));
+  assert.equal(transport.calls.length, 2);
+});
+
+test('an unknown or malformed fmt answers 400 INVALID_FMT and never reaches upstream', async () => {
+  const transport = fakeTransport({ statusCode: 200, chunks: ['{}'] });
+  const badFmts = ['', 'FORM', 'Form', 'JSON', 'Json', 'urlencoded', 'x-www-form-urlencoded', ' form', 'form ', null, 0, 123, {}, ['form'], ['form', 'json'], ['x']];
+  for (const fmt of badFmts) {
+    const res = await invoke({ env: ENV, transport }, { query: { path: '/n2/acctinfo', fmt } });
+    assert.equal(res.statusCode, 400, JSON.stringify(fmt));
+    assert.deepEqual(res.body, { error: 'INVALID_FMT' }, JSON.stringify(fmt));
+  }
+
+  // 검사 순서: 경로 → env → fmt → 본문 크기.
+  const badPath = await invoke({ env: ENV, transport }, { query: { path: '/v1/accounts', fmt: 'bad' } });
+  assert.equal(badPath.statusCode, 400);
+  assert.deepEqual(badPath.body, { error: 'INVALID_PATH' });
+
+  const badEnv = await invoke({ env: ENV, transport }, { query: { path: '/n2/acctinfo', env: 'prod', fmt: 'bad' } });
+  assert.equal(badEnv.statusCode, 400);
+  assert.deepEqual(badEnv.body, { error: 'INVALID_ENV' });
+
+  const badFmtBeforeSize = await invoke({ env: ENV, transport }, { query: { path: '/n2/acctinfo', fmt: 'bad' }, body: 'a'.repeat(MAX_BODY_BYTES + 1) });
+  assert.equal(badFmtBeforeSize.statusCode, 400);
+  assert.deepEqual(badFmtBeforeSize.body, { error: 'INVALID_FMT' });
+
+  // fmt=form이어도 64KB 초과 본문은 413 그대로다.
+  const formTooLarge = await invoke({ env: ENV, transport }, { query: { path: '/oauth2/token', fmt: 'form' }, body: 'a'.repeat(MAX_BODY_BYTES + 1) });
+  assert.equal(formTooLarge.statusCode, 413);
+  assert.deepEqual(formTooLarge.body, { error: 'BODY_TOO_LARGE' });
+
+  assert.equal(transport.calls.length, 0);
+});
+
+test('env and fmt are independent: env=mock&fmt=form forwards to moapi with form Content-Type', async () => {
+  const transport = fakeTransport({ statusCode: 200, chunks: ['{"ok":true}'] });
+  const mockForm = await invoke({ env: ENV, transport }, { query: { path: '/oauth2/token', env: 'mock', fmt: 'form' }, body: 'grant_type=client_credentials' });
+  assert.equal(mockForm.statusCode, 200);
+  assert.equal(transport.calls[0].options.hostname, 'moapi.nhplug.com');
+  assert.equal(transport.calls[0].options.path, '/oauth2/token');
+  assert.equal(transport.calls[0].options.headers['Content-Type'], 'application/x-www-form-urlencoded');
+
+  const mockJson = await invoke({ env: ENV, transport }, { query: { path: '/n2/acctinfo', env: 'mock', fmt: 'json' } });
+  assert.equal(mockJson.statusCode, 200);
+  assert.equal(transport.calls[1].options.hostname, 'moapi.nhplug.com');
+  assert.equal(transport.calls[1].options.headers['Content-Type'], 'application/json');
+
+  const liveForm = await invoke({ env: ENV, transport }, { query: { path: '/oauth2/token', env: 'live', fmt: 'form' } });
+  assert.equal(liveForm.statusCode, 200);
+  assert.equal(transport.calls[2].options.hostname, 'api.nhplug.com');
+  assert.equal(transport.calls[2].options.headers['Content-Type'], 'application/x-www-form-urlencoded');
+  assert.equal(transport.calls.length, 3);
+});
+
+test('fmt from raw req.url when req.query is absent, and invalid values there are 400', async () => {
+  const transport = fakeTransport({ statusCode: 200, chunks: ['{}'] });
+
+  const fromUrl = await invoke({ env: ENV, transport }, {
+    query: undefined,
+    url: '/api/nhproxy?path=%2Foauth2%2Ftoken&env=mock&fmt=form'
+  });
+  assert.equal(fromUrl.statusCode, 200);
+  assert.equal(transport.calls[0].options.hostname, 'moapi.nhplug.com');
+  assert.equal(transport.calls[0].options.headers['Content-Type'], 'application/x-www-form-urlencoded');
+
+  const urlDefaultJson = await invoke({ env: ENV, transport }, {
+    query: undefined,
+    url: '/api/nhproxy?path=%2Fn2%2Facctinfo'
+  });
+  assert.equal(urlDefaultJson.statusCode, 200);
+  assert.equal(transport.calls[1].options.headers['Content-Type'], 'application/json');
+
+  const urlBad = await invoke({ env: ENV, transport }, {
+    query: undefined,
+    url: '/api/nhproxy?path=%2Fn2%2Facctinfo&fmt=FORM'
+  });
+  assert.equal(urlBad.statusCode, 400);
+  assert.deepEqual(urlBad.body, { error: 'INVALID_FMT' });
+
+  const urlEmpty = await invoke({ env: ENV, transport }, {
+    query: undefined,
+    url: '/api/nhproxy?path=%2Fn2%2Facctinfo&fmt='
+  });
+  assert.equal(urlEmpty.statusCode, 400);
+  assert.deepEqual(urlEmpty.body, { error: 'INVALID_FMT' });
+  assert.equal(transport.calls.length, 2);
+});
+
 test('raw body forms are read in order: req.rawBody, Buffer, string, parsed object, empty', async () => {
   const transport = fakeTransport({ statusCode: 200, chunks: ['{}'] });
 
@@ -553,6 +696,31 @@ test('express wiring: express.raw hands the untouched body to upstream, errors s
 
     const get = await fetch(`${base}/api/nhproxy?path=${encodeURIComponent('/n2/acctinfo')}`);
     assert.equal(get.status, 405);
+
+    // fmt=form은 Express 쿼리 파싱을 거쳐도 폼 본문 원문과 x-www-form-urlencoded 헤더로 나간다.
+    const formBody = 'grant_type=client_credentials&appkey=k';
+    const form = await fetch(`${base}/api/nhproxy?path=${encodeURIComponent('/oauth2/token')}&env=mock&fmt=form`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-proxy-key': KEY },
+      body: formBody
+    });
+    assert.equal(form.status, 200);
+    assert.equal(transport.calls.length, 4);
+    assert.equal(transport.calls[3].options.hostname, 'moapi.nhplug.com');
+    assert.equal(transport.calls[3].options.path, '/oauth2/token');
+    assert.equal(transport.calls[3].body, formBody);
+    assert.equal(transport.calls[3].options.headers['Content-Type'], 'application/x-www-form-urlencoded');
+    assert.equal(transport.calls[3].options.headers.Accept, 'application/json');
+    assert.equal(transport.calls[3].options.headers['Content-Length'], String(Buffer.byteLength(formBody, 'utf8')));
+
+    const badFmt = await fetch(`${base}/api/nhproxy?path=${encodeURIComponent('/oauth2/token')}&fmt=FORM`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-proxy-key': KEY },
+      body: formBody
+    });
+    assert.equal(badFmt.status, 400);
+    assert.deepEqual(await badFmt.json(), { error: 'INVALID_FMT' });
+    assert.equal(transport.calls.length, 4);
   });
 });
 
