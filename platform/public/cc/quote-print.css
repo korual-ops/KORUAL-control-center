@@ -1,0 +1,237 @@
+/* /cc B2B 견적서 원클릭 출력 — 모달 · A4 인쇄 (2026-12-27)
+ *
+ * 화면: /cc 톤(블랙·골드) 위에 종이처럼 밝은 견적서를 띄우는 모달.
+ * 인쇄: @media print에서 /cc 전체(body.quote-sheet-open > *)를 숨기고 #quoteSheetModal만
+ *       A4 세로로 출력한다. 종이는 흰 배경 + 얇은 검정·골드 선만 써서 잉크 부담을 줄인다.
+ *       버튼·툴바·사이드바·헤더는 인쇄물에 나오지 않는다.
+ */
+
+.quote-sheet-modal[hidden] { display: none !important; }
+.quote-sheet-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 24px 16px 48px;
+  overflow-y: auto;
+  background: rgba(0, 0, 0, .66);
+}
+.quote-sheet-frame { width: 100%; max-width: 820px; }
+.quote-sheet-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+}
+.quote-sheet-heading {
+  margin: 0 auto 0 0;
+  font-family: var(--serif);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: .22em;
+  color: #E8E1D4;
+  white-space: nowrap;
+}
+.quote-sheet-status {
+  font-size: 12px;
+  line-height: 1.5;
+  color: #C8C0B0;
+  text-align: right;
+}
+.quote-sheet-toolbar .ghost {
+  background: #141416;
+  color: #F2EDE3;
+  border-color: #8C6D2F;
+}
+.quote-sheet-toolbar .ghost:hover { color: #C8A96A; border-color: #C8A96A; }
+.quote-sheet-toolbar .ghost:focus-visible { outline: 2px solid #C8A96A; outline-offset: 2px; }
+
+/* ---- 종이(견적서) — 화면·인쇄 공통 ---- */
+.quote-sheet {
+  --qs-ink: #16151A;
+  --qs-gold: #8C6D2F;
+  --qs-dim: #6B6459;
+  --qs-line: #D9D2C4;
+  --qs-faint: #F2EEE5;
+  background: #FBFAF6;
+  color: var(--qs-ink);
+  border-top: 3px solid var(--qs-gold);
+  border-radius: 2px;
+  padding: 34px 36px 26px;
+  font-family: var(--sans);
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: left;
+}
+.quote-sheet * { box-sizing: border-box; }
+
+.qs-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--qs-ink);
+  padding-bottom: 14px;
+  margin-bottom: 18px;
+}
+.qs-brand {
+  font-family: var(--serif);
+  letter-spacing: .32em;
+  font-size: 22px;
+  color: var(--qs-gold);
+  white-space: nowrap;
+}
+.qs-brand small {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--sans);
+  font-size: 9.5px;
+  letter-spacing: .22em;
+  color: var(--qs-dim);
+}
+.qs-doc-title { text-align: right; }
+.qs-doc-title h3 {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: .2em;
+  color: var(--qs-ink);
+}
+.qs-doc-title p {
+  margin: 5px 0 0;
+  font-size: 10px;
+  letter-spacing: .16em;
+  color: var(--qs-gold);
+}
+.qs-meta {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 18px;
+  border: 1px solid var(--qs-line);
+}
+.qs-meta-row { padding: 9px 12px; border-right: 1px solid var(--qs-line); min-width: 0; }
+.qs-meta-row:last-child { border-right: 0; }
+.qs-meta dt { margin: 0 0 4px; font-size: 9.5px; letter-spacing: .14em; color: var(--qs-dim); }
+.qs-meta dd { margin: 0; font-size: 12.5px; font-weight: 600; word-break: break-word; }
+
+.qs-parties {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.qs-card { border: 1px solid var(--qs-line); padding: 12px 14px 10px; min-width: 0; }
+.qs-card h4,
+.qs-terms h4 {
+  margin: 0 0 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--qs-line);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .16em;
+  color: var(--qs-gold);
+}
+.qs-delivery { margin-bottom: 14px; }
+.qs-kv { margin: 0; display: grid; gap: 3px; }
+.qs-kv-row { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 8px; }
+.qs-kv dt { font-size: 11px; color: var(--qs-dim); }
+.qs-kv dd { margin: 0; font-size: 12px; word-break: break-word; }
+
+.qs-table { width: 100%; border-collapse: collapse; margin: 0 0 12px; font-size: 12px; }
+.qs-table th,
+.qs-table td {
+  border: 1px solid var(--qs-line);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  white-space: normal;
+}
+.qs-table th {
+  background: var(--qs-faint);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .1em;
+  color: #5A5449;
+  white-space: nowrap;
+}
+.qs-table th.num,
+.qs-table td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.qs-totals {
+  width: min(340px, 100%);
+  margin: 0 0 16px auto;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.qs-totals td { padding: 7px 10px; border-bottom: 1px solid var(--qs-line); }
+.qs-totals td:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.qs-totals tr.strong td { font-weight: 700; font-size: 13.5px; }
+.qs-totals tr.strong:last-child td { border-bottom: 1.5px solid var(--qs-ink); }
+
+.qs-terms { border: 1px solid var(--qs-line); padding: 12px 14px 10px; margin: 0 0 14px; }
+.qs-terms ul { margin: 0; padding-left: 16px; display: grid; gap: 3px; font-size: 12px; }
+.qs-note { margin: 0; font-size: 11px; line-height: 1.6; color: #5A5449; }
+.qs-foot {
+  margin-top: 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--qs-ink);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 10px;
+  letter-spacing: .14em;
+  color: var(--qs-dim);
+}
+
+/* 행의 「견적서 출력」 버튼 열 */
+.quote-print-cell { white-space: nowrap; }
+.quote-print-cell button { padding: 6px 10px; font-size: 11.5px; white-space: nowrap; }
+.quote-print-note { font-size: 12px; color: var(--dim); margin: 8px 2px 0; line-height: 1.6; }
+
+@media (max-width: 640px) {
+  .quote-sheet { padding: 22px 18px 20px; }
+  .qs-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .qs-doc-title { text-align: left; }
+  .qs-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .qs-meta-row:nth-child(2) { border-right: 0; }
+  .qs-meta-row:nth-child(-n+2) { border-bottom: 1px solid var(--qs-line); }
+  .qs-parties { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* ---- 인쇄 / PDF 저장: 견적서 한 장만 A4 세로로 ---- */
+@page { size: A4 portrait; margin: 14mm; }
+@media print {
+  html, body { background: #fff !important; color: #000 !important; }
+  body.quote-sheet-open > * { display: none !important; }
+  body.quote-sheet-open > #quoteSheetModal {
+    display: block !important;
+    position: static;
+    inset: auto;
+    padding: 0;
+    overflow: visible;
+    background: #fff;
+  }
+  #quoteSheetModal .quote-sheet-toolbar { display: none !important; }
+  .quote-sheet-frame { max-width: none; width: 100%; }
+  .quote-sheet {
+    background: #fff !important;
+    color: var(--qs-ink) !important;
+    border: 0;
+    border-top: 2px solid var(--qs-gold);
+    border-radius: 0;
+    padding: 0;
+    font-size: 11.5px;
+  }
+  .qs-table th { background: #fff !important; }
+  .qs-table, .qs-totals, .qs-totals tr, .qs-card, .qs-terms, .qs-meta, .qs-parties, .qs-foot {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  .quote-sheet a { color: inherit; text-decoration: none; }
+  .quote-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}

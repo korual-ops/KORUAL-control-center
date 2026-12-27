@@ -25,6 +25,8 @@ import { shopifyStatusView } from './shopify-model.js';
 import { cafe24StoreView } from './cafe24-model.js';
 import { marketSnapshotsView } from './market-model.js';
 import { restockWaitlistView } from './restock-model.js';
+import { buildQuoteSheet } from './quote-print-model.js';
+import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
 
 (function () {
   "use strict";
@@ -751,7 +753,7 @@ import { restockWaitlistView } from './restock-model.js';
     if (!quotes || !quotes.length) {
       var emptyTr = document.createElement("tr");
       var emptyTd = document.createElement("td");
-      emptyTd.colSpan = canReplyQuotes ? 6 : 5;
+      emptyTd.colSpan = canReplyQuotes ? 7 : 6;
       emptyTd.className = "empty";
       emptyTd.textContent = "대기 중인 견적이 없습니다.";
       emptyTr.appendChild(emptyTd);
@@ -766,6 +768,23 @@ import { restockWaitlistView } from './restock-model.js';
       tr.appendChild(cellNode(q.quantity == null ? "" : num(q.quantity)));
       tr.appendChild(cellNode(q.total_amount == null ? "" : won(q.total_amount)));
       tr.appendChild(cellNode(STATUS[q.status] || q.status || ""));
+      /* 견적서 원클릭 출력(2026-12-27) — 행의 스냅샷 값으로 KORUAL B2B 견적서를 만들어
+       * 모달을 연다. 인쇄/PDF 저장은 모달 툴바의 버튼이 window.print()를 부른다. */
+      var printCell = document.createElement("td");
+      printCell.className = "quote-print-cell";
+      var printButton = document.createElement("button");
+      printButton.type = "button";
+      printButton.className = "ghost";
+      printButton.textContent = "견적서 출력";
+      printButton.setAttribute("aria-label", (q.request_code || q.company || "견적") + " 견적서 출력");
+      printButton.addEventListener("click", function () {
+        var sheet = buildQuoteSheet(q);
+        if (!sheet || !openQuoteSheet(document, window, sheet)) {
+          setQuoteAction("견적서를 열지 못했습니다(견적번호 또는 화면 요소를 확인해 주세요).", "bad");
+        }
+      });
+      printCell.appendChild(printButton);
+      tr.appendChild(printCell);
       if (canReplyQuotes) {
         var actionCell = document.createElement("td");
         actionCell.className = "quote-reply-cell";
@@ -950,6 +969,8 @@ import { restockWaitlistView } from './restock-model.js';
     setStateNode("#autoBffState, #systemBffState", "연결됨", "ok");
     var role = String((capabilities && capabilities.role) || (user && user.role) || "").toUpperCase();
     canReplyQuotes = role === "ADMIN";
+    // 견적서 모달의 닫기·바깥 클릭·Esc·「인쇄 / PDF 저장」 → window.print() 연결.
+    bindQuoteSheet(document, window);
     var replyHead = $("#quoteReplyHead");
     if (replyHead) replyHead.hidden = !canReplyQuotes;
     setText("#whoami", (user.display_name || user.username || "") + "님");

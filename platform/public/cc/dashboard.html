@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/cc/style.css">
 <link rel="stylesheet" href="/cc/pipeline.css">
 <link rel="stylesheet" href="/cc/menu.css">
+<link rel="stylesheet" href="/cc/quote-print.css">
 </head>
 <body class="wide">
 <header class="top">
@@ -144,11 +145,12 @@
         <h2>대기 견적 · B2B 견적·정산</h2>
         <div class="panel scroll">
           <table>
-            <thead><tr><th>접수일</th><th>호텔/업체</th><th>수량</th><th>금액</th><th>상태</th><th id="quoteReplyHead" hidden>회신</th></tr></thead>
+            <thead><tr><th>접수일</th><th>호텔/업체</th><th>수량</th><th>금액</th><th>상태</th><th id="quotePrintHead">견적서</th><th id="quoteReplyHead" hidden>회신</th></tr></thead>
             <tbody id="recentQuotes"></tbody>
           </table>
         </div>
         <p class="quote-action" id="quoteActionStatus" role="status" aria-live="polite"></p>
+        <p class="quote-print-note" id="quotePrintNote">각 행의 「견적서 출력」을 누르면 KORUAL B2B 견적서가 열리고, 「인쇄 / PDF 저장」으로 인쇄하거나 PDF로 저장할 수 있습니다. 금액·조건은 접수 때 저장된 견적 스냅샷이고, 발급 정보는 공개 상품 페이지의 사업자 표기와 같은 값입니다. 입금 계좌는 아직 확정 전이라 견적서에 ‘미기재’로 표시됩니다.</p>
       </section>
 
       <section class="cat-block" data-item="inventory">
@@ -557,6 +559,21 @@
   <span>KORUAL CONTROL CENTER · 운영자 BFF(세션 인증)</span>
   <span>2분마다 자동 갱신</span>
 </footer>
+
+<!-- B2B 견적서 원클릭 출력(2026-12-27): 대기 견적 표의 「견적서 출력」이 이 모달을 연다.
+     「인쇄 / PDF 저장」은 window.print() 한 번. 인쇄(@media print)에서는 body.quote-sheet-open일 때
+     이 모달(#quoteSheetModal)만 A4 세로로 출력하고 헤더·메뉴·툴바·버튼은 숨긴다(quote-print.css). -->
+<div class="quote-sheet-modal" id="quoteSheetModal" role="dialog" aria-modal="true" aria-labelledby="quoteSheetTitle" hidden>
+  <div class="quote-sheet-frame">
+    <div class="quote-sheet-toolbar" role="group" aria-label="견적서 출력 도구">
+      <h2 class="quote-sheet-heading" id="quoteSheetTitle">KORUAL B2B 견적서</h2>
+      <span class="quote-sheet-status" id="quoteSheetStatus" role="status" aria-live="polite"></span>
+      <button type="button" class="ghost" id="quoteSheetPrint">인쇄 / PDF 저장</button>
+      <button type="button" class="ghost" id="quoteSheetClose">닫기</button>
+    </div>
+    <article class="quote-sheet" id="quoteSheet" aria-label="KORUAL B2B 견적서"></article>
+  </div>
+</div>
 
 <script src="/cc/config.js"></script>
 <script type="module" src="/cc/app.js"></script>

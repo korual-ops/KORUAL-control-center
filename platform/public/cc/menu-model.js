@@ -44,7 +44,7 @@ export const CATEGORIES = Object.freeze([
     items: Object.freeze([
       Object.freeze({ key: 'pipeline', label: '채널별 주문·출고', state: 'live', source: '운영시트 Orders 전체 · Inventory 품절·부족' }),
       Object.freeze({ key: 'invoice', label: '송장 출력·등록', state: 'live', source: '운영자 BFF automation/updateRecord — Orders.송장번호' }),
-      Object.freeze({ key: 'quotes', label: 'B2B 견적·정산', state: 'live', source: 'public.b2b_quote_requests — GET·PATCH /api/operator/b2b-quotes' }),
+      Object.freeze({ key: 'quotes', label: 'B2B 견적·정산', state: 'live', source: 'public.b2b_quote_requests — GET·PATCH /api/operator/b2b-quotes · 행의 「견적서 출력」으로 KORUAL B2B 견적서 인쇄·PDF 저장(quote-print-model.js·quote-sheet.js, 2026-12-27)' }),
       Object.freeze({ key: 'inventory', label: 'SKU 재고·품절', state: 'live', source: '운영시트 summary — 품절·부족 SKU 수' }),
       Object.freeze({ key: 'restock-waitlist', label: '재입고 알림 대기', state: 'partial', source: 'Supabase restock_waitlist → POST /api/restock-waitlist(상품 페이지 품절 SKU 3종 신청)·GET /api/operator/restock-waitlist(ADMIN·MANAGER, 연락처 마스킹) — 마이그레이션 20261227_restock_waitlist_v1.sql 운영 적용·플래그 KORUAL_RESTOCK_WAITLIST_ENABLED 켜짐 후 표시' }),
       Object.freeze({ key: 'recent-orders', label: '최근 주문', state: 'live', source: '운영시트 summary — 최근 주문 10건' }),
