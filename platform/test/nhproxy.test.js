@@ -9,6 +9,8 @@
  *      upstream의 상태코드와 본문을 그대로 돌려준다.
  *   4) 통신 오류는 502, 타임아웃(기본 20초)은 504. 응답·본문 어디에도 키·토큰·요청 본문을 싣지 않는다.
  *   5) 64KB를 넘는 본문은 413. 메서드는 POST만(아니면 405).
+ *   6) `?env=`는 upstream 호스트 선택. 없거나 `live`면 api.nhplug.com:8443(운영),
+ *      `mock`이면 moapi.nhplug.com:8443(모의투자). 그 외 값(대소문자 변형 포함)은 400 INVALID_ENV.
  *
  * 실제 네트워크 호출은 하지 않는다 — https transport는 전부 fake로 주입한다.
  */
@@ -23,8 +25,11 @@ import express from 'express';
 import handlerDefault, {
   createNhProxyHandler,
   validateUpstreamPath,
+  resolveUpstreamHost,
   UPSTREAM_PROTOCOL,
   UPSTREAM_HOST,
+  UPSTREAM_MOCK_HOST,
+  UPSTREAM_HOSTS,
   UPSTREAM_PORT,
   ALLOWED_PATH_PREFIXES,
   MAX_PATH_LENGTH,
@@ -108,11 +113,26 @@ async function invoke(options, reqOverrides) {
 test('nhproxy constants: upstream api.nhplug.com:8443, 3 prefix whitelist, 200자·64KB·20초', () => {
   assert.equal(UPSTREAM_PROTOCOL, 'https:');
   assert.equal(UPSTREAM_HOST, 'api.nhplug.com');
+  assert.equal(UPSTREAM_MOCK_HOST, 'moapi.nhplug.com');
+  assert.deepEqual(UPSTREAM_HOSTS, { live: 'api.nhplug.com', mock: 'moapi.nhplug.com' });
   assert.equal(UPSTREAM_PORT, 8443);
   assert.deepEqual([...ALLOWED_PATH_PREFIXES], ['/oauth2/', '/n2/', '/krstock/']);
   assert.equal(MAX_PATH_LENGTH, 200);
   assert.equal(MAX_BODY_BYTES, 64 * 1024);
   assert.equal(UPSTREAM_TIMEOUT_MS, 20000);
+});
+
+test('resolveUpstreamHost: absent/live is the live host, mock is moapi, anything else is null', () => {
+  assert.equal(resolveUpstreamHost(undefined), 'api.nhplug.com');
+  assert.equal(resolveUpstreamHost('live'), 'api.nhplug.com');
+  assert.equal(resolveUpstreamHost('mock'), 'moapi.nhplug.com');
+  const refused = [
+    '', 'MOCK', 'Mock', 'LIVE', 'Live', ' mock', 'mock ', 'prod', 'demo', 'moapi',
+    'toString', '__proto__', 'moapi.nhplug.com', null, 0, 123, true, ['mock'], { mock: true }
+  ];
+  for (const bad of refused) {
+    assert.equal(resolveUpstreamHost(bad), null, JSON.stringify(bad));
+  }
 });
 
 test('validateUpstreamPath: whitelisted prefixes pass, everything else is refused', () => {
@@ -255,6 +275,87 @@ test('without authorization the upstream request carries no Authorization header
   const res = await invoke({ env: ENV, transport }, { headers: { 'x-proxy-key': KEY } });
   assert.equal(res.statusCode, 200);
   assert.equal('Authorization' in transport.calls[0].options.headers, false);
+});
+
+/* ---- env 호스트 선택 (운영 api / 모의투자 moapi) ------------------------------ */
+
+test('env=mock forwards to moapi.nhplug.com:8443 and env=live or absent to api.nhplug.com:8443', async () => {
+  const transport = fakeTransport({ statusCode: 200, chunks: ['{"ok":true}'] });
+
+  const mock = await invoke({ env: ENV, transport }, { query: { path: '/n2/acctinfo', env: 'mock' } });
+  assert.equal(mock.statusCode, 200);
+  assert.equal(mock.body, '{"ok":true}');
+  assert.equal(transport.calls[0].options.hostname, 'moapi.nhplug.com');
+  assert.equal(transport.calls[0].options.port, 8443);
+  assert.equal(transport.calls[0].options.protocol, 'https:');
+  assert.equal(transport.calls[0].options.path, '/n2/acctinfo');
+  assert.equal(transport.calls[0].options.headers.Authorization, TOKEN);
+
+  const live = await invoke({ env: ENV, transport }, { query: { path: '/n2/acctinfo', env: 'live' } });
+  assert.equal(live.statusCode, 200);
+  assert.equal(transport.calls[1].options.hostname, 'api.nhplug.com');
+  assert.equal(transport.calls[1].options.port, 8443);
+
+  const absent = await invoke({ env: ENV, transport }, { query: { path: '/n2/acctinfo' } });
+  assert.equal(absent.statusCode, 200);
+  assert.equal(transport.calls[2].options.hostname, 'api.nhplug.com');
+
+  // 응답 형식은 env와 무관하게 같다(호스트가 응답에 드러나지 않는다).
+  assert.equal(JSON.stringify(mock.body).includes('moapi'), false);
+  assert.equal(transport.calls.length, 3);
+});
+
+test('an unknown or malformed env answers 400 INVALID_ENV and never reaches upstream', async () => {
+  const transport = fakeTransport({ statusCode: 200, chunks: ['{}'] });
+  const badEnvs = ['', 'MOCK', 'Mock', 'LIVE', 'Live', 'prod', 'demo', 'mock ', ' moapi', null, 0, 123, {}, ['x', 'live']];
+  for (const env of badEnvs) {
+    const res = await invoke({ env: ENV, transport }, { query: { path: '/n2/acctinfo', env } });
+    assert.equal(res.statusCode, 400, JSON.stringify(env));
+    assert.deepEqual(res.body, { error: 'INVALID_ENV' }, JSON.stringify(env));
+  }
+  // 경로 게이트가 env보다 먼저다 — 경로도 틀리면 INVALID_PATH.
+  const bothBad = await invoke({ env: ENV, transport }, { query: { path: '/v1/accounts', env: 'prod' } });
+  assert.equal(bothBad.statusCode, 400);
+  assert.deepEqual(bothBad.body, { error: 'INVALID_PATH' });
+  assert.equal(transport.calls.length, 0);
+});
+
+test('env from raw req.url, array query values, and non-string array entries', async () => {
+  const transport = fakeTransport({ statusCode: 200, chunks: ['{}'] });
+
+  const fromUrl = await invoke({ env: ENV, transport }, {
+    query: undefined,
+    url: '/api/nhproxy?path=%2Fn2%2Facctinfo&env=mock'
+  });
+  assert.equal(fromUrl.statusCode, 200);
+  assert.equal(transport.calls[0].options.hostname, 'moapi.nhplug.com');
+
+  const urlLive = await invoke({ env: ENV, transport }, {
+    query: undefined,
+    url: '/api/nhproxy?path=%2Fn2%2Facctinfo&env=live'
+  });
+  assert.equal(urlLive.statusCode, 200);
+  assert.equal(transport.calls[1].options.hostname, 'api.nhplug.com');
+
+  const urlBad = await invoke({ env: ENV, transport }, {
+    query: undefined,
+    url: '/api/nhproxy?path=%2Fn2%2Facctinfo&env=MOCK'
+  });
+  assert.equal(urlBad.statusCode, 400);
+  assert.deepEqual(urlBad.body, { error: 'INVALID_ENV' });
+
+  const noQuery = await invoke({ env: ENV, transport }, { query: undefined, url: '/api/nhproxy' });
+  assert.equal(noQuery.statusCode, 400);
+  assert.deepEqual(noQuery.body, { error: 'INVALID_PATH' });
+
+  const arrMock = await invoke({ env: ENV, transport }, { query: { path: '/n2/acctinfo', env: ['mock', 'live'] } });
+  assert.equal(arrMock.statusCode, 200);
+  assert.equal(transport.calls[2].options.hostname, 'moapi.nhplug.com');
+
+  const arrNonString = await invoke({ env: ENV, transport }, { query: { path: '/n2/acctinfo', env: [123] } });
+  assert.equal(arrNonString.statusCode, 400);
+  assert.deepEqual(arrNonString.body, { error: 'INVALID_ENV' });
+  assert.equal(transport.calls.length, 3);
 });
 
 test('express query parser forms: first array value, and raw req.url when req.query is absent', async () => {
@@ -414,6 +515,25 @@ test('express wiring: express.raw hands the untouched body to upstream, errors s
     assert.equal(noBody.status, 200);
     assert.equal(transport.calls[1].body, '');
 
+    // env=mock은 같은 본문·게이트로 moapi 호스트에만 닿는다.
+    const mock = await fetch(`${base}/api/nhproxy?path=${encodeURIComponent('/n2/acctinfo')}&env=mock`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-proxy-key': KEY },
+      body: '{}'
+    });
+    assert.equal(mock.status, 200);
+    assert.equal(transport.calls[2].options.hostname, 'moapi.nhplug.com');
+
+    // env가 모르는 값이면 본문 검사·upstream 호출 없이 400.
+    const badEnv = await fetch(`${base}/api/nhproxy?path=${encodeURIComponent('/n2/acctinfo')}&env=prod`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-proxy-key': KEY },
+      body: '{}'
+    });
+    assert.equal(badEnv.status, 400);
+    assert.deepEqual(await badEnv.json(), { error: 'INVALID_ENV' });
+    assert.equal(transport.calls.length, 3);
+
     const tooLarge = await fetch(`${base}/api/nhproxy?path=${encodeURIComponent('/n2/acctinfo')}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-proxy-key': KEY },
@@ -421,7 +541,7 @@ test('express wiring: express.raw hands the untouched body to upstream, errors s
     });
     assert.equal(tooLarge.status, 413);
     assert.deepEqual(await tooLarge.json(), { error: 'BODY_TOO_LARGE' });
-    assert.equal(transport.calls.length, 2);
+    assert.equal(transport.calls.length, 3);
 
     const wrongKey = await fetch(`${base}/api/nhproxy?path=${encodeURIComponent('/n2/acctinfo')}`, {
       method: 'POST',
