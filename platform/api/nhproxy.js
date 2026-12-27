@@ -10,6 +10,9 @@
  *   - 요청 헤더 x-proxy-key가 NH_PROXY_KEY와 같아야 통과(다르거나 없으면 401).
  *   - upstream 경로는 `/oauth2/`, `/n2/`, `/krstock/` 프리픽스만 허용하고
  *     `/`로 시작하지 않거나 `..`가 있거나 200자를 넘으면 400.
+ *   - `?env=`는 upstream 호스트 선택: 없거나 `live`면 운영(api.nhplug.com:8443),
+ *     `mock`이면 모의투자(moapi.nhplug.com:8443). 그 외 값(대소문자 변형 포함)은
+ *     400 INVALID_ENV. 모의투자 계좌(계좌유형 03)는 moapi 호스트에서만 조회된다.
  *   - 본문은 64KB 이하 JSON 원문만 그대로 넘긴다(넘으면 413).
  *   - 메서드는 POST만(아니면 405).
  *
@@ -26,6 +29,8 @@ import crypto from 'node:crypto';
 
 export const UPSTREAM_PROTOCOL = 'https:';
 export const UPSTREAM_HOST = 'api.nhplug.com';
+export const UPSTREAM_MOCK_HOST = 'moapi.nhplug.com';
+export const UPSTREAM_HOSTS = Object.freeze({ live: UPSTREAM_HOST, mock: UPSTREAM_MOCK_HOST });
 export const UPSTREAM_PORT = 8443;
 export const ALLOWED_PATH_PREFIXES = Object.freeze(['/oauth2/', '/n2/', '/krstock/']);
 export const MAX_PATH_LENGTH = 200;
@@ -50,6 +55,16 @@ export function validateUpstreamPath(value) {
   return ALLOWED_PATH_PREFIXES.some((prefix) => value.startsWith(prefix));
 }
 
+/**
+ * `?env=` 값 → upstream 호스트. 없거나 `live`면 운영, `mock`이면 모의투자.
+ * 그 외(대소문자 변형·빈 문자열·문자열이 아닌 값 포함)는 null — 호출부가 400으로 끊는다.
+ */
+export function resolveUpstreamHost(value) {
+  if (value === undefined) return UPSTREAM_HOST;
+  if (typeof value === 'string' && Object.hasOwn(UPSTREAM_HOSTS, value)) return UPSTREAM_HOSTS[value];
+  return null;
+}
+
 function firstString(value) {
   if (Array.isArray(value)) return typeof value[0] === 'string' ? value[0] : undefined;
   return typeof value === 'string' ? value : undefined;
@@ -64,6 +79,19 @@ function requestedPath(req) {
   const mark = url.indexOf('?');
   if (mark < 0) return undefined;
   const value = new URLSearchParams(url.slice(mark + 1)).get('path');
+  return value === null ? undefined : value;
+}
+
+/** `?env=` 값. 없다고 보면 undefined — 배열은 첫 문자열, 그 밖의 비문자열 값은 그대로 돌려 400으로 보낸다. */
+function requestedEnv(req) {
+  if (req && req.query && typeof req.query === 'object' && req.query.env !== undefined) {
+    const value = firstString(req.query.env);
+    return value === undefined ? req.query.env : value;
+  }
+  const url = req && typeof req.url === 'string' ? req.url : '';
+  const mark = url.indexOf('?');
+  if (mark < 0) return undefined;
+  const value = new URLSearchParams(url.slice(mark + 1)).get('env');
   return value === null ? undefined : value;
 }
 
@@ -108,7 +136,7 @@ function callUpstream(input) {
     try {
       upstreamReq = input.transport.request({
         protocol: UPSTREAM_PROTOCOL,
-        hostname: UPSTREAM_HOST,
+        hostname: input.hostname,
         port: UPSTREAM_PORT,
         method: 'POST',
         path: input.path,
@@ -170,6 +198,9 @@ export function createNhProxyHandler(options) {
     const upstreamPath = requestedPath(req);
     if (!validateUpstreamPath(upstreamPath)) return res.status(400).json({ error: 'INVALID_PATH' });
 
+    const upstreamHost = resolveUpstreamHost(requestedEnv(req));
+    if (!upstreamHost) return res.status(400).json({ error: 'INVALID_ENV' });
+
     const rawBody = rawRequestBody(req);
     const bodyBytes = Buffer.byteLength(rawBody, 'utf8');
     if (bodyBytes > MAX_BODY_BYTES) return res.status(413).json({ error: 'BODY_TOO_LARGE' });
@@ -184,6 +215,7 @@ export function createNhProxyHandler(options) {
 
     const result = await callUpstream({
       transport: transport,
+      hostname: upstreamHost,
       timeoutMs: timeoutMs,
       path: upstreamPath,
       headers: headers,

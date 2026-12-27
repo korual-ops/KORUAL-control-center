@@ -3,6 +3,7 @@
  * 여기서는 upstream으로 나가는 요청이 하나도 없어야 한다(모두 401/400/405/413에서
  * 끝난다). 실제 중계·오류 처리는 platform/test/nhproxy.test.js가 fake transport로 고정한다.
  * 64KB를 넘는 본문이 413 JSON으로 끊기는지가 server.js의 express.raw + 오류 핸들러 배선을 본다.
+ * 모르는 env(대소문자 변형 포함)가 upstream 호출 없이 400 INVALID_ENV로 끝나는지도 본다.
  */
 
 import assert from 'node:assert/strict';
@@ -65,6 +66,27 @@ test('/api/nhproxy: a path outside the whitelist is 400', async () => {
   });
   assert.equal(result.status, 400);
   assert.deepEqual(result.body, { error: 'INVALID_PATH' });
+});
+
+test('/api/nhproxy: an unknown env is 400 INVALID_ENV and never reaches upstream', async () => {
+  for (const env of ['prod', 'MOCK', 'Live']) {
+    const result = await request(PROXY + '&env=' + encodeURIComponent(env), {
+      method: 'POST',
+      headers: { 'x-proxy-key': 'route-test-proxy-key', 'content-type': 'application/json' },
+      body: '{}'
+    });
+    assert.equal(result.status, 400, env);
+    assert.deepEqual(result.body, { error: 'INVALID_ENV' }, env);
+  }
+
+  // 경로 게이트가 먼저다.
+  const badPath = await request('/api/nhproxy?path=' + encodeURIComponent('/v1/accounts') + '&env=prod', {
+    method: 'POST',
+    headers: { 'x-proxy-key': 'route-test-proxy-key', 'content-type': 'application/json' },
+    body: '{}'
+  });
+  assert.equal(badPath.status, 400);
+  assert.deepEqual(badPath.body, { error: 'INVALID_PATH' });
 });
 
 test('/api/nhproxy: a body above 64KB is 413 JSON from the raw parser, never reaching upstream', async () => {

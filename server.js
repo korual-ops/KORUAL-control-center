@@ -321,8 +321,9 @@ app.all('/api/restock-waitlist', (req, res) => restockWaitlistEndpoint.handle(re
 // 견적 조회(동일 출처). platform/api/quote.js가 Vercel 함수이자 이 라우트의 본체다.
 app.all('/api/quote', (req, res) => quoteEndpoint(req, res));
 
-// NH투자증권 나무 플러그 Open API 중계(POST /api/nhproxy?path=/n2/...).
+// NH투자증권 나무 플러그 Open API 중계(POST /api/nhproxy?path=/n2/...&env=live|mock).
 // 이 환경은 api.nhplug.com:8443 outbound가 막혀 있어 Vercel이 대신 호출한다.
+// env=mock이면 모의투자(moapi.nhplug.com:8443), 없거나 live면 운영(api.nhplug.com:8443).
 // x-proxy-key(NH_PROXY_KEY)가 맞을 때만 통과하는 좁은 프록시 — 핸들러는 platform/api/nhproxy.js.
 const nhProxyEndpoint = createNhProxyHandler({ env: process.env });
 app.all('/api/nhproxy', (req, res) => {
