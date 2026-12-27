@@ -4,6 +4,7 @@
  * 끝난다). 실제 중계·오류 처리는 platform/test/nhproxy.test.js가 fake transport로 고정한다.
  * 64KB를 넘는 본문이 413 JSON으로 끊기는지가 server.js의 express.raw + 오류 핸들러 배선을 본다.
  * 모르는 env(대소문자 변형 포함)가 upstream 호출 없이 400 INVALID_ENV로 끝나는지도 본다.
+ * 모르는 fmt(대소문자 변형·빈 문자열·중복 배열 포함)가 400 INVALID_FMT로 끝나는지도 본다.
  */
 
 import assert from 'node:assert/strict';
@@ -87,6 +88,36 @@ test('/api/nhproxy: an unknown env is 400 INVALID_ENV and never reaches upstream
   });
   assert.equal(badPath.status, 400);
   assert.deepEqual(badPath.body, { error: 'INVALID_PATH' });
+});
+
+test('/api/nhproxy: an unknown fmt is 400 INVALID_FMT and never reaches upstream', async () => {
+  for (const fmt of ['FORM', 'Form', 'urlencoded', '']) {
+    const result = await request(PROXY + '&fmt=' + encodeURIComponent(fmt), {
+      method: 'POST',
+      headers: { 'x-proxy-key': 'route-test-proxy-key', 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'grant_type=client_credentials'
+    });
+    assert.equal(result.status, 400, fmt);
+    assert.deepEqual(result.body, { error: 'INVALID_FMT' }, fmt);
+  }
+
+  // 중복 fmt 배열도 400 INVALID_FMT.
+  const repeated = await request(PROXY + '&fmt=form&fmt=form', {
+    method: 'POST',
+    headers: { 'x-proxy-key': 'route-test-proxy-key', 'content-type': 'application/x-www-form-urlencoded' },
+    body: 'grant_type=client_credentials'
+  });
+  assert.equal(repeated.status, 400);
+  assert.deepEqual(repeated.body, { error: 'INVALID_FMT' });
+
+  // env 검사가 fmt보다 먼저다.
+  const badEnv = await request(PROXY + '&env=prod&fmt=bad', {
+    method: 'POST',
+    headers: { 'x-proxy-key': 'route-test-proxy-key', 'content-type': 'application/json' },
+    body: '{}'
+  });
+  assert.equal(badEnv.status, 400);
+  assert.deepEqual(badEnv.body, { error: 'INVALID_ENV' });
 });
 
 test('/api/nhproxy: a body above 64KB is 413 JSON from the raw parser, never reaching upstream', async () => {

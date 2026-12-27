@@ -13,7 +13,11 @@
  *   - `?env=`는 upstream 호스트 선택: 없거나 `live`면 운영(api.nhplug.com:8443),
  *     `mock`이면 모의투자(moapi.nhplug.com:8443). 그 외 값(대소문자 변형 포함)은
  *     400 INVALID_ENV. 모의투자 계좌(계좌유형 03)는 moapi 호스트에서만 조회된다.
- *   - 본문은 64KB 이하 JSON 원문만 그대로 넘긴다(넘으면 413).
+ *   - `?fmt=`는 upstream Content-Type 선택: 없거나 `json`이면 application/json(기본),
+ *     `form`이면 application/x-www-form-urlencoded(Accept는 application/json 그대로).
+ *     NH투자증권 접근토큰 발급(POST /oauth2/token)은 form만 받는다. 그 외 값
+ *     (대소문자 변형·빈 문자열·배열/객체 등)은 400 INVALID_FMT. env와 독립이다.
+ *   - 본문은 64KB 이하 원문만 그대로 넘긴다(넘으면 413).
  *   - 메서드는 POST만(아니면 405).
  *
  * 응답: upstream의 상태코드와 본문을 그대로, Content-Type: application/json으로
@@ -31,6 +35,10 @@ export const UPSTREAM_PROTOCOL = 'https:';
 export const UPSTREAM_HOST = 'api.nhplug.com';
 export const UPSTREAM_MOCK_HOST = 'moapi.nhplug.com';
 export const UPSTREAM_HOSTS = Object.freeze({ live: UPSTREAM_HOST, mock: UPSTREAM_MOCK_HOST });
+export const UPSTREAM_CONTENT_TYPES = Object.freeze({
+  json: 'application/json',
+  form: 'application/x-www-form-urlencoded'
+});
 export const UPSTREAM_PORT = 8443;
 export const ALLOWED_PATH_PREFIXES = Object.freeze(['/oauth2/', '/n2/', '/krstock/']);
 export const MAX_PATH_LENGTH = 200;
@@ -65,6 +73,17 @@ export function resolveUpstreamHost(value) {
   return null;
 }
 
+/**
+ * `?fmt=` 값 → upstream Content-Type. 없거나 `json`이면 application/json,
+ * `form`이면 application/x-www-form-urlencoded.
+ * 그 외(대소문자 변형·빈 문자열·문자열이 아닌 값 포함)는 null — 호출부가 400으로 끊는다.
+ */
+export function resolveUpstreamContentType(value) {
+  if (value === undefined) return UPSTREAM_CONTENT_TYPES.json;
+  if (typeof value === 'string' && Object.hasOwn(UPSTREAM_CONTENT_TYPES, value)) return UPSTREAM_CONTENT_TYPES[value];
+  return null;
+}
+
 function firstString(value) {
   if (Array.isArray(value)) return typeof value[0] === 'string' ? value[0] : undefined;
   return typeof value === 'string' ? value : undefined;
@@ -92,6 +111,21 @@ function requestedEnv(req) {
   const mark = url.indexOf('?');
   if (mark < 0) return undefined;
   const value = new URLSearchParams(url.slice(mark + 1)).get('env');
+  return value === null ? undefined : value;
+}
+
+/**
+ * `?fmt=` 값. 없다고 보면 undefined. Express가 배열·객체로 준 값은 그대로 돌려
+ * 400으로 보낸다(env와 달리 배열의 첫 값을 쓰지 않는다).
+ */
+function requestedFmt(req) {
+  if (req && req.query && typeof req.query === 'object' && req.query.fmt !== undefined) {
+    return req.query.fmt;
+  }
+  const url = req && typeof req.url === 'string' ? req.url : '';
+  const mark = url.indexOf('?');
+  if (mark < 0) return undefined;
+  const value = new URLSearchParams(url.slice(mark + 1)).get('fmt');
   return value === null ? undefined : value;
 }
 
@@ -201,12 +235,15 @@ export function createNhProxyHandler(options) {
     const upstreamHost = resolveUpstreamHost(requestedEnv(req));
     if (!upstreamHost) return res.status(400).json({ error: 'INVALID_ENV' });
 
+    const contentType = resolveUpstreamContentType(requestedFmt(req));
+    if (!contentType) return res.status(400).json({ error: 'INVALID_FMT' });
+
     const rawBody = rawRequestBody(req);
     const bodyBytes = Buffer.byteLength(rawBody, 'utf8');
     if (bodyBytes > MAX_BODY_BYTES) return res.status(413).json({ error: 'BODY_TOO_LARGE' });
 
     const headers = {
-      'Content-Type': 'application/json',
+      'Content-Type': contentType,
       Accept: 'application/json',
       'Content-Length': String(bodyBytes)
     };
