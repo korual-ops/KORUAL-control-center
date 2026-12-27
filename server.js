@@ -15,12 +15,21 @@ import { loadMarketSnapshotsView } from './platform/lib/market-snapshots.mjs';
 import { loadRestockWaitlistView } from './platform/lib/restock-waitlist.mjs';
 import { createB2BQuoteHandler } from './platform/api/b2b-quote.js';
 import { createRestockWaitlistHandler } from './platform/api/restock-waitlist.js';
+import { createNhProxyHandler, MAX_BODY_BYTES as NH_PROXY_MAX_BODY_BYTES } from './platform/api/nhproxy.js';
 import { createCatalogFeedHandler } from './platform/api/catalog/feed.js';
 import quoteEndpoint from './platform/api/quote.js';
 import { createMemoryIdempotencyStore, createSupabaseIdempotencyStore } from './platform/lib/idempotency-store.mjs';
 import { idempotency } from './platform/lib/idempotency-middleware.mjs';
 
 const app = express();
+// NH 나무 플러그 중계(/api/nhproxy)는 본문을 JSON으로 파싱하지 않고 원문 그대로
+// upstream에 넘긴다. express.json보다 먼저 붙어야 원문 Buffer가 남고(express.json은
+// 이미 읽은 본문을 건드리지 않는다), 64KB 상한을 넘는 본문은 여기서 413 JSON으로 끊는다.
+app.use('/api/nhproxy', express.raw({ type: () => true, limit: NH_PROXY_MAX_BODY_BYTES }));
+app.use('/api/nhproxy', (err, _req, res, next) => {
+  if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'BODY_TOO_LARGE' });
+  return next(err);
+});
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use(express.static('public'));
@@ -311,6 +320,16 @@ app.all('/api/restock-waitlist', (req, res) => restockWaitlistEndpoint.handle(re
 
 // 견적 조회(동일 출처). platform/api/quote.js가 Vercel 함수이자 이 라우트의 본체다.
 app.all('/api/quote', (req, res) => quoteEndpoint(req, res));
+
+// NH투자증권 나무 플러그 Open API 중계(POST /api/nhproxy?path=/n2/...).
+// 이 환경은 api.nhplug.com:8443 outbound가 막혀 있어 Vercel이 대신 호출한다.
+// x-proxy-key(NH_PROXY_KEY)가 맞을 때만 통과하는 좁은 프록시 — 핸들러는 platform/api/nhproxy.js.
+const nhProxyEndpoint = createNhProxyHandler({ env: process.env });
+app.all('/api/nhproxy', (req, res) => {
+  Promise.resolve(nhProxyEndpoint.handle(req, res)).catch(() => {
+    if (!res.headersSent) res.status(502).json({ error: 'UPSTREAM_ERROR' });
+  });
+});
 
 // 초안 06의 두 화면. 정적 파일이 platform/에 있고 이 호스트는 그 디렉터리를
 // 서비스하지 않으므로, 페이지만 직접 내보낸다. /operator/api는 아래 BFF가 맡는다.
