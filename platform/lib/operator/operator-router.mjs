@@ -26,6 +26,7 @@ import { operatorCatalog } from '../catalog.mjs';
 import { emptyPilotLogView } from '../pilot-log.mjs';
 import { emptyAuditLogView } from '../audit-log.mjs';
 import { emptyShopifyStatusView } from '../shopify-status.mjs';
+import { emptyMarketSnapshotsView } from '../market-snapshots.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SESSION_BODY_BYTES = 8 * 1024;
@@ -123,6 +124,8 @@ function publicUser(profile) {
  *                                                Hosts pass audit-log.mjs's loadAuditLogView; missing = empty list.
  * @param {Function} [options.loadShopifyStatus]  async () => Shopify 연동 현황 스냅샷 + 이유 코드.
  *                                                Hosts pass shopify-status.mjs's loadShopifyStatusView; missing = 숫자 없음.
+ * @param {Function} [options.loadMarketSnapshots] async () => 외부 자료 스냅샷 최근 7일 + 이유 코드.
+ *                                                Hosts pass market-snapshots.mjs's loadMarketSnapshotsView; missing = 빈 목록.
  */
 export function createOperatorRouter(options) {
   const config = options || {};
@@ -131,6 +134,7 @@ export function createOperatorRouter(options) {
   const loadPilotLog = typeof config.loadPilotLog === 'function' ? config.loadPilotLog : null;
   const loadAuditLog = typeof config.loadAuditLog === 'function' ? config.loadAuditLog : null;
   const loadShopifyStatus = typeof config.loadShopifyStatus === 'function' ? config.loadShopifyStatus : null;
+  const loadMarketSnapshots = typeof config.loadMarketSnapshots === 'function' ? config.loadMarketSnapshots : null;
   const env = config.env || process.env;
   const clock = config.now || function () { return Date.now(); };
   const gateway = config.gateway || callAutomationGateway;
@@ -588,6 +592,34 @@ export function createOperatorRouter(options) {
       if (log && typeof log.warn === 'function') log.warn('operator shopify status loader failed; serving empty status');
       return res.json(emptyShopifyStatusView('SHOPIFY_STATUS_UNAVAILABLE', clock()));
     }
+  });
+
+  /* 외부 자료·환율·공개 피드 상태 (2026-12-27) — Supabase `market_snapshots` 최근 7일.
+   * 워크스페이스 `work/collect_external.py`가 남긴 market_YYYY-MM-DD.json을
+   * `work/sync_market_snapshot.py`가 하루 한 행으로 upsert한다. 읽기 전용이고,
+   * 테이블·환경이 없거나 로더가 실패해도 빈 목록과 이유 코드로 답한다.
+   * 환율·공개 피드·X 집계는 운영 판단 보조라 GUEST는 막고 ADMIN·MANAGER만 읽는다. */
+  router.get('/market-snapshots', async function marketSnapshots(req, res) {
+    if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+      return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+    }
+    if (!loadMarketSnapshots) return res.json(emptyMarketSnapshotsView('MARKET_SNAPSHOTS_NOT_CONFIGURED', clock()));
+    try {
+      const payload = await loadMarketSnapshots();
+      if (!payload || typeof payload !== 'object' || payload.ok !== true) {
+        const reason = payload && typeof payload.reason === 'string' ? payload.reason : 'MARKET_SNAPSHOTS_UNAVAILABLE';
+        return res.json(emptyMarketSnapshotsView(reason, clock()));
+      }
+      return res.json(payload);
+    } catch (error) {
+      if (log && typeof log.warn === 'function') log.warn('operator market snapshots loader failed; serving empty list');
+      return res.json(emptyMarketSnapshotsView('MARKET_SNAPSHOTS_UNAVAILABLE', clock()));
+    }
+  });
+  // GET만 허용 — 다른 메서드는 같은 인증 파이프라인을 지난 뒤 405로 답한다.
+  router.all('/market-snapshots', function marketSnapshotsMethodNotAllowed(_req, res) {
+    res.set('Allow', 'GET');
+    return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED', allow: ['GET'] });
   });
 
   const QUOTE_COLUMNS = [

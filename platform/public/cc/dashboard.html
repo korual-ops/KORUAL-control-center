@@ -258,7 +258,7 @@
         <span class="cat-no">04</span>
         <div>
           <h1 class="cat-title">채널 · 마케팅</h1>
-          <p class="cat-desc">자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적, 와디즈 2027 펀딩·Cafe24 자사몰·Shopify 스토어 연동 현황</p>
+          <p class="cat-desc">자사몰·스마트스토어·그립 상품 상태, 쓰레드·쿠팡파트너스 실적, 외부 자료·환율·피드 상태, 와디즈 2027 펀딩·Cafe24 자사몰·Shopify 스토어 연동 현황</p>
         </div>
       </div>
 
@@ -343,6 +343,31 @@
           </table>
         </div>
         <p class="block-note" id="threadsNote">운영시트 Content 탭의 Threads 게시 행에서 집계합니다. 쿠팡파트너스 수익 데이터는 아직 연결되지 않았습니다.</p>
+      </section>
+
+      <section class="cat-block" data-item="market-snapshots">
+        <h2>외부 자료 · 환율 · 피드 상태</h2>
+        <div class="kpis">
+          <dl class="kpi"><dt>CNY→KRW 환율</dt><dd><span id="kpiMarketFx">—</span><span>원</span></dd></dl>
+          <dl class="kpi"><dt>X 공개 반응(중복 제거)</dt><dd><span id="kpiMarketXPosts">—</span><span>건</span></dd></dl>
+          <dl class="kpi"><dt>공개 피드 품절</dt><dd><span id="kpiMarketFeedSoldOut">—</span><span>개</span></dd></dl>
+        </div>
+        <div class="panel sub-panel">
+          <ul class="status-list">
+            <li><span>환율 출처</span><b id="marketFxSource" data-state="">—</b></li>
+            <li><span>수집 시각</span><b id="marketCollectedAt" data-state="">—</b></li>
+            <li><span>공개 피드 확인</span><b id="marketFeedChecked" data-state="">—</b></li>
+            <li><span>공개 피드 동기화</span><b id="marketFeedSynced" data-state="">—</b></li>
+            <li><span>X 검색어별 건수</span><b id="marketXQueries" data-state="">—</b></li>
+          </ul>
+        </div>
+        <div class="panel scroll sub-panel">
+          <table>
+            <thead><tr><th>수집일</th><th>CNY→KRW</th><th>X 중복 제거</th><th>공개 피드 품절</th><th>피드 확인</th></tr></thead>
+            <tbody id="marketTrendRows"></tbody>
+          </table>
+        </div>
+        <p class="block-note" id="marketNote">외부 자료·환율·피드 상태를 불러오는 중입니다.</p>
       </section>
 
       <div class="cat-links">

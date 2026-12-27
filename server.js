@@ -11,6 +11,7 @@ import { publicCatalog } from './platform/lib/catalog.mjs';
 import { loadPublicCatalog, loadOperatorCatalog } from './platform/lib/catalog-inventory.mjs';
 import { loadPilotLogView } from './platform/lib/pilot-log.mjs';
 import { loadShopifyStatusView } from './platform/lib/shopify-status.mjs';
+import { loadMarketSnapshotsView } from './platform/lib/market-snapshots.mjs';
 import { createB2BQuoteHandler } from './platform/api/b2b-quote.js';
 import { createCatalogFeedHandler } from './platform/api/catalog/feed.js';
 import quoteEndpoint from './platform/api/quote.js';
@@ -332,7 +333,9 @@ const operatorRouter = createOperatorRouter({
   // /cc 자동화 파일럿 보드 — 최근 20건, 테이블·환경이 없으면 빈 목록.
   loadPilotLog: function () { return loadPilotLogView({ env: process.env }); },
   // /cc Shopify 연동 현황 — shopify_status 한 행, 테이블·환경이 없으면 숫자 없음.
-  loadShopifyStatus: function () { return loadShopifyStatusView({ env: process.env }); }
+  loadShopifyStatus: function () { return loadShopifyStatusView({ env: process.env }); },
+  // /cc 외부 자료·환율·공개 피드 상태 — market_snapshots 최근 7일, 테이블·환경이 없으면 빈 목록.
+  loadMarketSnapshots: function () { return loadMarketSnapshotsView({ env: process.env }); }
 });
 app.use('/operator/api', operatorRouter);
 
