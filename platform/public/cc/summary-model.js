@@ -1,10 +1,10 @@
 /* /cc 요약 확장 블록 — 순수 함수 (DOM·네트워크·저장소 없음)
  *
  * 운영시트 요약(`/automation/summary`)의 Briefing · Automations · Decisions ·
- * Content(Threads) 블록을 화면이 그대로 그릴 수 있는 값으로 바꾼다.
+ * Content(Threads) 블록과 최근 6개월 월별 손익(`monthly`)을 화면이 그대로 그릴 수 있는
+ * 값으로 바꾼다.
  *
- * 지금 라이브 Apps Script 웹앱은 아직 2026-12-25-v12가 배포되지 않아 이 필드들을
- * 주지 않는다. 그래서 서버가 새 필드를 주지 않거나 비어 있으면 0을 채우지 않고
+ * 서버가 새 필드를 주지 않거나(구버전 Apps Script v12 이하) 비어 있으면 0을 채우지 않고
  * `available: false`(또는 `hasData: false`)로 돌려주어, 화면이 '—'와 안내 문구
  * ("Apps Script 새 버전 배포 후 표시됩니다.")를 보여 주게 한다. 없는 마감을
  * 만들어내지 않는다.
@@ -12,6 +12,8 @@
 
 export const DEPLOY_NOTE = 'Apps Script 새 버전 배포 후 표시됩니다.';
 export const DASH = '—';
+export const MONTHLY_EMPTY_MESSAGE = '아직 월별 손익 데이터가 없습니다.';
+export const MONTHLY_LIMIT = 6;
 
 function text(value, max) {
   const s = value === undefined || value === null ? '' : String(value).trim();
@@ -156,6 +158,45 @@ export function briefingSheetView(body) {
     };
   }
   return { available: true, hasData: true, message: '', meta, kpi };
+}
+
+/**
+ * 월별 손익 — `summary.monthly`(운영시트 Orders 탭의 최근 6개월, 최신 월 먼저)를
+ * 「월 · 주문 · 매출 · 공헌이익 · 이익률」 표 값으로 바꾼다.
+ * - `monthly`가 배열이 아니면(구버전 Apps Script 응답) available:false + DEPLOY_NOTE.
+ * - 배열이지만 쓸 수 있는 달이 없으면 available:true, hasData:false + 빈 상태 문구.
+ * - 월은 KST `YYYY-MM`(01~12월)만 받고, 잘못된 행·중복 달·숫자가 아닌 값은 버린다.
+ *   주문 수는 0 이상 정수, 매출은 0 이상만 인정하고 공헌이익은 음수(손실)도 그대로 둔다.
+ * - 이익률 = 공헌이익 / 매출 × 100(소수 첫째 자리), 매출이 0이면 null(화면은 '—').
+ * - 최신 월 먼저 최대 6개월(MONTHLY_LIMIT).
+ */
+export function monthlyView(body) {
+  const raw = body && Array.isArray(body.monthly) ? body.monthly : null;
+  if (!raw) return { available: false, hasData: false, message: DEPLOY_NOTE, rows: [] };
+  const byMonth = new Map();
+  for (const row of raw) {
+    if (!row || typeof row !== 'object' || Array.isArray(row)) continue;
+    const month = text(row.month, 64);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) continue;
+    if (byMonth.has(month)) continue;
+    const ordersRaw = Number(row.orders);
+    const orders = Number.isFinite(ordersRaw) && ordersRaw >= 0 ? Math.round(ordersRaw) : 0;
+    const salesRaw = Number(row.sales);
+    const sales = Number.isFinite(salesRaw) && salesRaw >= 0 ? Math.round(salesRaw) : 0;
+    const marginRaw = Number(row.margin);
+    const margin = Number.isFinite(marginRaw) ? Math.round(marginRaw) : 0;
+    const marginRate = sales > 0 ? Math.round((margin / sales) * 1000) / 10 : null;
+    byMonth.set(month, { month: month, orders: orders, sales: sales, margin: margin, marginRate: marginRate });
+  }
+  const rows = [...byMonth.values()]
+    .sort((a, b) => (a.month < b.month ? 1 : (a.month > b.month ? -1 : 0)))
+    .slice(0, MONTHLY_LIMIT);
+  return {
+    available: true,
+    hasData: rows.length > 0,
+    message: rows.length ? '' : MONTHLY_EMPTY_MESSAGE,
+    rows: rows
+  };
 }
 
 /** Decisions 탭: 결정 대기 건수와 상위 6건. */

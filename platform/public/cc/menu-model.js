@@ -58,7 +58,7 @@ export const CATEGORIES = Object.freeze([
     items: Object.freeze([
       Object.freeze({ key: 'monthly-sales', label: '이번 달 매출', state: 'live', source: '운영시트 summary — 이번 달 매출' }),
       Object.freeze({ key: 'daily-sales', label: '일일 매출·매입', state: 'partial', source: '오늘 매출·공헌이익은 홈 · 오늘 브리핑, 매입은 연결 전' }),
-      Object.freeze({ key: 'monthly-pnl', label: '월별 손익', state: 'planned', source: '' }),
+      Object.freeze({ key: 'monthly-pnl', label: '월별 손익', state: 'partial', source: '운영시트 summary.monthly — Orders 탭 주문일·결제금액·공헌이익을 KST 월별 최근 6개월로 집계(Apps Script 2026-12-27-v13 배포 후 표시 · 현재 라이브는 v12)' }),
       Object.freeze({ key: 'fixed-costs', label: '고정지출(구독·호스팅)', state: 'planned', source: '' }),
       Object.freeze({ key: 'card-vat', label: '사업용 카드·부가세 매입 증빙', state: 'planned', source: '' })
     ])

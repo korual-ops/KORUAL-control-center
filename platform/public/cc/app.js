@@ -16,7 +16,8 @@ import {
   threadsView,
   automationsView,
   briefingSheetView,
-  decisionsView
+  decisionsView,
+  monthlyView
 } from './summary-model.js';
 import { pilotBoardView } from './pilot-model.js';
 import { auditLogView } from './audit-model.js';
@@ -166,6 +167,9 @@ import { marketSnapshotsView } from './market-model.js';
     setText("#briefingSheetNote", message);
     renderTable("#sheetDecisions", [], ["등록일", "항목", "기다리는 것", "묵은 일"], message);
     setText("#sheetDecisionsNote", message);
+    renderTable("#monthlyPnlRows", [], MONTHLY_COLS,
+      note ? message : ("아직 월별 손익 데이터가 없습니다 · " + DEPLOY_NOTE));
+    setText("#monthlyPnlNote", note ? message : ("운영시트 summary의 monthly(최근 6개월)는 " + DEPLOY_NOTE));
   }
 
   /* 서버가 새 필드를 주지 않으면(라이브 Apps Script 배포 전) 0을 채우지 않고
@@ -288,6 +292,37 @@ import { marketSnapshotsView } from './market-model.js';
     setText("#sheetDecisionsNote", view.count
       ? ("운영시트 Decisions 탭 · 결정 대기 " + num(view.count) + "건 중 상위 " + num(rows.length) + "건.")
       : "운영시트 Decisions 탭에 결정 대기 항목이 없습니다.");
+  }
+
+  var MONTHLY_COLS = ["월", "주문", "매출", "공헌이익", "이익률"];
+
+  /* 월별 손익 (2026-12-27) — 운영시트 summary의 monthly(최근 6개월, 최신 월 먼저).
+   * 라이브 Apps Script가 아직 v12면 이 블록이 없으므로 0을 채우지 않고
+   * "아직 월별 손익 데이터가 없습니다 · Apps Script 새 버전 배포 후 표시됩니다." 안내만 둔다. */
+  function renderMonthlyPnl(body) {
+    var view = monthlyView(body);
+    if (!view.available) {
+      renderTable("#monthlyPnlRows", [], MONTHLY_COLS, "아직 월별 손익 데이터가 없습니다 · " + view.message);
+      setText("#monthlyPnlNote", "운영시트 summary의 monthly(최근 6개월)는 " + view.message);
+      return;
+    }
+    if (!view.hasData) {
+      renderTable("#monthlyPnlRows", [], MONTHLY_COLS, view.message);
+      setText("#monthlyPnlNote", "운영시트 Orders 탭에 주문일·결제금액·공헌이익이 있는 주문이 기록되면 월별 손익이 표시됩니다.");
+      return;
+    }
+    var rows = view.rows.map(function (r) {
+      return {
+        "월": r.month,
+        "주문": num(r.orders) + "건",
+        "매출": won(r.sales),
+        "공헌이익": won(r.margin),
+        "이익률": r.marginRate == null ? dash : r.marginRate.toFixed(1) + "%"
+      };
+    });
+    renderTable("#monthlyPnlRows", rows, MONTHLY_COLS, "월별 손익 데이터가 없습니다.");
+    setText("#monthlyPnlNote", "운영시트 Orders 탭 집계 · 최근 " + num(rows.length)
+      + "개월(최신 월 먼저) · 공헌이익 합계 기준이며 매출이 0인 달의 이익률은 " + dash + "로 둡니다.");
   }
 
   /* 자동화 파일럿 보드 (2026-12-25) — `GET /api/operator/pilot-log`의 최근 20건.
@@ -823,6 +858,7 @@ import { marketSnapshotsView } from './market-model.js';
     renderAutomations(body);
     renderBriefingSheet(body);
     renderDecisionsSheet(body);
+    renderMonthlyPnl(body);
   }
 
   function loadSummary() {
