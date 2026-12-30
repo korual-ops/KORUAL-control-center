@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0b0d" />
+  <meta name="description" content="코루알(KORUAL) 서비스 이용약관 — 서비스 내용, 이용자 의무, 청약철회·환불, 개인정보 안내." />
+  <meta name="robots" content="index,follow" />
+  <title>이용약관 — KORUAL</title>
+  <link rel="canonical" href="https://korual-control-center.vercel.app/terms" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <style>
+    /* KORUAL legal page — same black-marble, champagne-gold system as product.html.
+       Self-contained because these pages ship on their own. */
+    @font-face {
+      font-family: "KORUAL Serif";
+      src: url("/assets/fonts/nanum-myeongjo-regular.woff2") format("woff2");
+      font-weight: 400; font-style: normal; font-display: swap;
+    }
+    @font-face {
+      font-family: "KORUAL Serif";
+      src: url("/assets/fonts/nanum-myeongjo-bold.woff2") format("woff2");
+      font-weight: 700; font-style: normal; font-display: swap;
+    }
+    :root {
+      --ink: #0B0B0C; --ink-soft: #141416; --ink-line: #2A2A2E;
+      --gold: #C8A96A; --gold-soft: #E4D2A6; --line: rgba(200, 169, 106, .26);
+      --paper: #F5F1E8; --muted: #BDB7AC; --muted-2: #948E84;
+      --serif: "KORUAL Serif", "Nanum Myeongjo", "AppleMyungjo", "Batang", Georgia, "Times New Roman", serif;
+      --sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(900px 460px at 82% -8%, rgba(200, 169, 106, .10) 0%, transparent 60%) no-repeat, var(--ink);
+      color: var(--paper); font-family: var(--sans); line-height: 1.72; letter-spacing: -.004em;
+      -webkit-font-smoothing: antialiased;
+    }
+    ::selection { background: rgba(200, 169, 106, .35); color: var(--paper); }
+    a { color: var(--gold-soft); }
+    a:hover { color: var(--gold); }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    .skip { position: absolute; left: -9999px; top: 0; padding: 10px 14px; background: var(--gold); color: #151008; z-index: 10; }
+    .skip:focus { left: 12px; top: 12px; }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 0 22px 84px; }
+    header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 30px 0 20px; border-bottom: 1px solid var(--line); }
+    .brand { font-family: var(--serif); font-weight: 400; letter-spacing: .32em; text-transform: uppercase; color: var(--paper); text-decoration: none; font-size: 20px; }
+    .brand:hover { color: var(--gold); }
+    .top small { color: var(--muted-2); letter-spacing: .18em; text-transform: uppercase; font-size: 10px; }
+    .eyebrow { color: var(--gold); letter-spacing: .26em; text-transform: uppercase; font-size: 10px; margin: 34px 0 0; font-weight: 500; }
+    h1 { font-family: var(--serif); font-size: clamp(28px, 4vw, 42px); line-height: 1.25; margin: 12px 0 0; font-weight: 400; }
+    .lede { color: var(--muted); max-width: 46em; margin: 16px 0 0; font-size: 14px; line-height: 1.8; }
+    nav.toc { border: 1px solid var(--line); padding: 16px 20px; margin: 26px 0 0; font-size: 13px; }
+    nav.toc strong { display: block; color: var(--gold-soft); font-weight: 500; letter-spacing: .08em; font-size: 12px; margin-bottom: 6px; }
+    nav.toc ol { margin: 0; padding-left: 18px; columns: 2; column-gap: 28px; }
+    nav.toc li { margin: 2px 0; }
+    section.article { padding: 26px 0 6px; border-top: 1px solid var(--line); margin-top: 30px; }
+    section.article:first-of-type { border-top: 0; }
+    h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; letter-spacing: .02em; color: var(--paper); }
+    h3 { font-size: 13.5px; font-weight: 600; margin: 16px 0 6px; color: var(--gold-soft); }
+    p, li { font-size: 14px; color: var(--muted); margin: 8px 0; }
+    li { margin: 4px 0; }
+    strong { color: var(--paper); font-weight: 600; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+    caption { text-align: left; color: var(--muted-2); font-size: 12px; padding-bottom: 8px; }
+    th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--ink-line); vertical-align: top; }
+    thead th { color: var(--muted-2); font-size: 11px; letter-spacing: .1em; font-weight: 500; border-bottom-color: var(--line); }
+    tbody th { color: var(--gold-soft); font-weight: 500; width: 148px; }
+    footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 24px; color: var(--muted-2); font-size: 11.5px; display: grid; gap: 8px; line-height: 1.75; }
+    footer a { color: var(--gold-soft); }
+    .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+    @media (max-width: 600px) { nav.toc ol { columns: 1; } tbody th { width: 110px; } }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">본문 바로가기</a>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="/">KORUAL</a>
+      <small>약관 및 정책 · 약관 버전 2026-12-31</small>
+    </header>
+
+    <main id="main">
+      <p class="eyebrow">Terms of Service</p>
+      <h1>이용약관</h1>
+      <p class="lede">
+        이 약관은 코루알(이하 &ldquo;회사&rdquo;)이 운영하는 웹사이트에서 제공하는 정보 안내·견적 접수 서비스의
+        이용 조건과 절차, 회사와 이용자의 권리·의무를 정합니다. 이 약관은 대한민국 전자상거래법 등 관련 법령에 따른
+        이용자의 권리를 제한하지 않습니다.
+      </p>
+
+      <nav class="toc" aria-label="조문 목차">
+        <strong>조문</strong>
+        <ol>
+          <li><a href="#a1">목적</a></li>
+          <li><a href="#a2">정의</a></li>
+          <li><a href="#a3">약관의 게시와 변경</a></li>
+          <li><a href="#a4">서비스의 내용</a></li>
+          <li><a href="#a5">이용자의 의무</a></li>
+          <li><a href="#a6">지식재산권</a></li>
+          <li><a href="#a7">책임의 한계</a></li>
+          <li><a href="#a8">청약철회 및 환불</a></li>
+          <li><a href="#a9">개인정보 보호</a></li>
+          <li><a href="#a10">분쟁 해결 및 준거법</a></li>
+        </ol>
+      </nav>
+
+      <section class="article" id="a1">
+        <h2>제1조 (목적)</h2>
+        <p>이 약관은 회사가 운영하는 웹사이트(이하 &ldquo;사이트&rdquo;)와 관련하여 회사가 제공하는 서비스의 이용 조건 및 절차, 회사와 이용자 간의 권리·의무 및 책임 사항을 규정함을 목적으로 합니다.</p>
+      </section>
+
+      <section class="article" id="a2">
+        <h2>제2조 (정의)</h2>
+        <ol>
+          <li>&ldquo;사이트&rdquo;란 회사가 운영하는 코루알 웹사이트를 말합니다.</li>
+          <li>&ldquo;서비스&rdquo;란 사이트에서 제공하는 정보 안내, 견적 비교 정보, B2B 견적 요청 접수, 재입고 알림 신청 접수 및 모의 기능을 말합니다.</li>
+          <li>&ldquo;이용자&rdquo;란 사이트에 접속하여 서비스를 이용하는 자를 말합니다.</li>
+          <li>&ldquo;판매 채널&rdquo;이란 상품의 실제 결제·배송·환불이 이루어지는 외부 판매 채널 및 B2B 견적 절차를 말합니다.</li>
+        </ol>
+      </section>
+
+      <section class="article" id="a3">
+        <h2>제3조 (약관의 게시와 변경)</h2>
+        <ol>
+          <li>회사는 이 약관을 사이트 화면에 게시합니다.</li>
+          <li>회사는 관련 법령을 위배하지 않는 범위에서 이 약관을 변경할 수 있으며, 변경하는 경우 시행일과 주요 변경 내용을 사이트에 게시합니다.</li>
+          <li>이용자는 변경된 약관에 동의하지 않을 수 있으며, 동의하지 않는 경우 서비스 이용을 중단할 수 있습니다.</li>
+        </ol>
+      </section>
+
+      <section class="article" id="a4">
+        <h2>제4조 (서비스의 내용)</h2>
+        <table>
+          <caption>사이트에서 제공하는 기능과 실제 거래의 관계</caption>
+          <thead><tr><th scope="col">구분</th><th scope="col">내용</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">조건 정리·견적 안내</th><td>생활·여행 서비스의 요청 조건을 정리하고 비교 정보를 안내합니다. 표시되는 예시 금액·평점은 실제 견적이 아닙니다.</td></tr>
+            <tr><th scope="row">상품 정보</th><td>상품 13(KORUAL 호텔 타월)의 구성·가격·판매 상태를 서버 카탈로그 기준으로 안내하고, 확인된 판매 채널로 연결합니다.</td></tr>
+            <tr><th scope="row">B2B 견적 접수</th><td>호텔·숙소 납품 견적 요청을 접수하고 담당자가 상담·견적 안내를 진행합니다.</td></tr>
+            <tr><th scope="row">재입고 알림 신청</th><td>품절 구성의 재입고 알림 신청을 접수합니다.</td></tr>
+            <tr><th scope="row">모의 기능</th><td>운영 시뮬레이터·첫 주문 연습실 등은 모의 데이터로 동작하며 실제 결제·재고·배송과 연결되지 않습니다.</td></tr>
+          </tbody>
+        </table>
+        <p><strong>사이트에서는 결제가 이루어지지 않습니다.</strong> 상품의 실제 결제·배송·환불은 판매 채널 또는 B2B 견적·계약 조건에 따릅니다.</p>
+      </section>
+
+      <section class="article" id="a5">
+        <h2>제5조 (이용자의 의무)</h2>
+        <ol>
+          <li>이용자는 요청·견적·알림 신청 시 사실에 맞는 정보를 입력해야 합니다.</li>
+          <li>이용자는 주민등록번호, 카드·계좌 정보, 상세 주소 등 민감한 개인정보를 입력란에 적지 않아야 합니다.</li>
+          <li>이용자는 타인의 정보를 도용하거나 서비스의 정상적인 운영을 방해하는 행위를 하여서는 안 됩니다.</li>
+        </ol>
+      </section>
+
+      <section class="article" id="a6">
+        <h2>제6조 (지식재산권)</h2>
+        <p>사이트에 게시된 문구, 디자인, 이미지, 상표 및 그 밖의 콘텐츠는 회사 또는 정당한 권리자의 것입니다. 이용자는 회사의 사전 동의 없이 이를 복제·배포·수정하거나 상업적으로 이용할 수 없습니다.</p>
+      </section>
+
+      <section class="article" id="a7">
+        <h2>제7조 (책임의 한계)</h2>
+        <ol>
+          <li>회사는 확인된 정보만 표시하며, 가격·재고·출고 일정은 서버 카탈로그와 판매 채널의 최종 확인을 따릅니다.</li>
+          <li>판매 채널 또는 파트너 사업자가 제공하는 재화·용역의 이행은 해당 사업자의 책임 범위에서 처리됩니다.</li>
+          <li>회사는 천재지변, 통신 장애 등 회사의 합리적인 통제를 벗어난 사유로 서비스를 제공하지 못한 경우 책임을 지지 않습니다.</li>
+        </ol>
+      </section>
+
+      <section class="article" id="a8">
+        <h2>제8조 (청약철회 및 환불)</h2>
+        <p>청약철회, 교환 및 환불에 관한 사항은 <a href="/refund.html">환불·교환 정책</a>에 따릅니다. 이 정책은 전자상거래 등에서의 소비자보호에 관한 법률 등 관련 법령에 따른 이용자의 권리를 제한하지 않습니다.</p>
+      </section>
+
+      <section class="article" id="a9">
+        <h2>제9조 (개인정보 보호)</h2>
+        <p>회사는 서비스 제공에 필요한 최소한의 개인정보만 수집하며, 자세한 내용은 <a href="/privacy.html">개인정보 처리방침</a>에 안내합니다. 이용자는 언제든지 개인정보의 열람·정정·삭제·처리정지를 <a href="mailto:korual@naver.com?subject=%5B%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EC%82%AD%EC%A0%9C%EC%9A%94%EC%B2%AD%5D">korual@naver.com</a> 또는 <a href="tel:050713427713">0507-1342-7713</a>으로 요청할 수 있습니다.</p>
+      </section>
+
+      <section class="article" id="a10">
+        <h2>제10조 (분쟁 해결 및 준거법)</h2>
+        <ol>
+          <li>이 약관은 대한민국 법령에 따라 규율되고 해석됩니다.</li>
+          <li>회사와 이용자 간에 분쟁이 발생한 경우, 회사는 소비자분쟁해결기준에 따라 성실하게 협의하여 처리합니다.</li>
+          <li>협의로 해결되지 않는 분쟁의 관할 법원은 민사소송법이 정하는 바에 따릅니다.</li>
+        </ol>
+      </section>
+
+      <section class="article">
+        <h2>부칙</h2>
+        <p>이 약관은 2026년 12월 31일부터 시행합니다. (약관 버전 2026-12-31)</p>
+      </section>
+    </main>
+
+    <footer>
+      <nav class="links" aria-label="약관 및 정책">
+        <a href="/">홈</a>
+        <a href="/product.html">상품 13</a>
+        <a href="/terms.html" aria-current="page">이용약관</a>
+        <a href="/refund.html">환불·교환 정책</a>
+        <a href="/privacy.html">개인정보 처리방침</a>
+      </nav>
+      <span>KORUAL · 코루알 | 대표 김양수 | 사업자등록번호 769-46-00621 | 통신판매업 신고 제2020-전남순천-3267호 | 전남 순천시 해룡면 좌야로 101 | 0507-1342-7713 | korual@naver.com</span>
+      <span>문의: <a href="mailto:korual@naver.com">korual@naver.com</a> · <a href="tel:050713427713">0507-1342-7713</a></span>
+    </footer>
+  </div>
+</body>
+</html>

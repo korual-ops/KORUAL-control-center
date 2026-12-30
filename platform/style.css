@@ -314,6 +314,9 @@ html[data-theme="dark"], .ks-dark {
 .ks-footer-links { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
 .ks-footer-links a { font-size: 13px; color: var(--ks-ink-soft); }
 .ks-footer-links a:hover { color: var(--ks-gold); }
+.ks-footer .ks-privacy-request { margin-top: 6px; }
+.ks-footer .ks-privacy-request a { color: var(--ks-ink); text-decoration: underline; text-underline-offset: 2px; }
+.ks-footer .ks-privacy-request a:hover { color: var(--ks-gold); }
 .ks-superapp .ks-select:disabled, .ks-superapp .ks-input:disabled, .ks-superapp .ks-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 .ks-superapp .ks-input[aria-invalid="true"], .ks-superapp .ks-search-input[aria-invalid="true"] { border-color: var(--ks-error); }
 .ks-superapp .ks-chip:focus-visible, .ks-superapp .ks-suggest-btn:focus-visible { background: var(--ks-panel-soft); outline: 2px solid var(--ks-gold); }

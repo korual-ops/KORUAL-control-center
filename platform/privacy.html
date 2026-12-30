@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0b0d" />
+  <meta name="description" content="코루알(KORUAL) 개인정보 처리방침 — 수집 항목·보유 180일·파기·위탁, 개인정보 열람·정정·삭제·처리정지 요청 방법." />
+  <meta name="robots" content="index,follow" />
+  <title>개인정보 처리방침 — KORUAL</title>
+  <link rel="canonical" href="https://korual-control-center.vercel.app/privacy" />
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <style>
+    /* KORUAL legal page — same black-marble, champagne-gold system as product.html.
+       Self-contained because these pages ship on their own. */
+    @font-face {
+      font-family: "KORUAL Serif";
+      src: url("/assets/fonts/nanum-myeongjo-regular.woff2") format("woff2");
+      font-weight: 400; font-style: normal; font-display: swap;
+    }
+    @font-face {
+      font-family: "KORUAL Serif";
+      src: url("/assets/fonts/nanum-myeongjo-bold.woff2") format("woff2");
+      font-weight: 700; font-style: normal; font-display: swap;
+    }
+    :root {
+      --ink: #0B0B0C; --ink-soft: #141416; --ink-line: #2A2A2E;
+      --gold: #C8A96A; --gold-soft: #E4D2A6; --line: rgba(200, 169, 106, .26);
+      --paper: #F5F1E8; --muted: #BDB7AC; --muted-2: #948E84;
+      --serif: "KORUAL Serif", "Nanum Myeongjo", "AppleMyungjo", "Batang", Georgia, "Times New Roman", serif;
+      --sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(900px 460px at 82% -8%, rgba(200, 169, 106, .10) 0%, transparent 60%) no-repeat, var(--ink);
+      color: var(--paper); font-family: var(--sans); line-height: 1.72; letter-spacing: -.004em;
+      -webkit-font-smoothing: antialiased;
+    }
+    ::selection { background: rgba(200, 169, 106, .35); color: var(--paper); }
+    a { color: var(--gold-soft); }
+    a:hover { color: var(--gold); }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    .skip { position: absolute; left: -9999px; top: 0; padding: 10px 14px; background: var(--gold); color: #151008; z-index: 10; }
+    .skip:focus { left: 12px; top: 12px; }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 0 22px 84px; }
+    header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 30px 0 20px; border-bottom: 1px solid var(--line); }
+    .brand { font-family: var(--serif); font-weight: 400; letter-spacing: .32em; text-transform: uppercase; color: var(--paper); text-decoration: none; font-size: 20px; }
+    .brand:hover { color: var(--gold); }
+    .top small { color: var(--muted-2); letter-spacing: .18em; text-transform: uppercase; font-size: 10px; }
+    .eyebrow { color: var(--gold); letter-spacing: .26em; text-transform: uppercase; font-size: 10px; margin: 34px 0 0; font-weight: 500; }
+    h1 { font-family: var(--serif); font-size: clamp(28px, 4vw, 42px); line-height: 1.25; margin: 12px 0 0; font-weight: 400; }
+    .lede { color: var(--muted); max-width: 46em; margin: 16px 0 0; font-size: 14px; line-height: 1.8; }
+    nav.toc { border: 1px solid var(--line); padding: 16px 20px; margin: 26px 0 0; font-size: 13px; }
+    nav.toc strong { display: block; color: var(--gold-soft); font-weight: 500; letter-spacing: .08em; font-size: 12px; margin-bottom: 6px; }
+    nav.toc ol { margin: 0; padding-left: 18px; columns: 2; column-gap: 28px; }
+    nav.toc li { margin: 2px 0; }
+    section.article { padding: 26px 0 6px; border-top: 1px solid var(--line); margin-top: 30px; }
+    section.article:first-of-type { border-top: 0; }
+    h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; letter-spacing: .02em; color: var(--paper); }
+    h3 { font-size: 13.5px; font-weight: 600; margin: 16px 0 6px; color: var(--gold-soft); }
+    p, li { font-size: 14px; color: var(--muted); margin: 8px 0; }
+    li { margin: 4px 0; }
+    strong { color: var(--paper); font-weight: 600; }
+    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; color: var(--gold-soft); background: rgba(255, 255, 255, .05); padding: 1px 5px; border-radius: 2px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+    caption { text-align: left; color: var(--muted-2); font-size: 12px; padding-bottom: 8px; }
+    th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--ink-line); vertical-align: top; }
+    thead th { color: var(--muted-2); font-size: 11px; letter-spacing: .1em; font-weight: 500; border-bottom-color: var(--line); }
+    tbody th { color: var(--gold-soft); font-weight: 500; width: 148px; }
+    .request { display: grid; gap: 8px; list-style: none; padding: 0; margin: 12px 0 0; }
+    .request li { border: 1px solid var(--line); padding: 10px 14px; margin: 0; font-size: 13.5px; }
+    .request a { font-weight: 600; }
+    footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 24px; color: var(--muted-2); font-size: 11.5px; display: grid; gap: 8px; line-height: 1.75; }
+    footer a { color: var(--gold-soft); }
+    .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+    @media (max-width: 600px) { nav.toc ol { columns: 1; } tbody th { width: 110px; } }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">본문 바로가기</a>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="/">KORUAL</a>
+      <small>약관 및 정책 · 방침 버전 2026-12-31</small>
+    </header>
+
+    <main id="main">
+      <p class="eyebrow">Privacy Policy</p>
+      <h1>개인정보 처리방침</h1>
+      <p class="lede">
+        코루알은 견적 요청 접수와 재입고 알림 신청에 필요한 최소한의 개인정보만 수집합니다.
+        이 방침은 사이트의 견적 요청 폼·재입고 알림 폼에 안내된 개인정보 수집·이용 안내와 같은 내용을 따르며,
+        개인정보 보호법 등 관련 법령에 따라 정보주체의 권리를 안내합니다.
+      </p>
+
+      <nav class="toc" aria-label="항목 목차">
+        <strong>항목</strong>
+        <ol>
+          <li><a href="#p1">처리자 정보</a></li>
+          <li><a href="#p2">수집 항목·목적·보유 기간</a></li>
+          <li><a href="#p3">수집하지 않는 정보</a></li>
+          <li><a href="#p4">처리 위탁</a></li>
+          <li><a href="#p5">파기 절차·방법</a></li>
+          <li><a href="#p6">이용자의 권리와 요청 방법</a></li>
+          <li><a href="#p7">기기 저장 정보</a></li>
+          <li><a href="#p8">안전성 확보조치</a></li>
+          <li><a href="#p9">권익침해 구제 방법</a></li>
+          <li><a href="#p10">방침의 변경</a></li>
+        </ol>
+      </nav>
+
+      <section class="article" id="p1">
+        <h2>1. 처리자 정보</h2>
+        <table>
+          <caption>개인정보 처리자</caption>
+          <tbody>
+            <tr><th scope="row">상호</th><td>KORUAL · 코루알</td></tr>
+            <tr><th scope="row">대표</th><td>김양수</td></tr>
+            <tr><th scope="row">사업자등록번호</th><td>769-46-00621</td></tr>
+            <tr><th scope="row">통신판매업 신고</th><td>제2020-전남순천-3267호</td></tr>
+            <tr><th scope="row">주소</th><td>전남 순천시 해룡면 좌야로 101</td></tr>
+            <tr><th scope="row">개인정보 보호책임자</th><td>김양수 · <a href="mailto:korual@naver.com">korual@naver.com</a> · <a href="tel:050713427713">0507-1342-7713</a></td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="article" id="p2">
+        <h2>2. 수집 항목·목적·보유 기간</h2>
+        <table>
+          <caption>사이트에서 접수하는 개인정보 (보유 기간 180일)</caption>
+          <thead><tr><th scope="col">구분</th><th scope="col">수집 항목</th><th scope="col">수집 목적</th><th scope="col">보유 기간</th></tr></thead>
+          <tbody>
+            <tr>
+              <th scope="row">B2B 견적 요청</th>
+              <td>회사·숙소명, 담당자 성명, 연락처(전화), 납품 지역, 희망 납품일(선택), 요청 수량, 요청 내용(선택)</td>
+              <td>B2B 타월 견적 안내 및 주문 상담 (견적 산정과 납품 일정 확인)</td>
+              <td>접수일로부터 180일. 기간이 지나면 상태와 관계없이 지체 없이 삭제하며, 상담이 종료·취소된 요청은 그때 바로 삭제합니다.</td>
+            </tr>
+            <tr>
+              <th scope="row">재입고 알림 신청</th>
+              <td>연락처(이메일 또는 휴대폰 번호), 신청한 구성(SKU)</td>
+              <td>재입고 알림 안내</td>
+              <td>접수일로부터 180일. 기간이 지나면 지체 없이 삭제하며, 알림 발송을 마치거나 신청을 취소하면 그때 바로 삭제합니다.</td>
+            </tr>
+          </tbody>
+        </table>
+        <p>동의를 거부할 수 있습니다. 다만 견적 요청에 필요한 정보가 없으면 견적 안내를, 연락처가 없으면 재입고 알림을 드릴 수 없습니다.</p>
+      </section>
+
+      <section class="article" id="p3">
+        <h2>3. 수집하지 않는 정보</h2>
+        <p>주민등록번호, 카드·계좌 정보, 상세 주소, 여권 정보는 받지 않습니다. 사이트 화면에서는 결제가 일어나지 않습니다.</p>
+      </section>
+
+      <section class="article" id="p4">
+        <h2>4. 처리 위탁</h2>
+        <p>접수된 내용의 저장은 견적·알림 신청 접수 시스템(Supabase, 클라우드 데이터베이스)에 하며, 담당자 외에는 열람하지 않습니다.</p>
+      </section>
+
+      <section class="article" id="p5">
+        <h2>5. 파기 절차·방법</h2>
+        <ul>
+          <li>보유 기간이 지나거나 처리 목적을 달성하면 지체 없이 파기합니다.</li>
+          <li>전자적 파일 형태로 저장된 개인정보는 복구할 수 없는 방법으로 삭제합니다.</li>
+          <li>상담이 종료·취소되었거나 알림 발송을 마친 경우에는 그때 바로 삭제합니다.</li>
+        </ul>
+      </section>
+
+      <section class="article" id="p6">
+        <h2>6. 이용자의 권리와 요청 방법</h2>
+        <p>이용자는 언제든지 자신의 개인정보에 대해 <strong>열람·정정·삭제·처리정지</strong>를 요청할 수 있습니다. 아래 방법으로 요청해 주시면 접수 즉시 확인하여 지체 없이 처리하고 결과를 안내드립니다.</p>
+        <h3>이메일로 요청하기</h3>
+        <p><a href="mailto:korual@naver.com">korual@naver.com</a>으로 보내실 때 <strong>제목</strong>을 아래 양식으로 적어 주세요.</p>
+        <ul class="request">
+          <li><a href="mailto:korual@naver.com?subject=%5B%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EC%97%B4%EB%9E%8C%EC%9A%94%EC%B2%AD%5D">[개인정보 열람요청]</a> — 제가 제공한 개인정보의 열람</li>
+          <li><a href="mailto:korual@naver.com?subject=%5B%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EC%A0%95%EC%A0%95%EC%9A%94%EC%B2%AD%5D">[개인정보 정정요청]</a> — 잘못된 정보의 정정</li>
+          <li><a href="mailto:korual@naver.com?subject=%5B%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EC%82%AD%EC%A0%9C%EC%9A%94%EC%B2%AD%5D">[개인정보 삭제요청]</a> — 수집한 개인정보의 삭제</li>
+          <li><a href="mailto:korual@naver.com?subject=%5B%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EC%B2%98%EB%A6%AC%EC%A0%95%EC%A7%80%EC%9A%94%EC%B2%AD%5D">[개인정보 처리정지요청]</a> — 개인정보 처리의 정지</li>
+        </ul>
+        <p>본문에는 <strong>요청자 성명, 연락처, 요청 내용</strong>을 적어 주세요. 견적 요청이나 재입고 알림 신청으로 정보를 남기셨다면 신청 당시 사용한 회사·숙소명 또는 연락처를 함께 알려주시면 확인이 빠릅니다.</p>
+        <h3>전화로 요청하기</h3>
+        <p><a href="tel:050713427713">0507-1342-7713</a>으로 요청하실 수 있습니다.</p>
+      </section>
+
+      <section class="article" id="p7">
+        <h2>7. 기기 저장 정보</h2>
+        <p>서비스 요청 기록은 이용자의 기기(브라우저 저장소)에 최근 20건까지 저장되며 서버로 보내지 않습니다. 내 정보 화면의 &ldquo;베타 데이터 초기화&rdquo;로 언제든 삭제할 수 있습니다.</p>
+      </section>
+
+      <section class="article" id="p8">
+        <h2>8. 안전성 확보조치</h2>
+        <p>사이트는 HTTPS로 제공되며, 접수된 정보는 담당자 외 열람을 제한하고 있습니다.</p>
+      </section>
+
+      <section class="article" id="p9">
+        <h2>9. 권익침해 구제 방법</h2>
+        <p>개인정보 침해에 관한 상담·구제를 원하시면 아래 기관에 문의할 수 있습니다.</p>
+        <ul>
+          <li>개인정보분쟁조정위원회: 1833-6972</li>
+          <li>개인정보침해신고센터: 118</li>
+        </ul>
+      </section>
+
+      <section class="article" id="p10">
+        <h2>10. 방침의 변경</h2>
+        <p>이 방침의 내용이 추가·삭제·변경되는 경우 시행일과 변경 내용을 사이트에 게시합니다. (방침 버전 2026-12-31)</p>
+      </section>
+    </main>
+
+    <footer>
+      <nav class="links" aria-label="약관 및 정책">
+        <a href="/">홈</a>
+        <a href="/product.html">상품 13</a>
+        <a href="/terms.html">이용약관</a>
+        <a href="/refund.html">환불·교환 정책</a>
+        <a href="/privacy.html" aria-current="page">개인정보 처리방침</a>
+      </nav>
+      <span>KORUAL · 코루알 | 대표 김양수 | 사업자등록번호 769-46-00621 | 통신판매업 신고 제2020-전남순천-3267호 | 전남 순천시 해룡면 좌야로 101 | 0507-1342-7713 | korual@naver.com</span>
+      <span>개인정보 열람·정정·삭제·처리정지 요청: <a href="mailto:korual@naver.com?subject=%5B%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EC%82%AD%EC%A0%9C%EC%9A%94%EC%B2%AD%5D">korual@naver.com</a> (제목: [개인정보 삭제요청]) · <a href="tel:050713427713">0507-1342-7713</a></span>
+    </footer>
+  </div>
+</body>
+</html>

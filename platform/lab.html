@@ -70,7 +70,8 @@
     .lab-pipeline li.is-current strong{color:var(--paper)}
     .lab-pipeline li.is-current::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:var(--gold)}
     .lab-pipeline li.is-done strong{color:var(--accent)}
-    .lab-pipeline li.is-done span{color:var(--accent2)}
+    /* --accent2 (#B08A46) read 2.9:1 on the light surface; --accent is 7:1 (light) / 8:1 (dark). */
+    .lab-pipeline li.is-done span{color:var(--accent)}
     .lab-pipeline li.is-done::after{content:"";position:absolute;left:0;right:0;bottom:0;height:2px;background:color-mix(in srgb,var(--accent2) 55%,transparent)}
     .lab-pipeline li.is-blocked{background:color-mix(in srgb,var(--danger) 9%,var(--surface))}
     .lab-pipeline li.is-blocked strong{color:var(--danger)}

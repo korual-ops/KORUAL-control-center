@@ -407,7 +407,8 @@ html[data-theme="dark"] .korual-desktop-nav{background:transparent}
   line-height:1.5;
 }
 .request-workspace input::placeholder,.request-workspace textarea::placeholder{
-  color:color-mix(in srgb,var(--paper) 46%,transparent);
+  /* 58% of paper on ink reads 5.99:1; 46% was 4.14:1. */
+  color:color-mix(in srgb,var(--paper) 58%,transparent);
 }
 .request-workspace input:hover,.request-workspace textarea:hover{
   border-color:color-mix(in srgb,var(--gold) 40%,transparent);

@@ -21,6 +21,10 @@ const files = [
   // the two scripts they call. Kept as plain files so a deployment serves them
   // without a bundler.
   'product.html',
+  // Public legal pages: terms, refund/exchange policy, privacy policy.
+  'terms.html',
+  'refund.html',
+  'privacy.html',
   'storefront.js',
   // The first-order practice room (/lab.html): mock data only, no API calls.
   // Its engine is a plain ES module so the same file is unit-tested in Node.

@@ -56,7 +56,7 @@
   width:100%;min-height:49px;max-height:120px;resize:none;border:0;outline:0;background:transparent;
   color:var(--text);padding:14px 13px 10px;font:inherit;font-size:14px;line-height:1.45
 }
-.uxv3-dock-form textarea::placeholder{color:color-mix(in srgb,var(--muted) 78%,transparent)}
+.uxv3-dock-form textarea::placeholder{color:var(--muted)}
 .uxv3-dock-form button{
   align-self:stretch;min-width:124px;border:0;border-radius:15px;padding:0 17px;
   background:linear-gradient(135deg,#071a33,#164b79);color:#fff;font-weight:820;
