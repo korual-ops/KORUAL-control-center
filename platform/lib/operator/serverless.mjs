@@ -18,9 +18,9 @@
  * back before this app sees the request. Vercel passes the original URL on some
  * plans and the destination on others, and both cases work.
  *
- * The catch-all rewrite to index.html must stay after those rewrites, or a
- * failed operator call would answer HTTP 200 with an HTML page (the bug
- * PR #37 fixed in the client).
+ * An unmatched /api path now answers HTTP 404 (404.html): the catch-all rewrite
+ * to index.html that used to turn it into HTTP 200 with an HTML page (the bug
+ * PR #37 fixed in the client) was removed on 2026-12-31.
  *
  * Tests import this module directly; nothing lives in `api/` that is not a
  * function.

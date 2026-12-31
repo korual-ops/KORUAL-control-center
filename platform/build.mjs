@@ -25,6 +25,10 @@ const files = [
   'terms.html',
   'refund.html',
   'privacy.html',
+  // 404 page: Vercel answers any unmatched path with this file and HTTP 404
+  // (2026-12-31, the catch-all rewrite to index.html was removed — it made
+  // every unknown path answer 200 with the home page).
+  '404.html',
   'storefront.js',
   // The first-order practice room (/lab.html): mock data only, no API calls.
   // Its engine is a plain ES module so the same file is unit-tested in Node.
@@ -74,8 +78,9 @@ const files = [
   'category-business-v1.webp',
   'manifest.webmanifest',
   'icon.svg',
-  // Crawler files. Served by the same catch-all as the pages, so without these
-  // two a request for /robots.txt answered with index.html (2026-12-15).
+  // Crawler files. Shipped in dist so they are served as static files ahead
+  // of the rewrites; without them a request for /robots.txt answered with
+  // index.html (2026-12-15).
   'robots.txt',
   'sitemap.xml',
 ];
