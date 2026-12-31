@@ -33,6 +33,7 @@ const byRel = new Map(files.map((f) => [f.rel, f]));
 
 const requiredDist = [
   'index.html', 'product.html', 'operator.html', 'simulator.html', 'lab.html',
+  'terms.html', 'refund.html', 'privacy.html',
   'robots.txt', 'sitemap.xml', 'manifest.webmanifest', 'site.css', 'site.js'
 ];
 for (const f of requiredDist) {

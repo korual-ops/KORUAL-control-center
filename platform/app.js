@@ -288,9 +288,14 @@
     return '<div id="ksNotifPanel" class="ks-notif-panel" role="dialog" aria-label="' + esc(t('notifications')) + '"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><strong>' + esc(t('notifications')) + '</strong><button type="button" class="ks-btn ks-btn-ghost ks-btn-sm" data-ks="read-all">' + esc(t('markAllRead')) + '</button></div>' +
       (state.notifications.length ? '<ul class="ks-list" style="margin-top:8px">' + state.notifications.map(function (n) { return '<li><span>' + esc(n.text) + '</span><span class="ks-muted">' + esc(n.at) + '</span></li>'; }).join('') + '</ul>' : '<div class="ks-empty" style="margin-top:8px">' + esc(t('emptyNotifications')) + '</div>') + '</div>';
   }
+  /* 개인정보 열람·정정·삭제·처리정지 요청 창구 — 푸터에서 바로 메일·전화로 이어진다. */
+  var PRIVACY_MAILTO = 'mailto:korual@naver.com?subject=%5B%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EC%82%AD%EC%A0%9C%EC%9A%94%EC%B2%AD%5D';
   function footerHtml() {
-    return '<footer class="ks-footer"><div><strong>' + esc(t('footer')) + '</strong><p class="ks-muted">' + esc(t('noFooterInfo')) + '</p></div><div class="ks-footer-links">' +
-      '<a href="/product.html">' + esc(t('shopEntry')) + '</a><a href="/operator.html">' + esc(t('operatorEntry')) + '</a><a href="/cc/">' + esc(t('adminEntry')) + '</a><a href="/simulator.html">LAB</a><a href="/privacy.js" onclick="return false" title="준비 중">' + esc(t('privacy')) + '</a><button type="button" class="ks-btn ks-btn-ghost ks-btn-sm" data-ks="open-screen" data-screen="profile">' + esc(t('support')) + '</button></div></footer>';
+    return '<footer class="ks-footer"><div><strong>' + esc(t('footer')) + '</strong><p class="ks-muted">' + esc(t('noFooterInfo')) + '</p>' +
+      '<p class="ks-muted ks-privacy-request">' + esc(t('privacyRequest')) + ' <a href="' + PRIVACY_MAILTO + '">korual@naver.com</a> · <a href="tel:050713427713">0507-1342-7713</a></p></div><div class="ks-footer-links">' +
+      '<a href="/product.html">' + esc(t('shopEntry')) + '</a><a href="/operator.html">' + esc(t('operatorEntry')) + '</a><a href="/cc/">' + esc(t('adminEntry')) + '</a><a href="/simulator.html">LAB</a>' +
+      '<a href="/terms.html">' + esc(t('terms')) + '</a><a href="/refund.html">' + esc(t('refund')) + '</a><a href="/privacy.html">' + esc(t('privacy')) + '</a>' +
+      '<button type="button" class="ks-btn ks-btn-ghost ks-btn-sm" data-ks="open-screen" data-screen="profile">' + esc(t('support')) + '</button></div></footer>';
   }
 
   /* Re-rendering replaces root.innerHTML, which would drop keyboard focus to the
