@@ -155,12 +155,21 @@ test('summary monthly aggregates orders/sales/margin per KST month, newest first
   const kst = new Date(Date.now() + 9 * 3600 * 1000);
   const today = kst.toISOString().slice(0, 10);
   const thisMonth = today.slice(0, 7);
+  /* 고정 날짜(2026-12 등)를 쓰면 달이 바뀌는 순간(2027-01) 이번 달과 지난 달이
+   * 갈라져 실패한다. 이번 달 기준으로 앞 달들을 만들어 표기 혼합만 검증한다. */
+  const year = Number(thisMonth.slice(0, 4));
+  const month = Number(thisMonth.slice(5, 7));
+  const monthBefore = (offset) => new Date(Date.UTC(year, month - 1 - offset, 15)).toISOString().slice(0, 7);
+  const prevMonth = monthBefore(1);
+  const prevPrevMonth = monthBefore(2);
+  const dottedThisMonth = `${year}. ${String(month).padStart(2, '0')}. 05`;
+  const slashedPrevPrev = `${prevPrevMonth.slice(0, 4)}/${prevPrevMonth.slice(5, 7)}/01`;
   const runtime = await createRuntime({
     Orders: ordersSheet([
       [today, 'Cafe24', '20261227-0001', 'P000000N', '1', '42000', '30000'],
-      ['2026. 12. 05', 'Grip', '20261205-0001', 'P000000N', '2', '84,000', '60,000'],
-      [new Date('2026-11-18T00:00:00+09:00'), 'Cafe24', '20261118-0001', 'P000000N', '1', '42000', '30000'],
-      ['2026/10/01', 'Cafe24', '20261001-0001', 'P000000N', '1', '42000', '30000'],
+      [dottedThisMonth, 'Grip', '20261205-0001', 'P000000N', '2', '84,000', '60,000'],
+      [new Date(`${prevMonth}-18T00:00:00+09:00`), 'Cafe24', '20261118-0001', 'P000000N', '1', '42000', '30000'],
+      [slashedPrevPrev, 'Cafe24', '20261001-0001', 'P000000N', '1', '42000', '30000'],
       [today, 'Cafe24', 'TEST-1', 'P000000N', '1', '99999', '99999']
     ]),
     Inventory: createSheet('Inventory', ['SKU', '상품명', '재고', '상태'], [
@@ -173,8 +182,8 @@ test('summary monthly aggregates orders/sales/margin per KST month, newest first
 
   assert.deepEqual(result.monthly, [
     { month: thisMonth, orders: 2, sales: 126000, margin: 90000 },
-    { month: '2026-11', orders: 1, sales: 42000, margin: 30000 },
-    { month: '2026-10', orders: 1, sales: 42000, margin: 30000 }
+    { month: prevMonth, orders: 1, sales: 42000, margin: 30000 },
+    { month: prevPrevMonth, orders: 1, sales: 42000, margin: 30000 }
   ], '최신 월 먼저, TEST- 주문 제외, 날짜 표기 혼합·Date 셀은 KST 월로');
 
   // 하위 호환: 기존 필드는 그대로다.
