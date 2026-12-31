@@ -119,6 +119,46 @@ test('ordinary business punctuation is kept as written', () => {
   assert.equal(result.value.memo, '조건 A B C', 'stray angle brackets are removed, not treated as a tag that eats text between them');
 });
 
+test('leading formula triggers are neutralised so a spreadsheet cannot run them', () => {
+  const cases = [
+    ['company', '=IMPORTXML("https://x?a","//a")', '\'=IMPORTXML("https://x?a","//a")', 'company'],
+    ['contact_name', '+1+1', "'+1+1", 'contactName'],
+    ['region', '-2+3', "'-2+3", 'region'],
+    ['memo', '@SUM(A1)', "'@SUM(A1)", 'memo']
+  ];
+  for (const [field, input, expected, key] of cases) {
+    const result = validateB2BQuote(Object.assign({}, validBody, { [field]: input }), { now: NOW });
+    assert.equal(result.error, undefined, field);
+    assert.equal(result.value[key], expected, field);
+    const record = buildB2BQuote(result.value, { now: NOW, code: 'BQ-20261212-ABC123' }).record;
+    const recordKey = { company: 'company', contactName: 'contact_name', region: 'region', memo: 'memo' }[key];
+    assert.equal(record[recordKey], expected, field + ' stored row');
+  }
+});
+
+test('every free-text field neutralises each trigger character, and ordinary text is untouched', () => {
+  const fields = [['company', 'company'], ['contact_name', 'contactName'], ['region', 'region'], ['memo', 'memo']];
+  for (const [field, key] of fields) {
+    for (const trigger of ['=', '+', '-', '@']) {
+      const result = validateB2BQuote(Object.assign({}, validBody, { [field]: trigger + '1+1' }), { now: NOW });
+      assert.equal(result.error, undefined, `${field} ${trigger}`);
+      assert.equal(result.value[key], "'" + trigger + '1+1', `${field} ${trigger}`);
+    }
+  }
+  const ordinary = validateB2BQuote(Object.assign({}, validBody, { company: '(주)호텔&오라-인천.' }), { now: NOW });
+  assert.equal(ordinary.error, undefined);
+  assert.equal(ordinary.value.company, '(주)호텔&오라-인천.');
+});
+
+test('an international phone number starting with + stays a valid phone, not neutralised', () => {
+  const result = validateB2BQuote(Object.assign({}, validBody, { phone: '+82 10-1234-5678' }), { now: NOW });
+  assert.equal(result.error, undefined);
+  assert.equal(result.value.phone, '+82 10-1234-5678');
+  // Length floors apply to the cleaned text before neutralisation: "=" alone is not a company.
+  const tooShort = validateB2BQuote(Object.assign({}, validBody, { company: '=' }), { now: NOW });
+  assert.equal(tooShort.error, 'INVALID_COMPANY');
+});
+
 test('a field that is only markup becomes empty and still gets its 422', () => {
   const result = validateB2BQuote(Object.assign({}, validBody, { company: '<script></script>' }), { now: NOW });
   assert.equal(result.error, 'INVALID_COMPANY');
