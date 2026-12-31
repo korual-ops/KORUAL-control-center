@@ -508,12 +508,23 @@ test('the public endpoint stays off unless the flag is exactly true', async () =
     assert.equal(res.statusCode, 503, JSON.stringify(value));
     assert.equal(res.body.error, 'FEATURE_DISABLED');
   }
-  // The default export reads the live env (no flag in tests) and also answers 503.
-  const { default: defaultHandler } = await import('../api/restock-waitlist.js');
-  const res = fakeRes();
-  await defaultHandler({ method: 'POST', headers: {}, body: VALID_EMAIL }, res);
-  assert.equal(res.statusCode, 503);
-  assert.equal(res.body.error, 'FEATURE_DISABLED');
+  // The default export reads the live env, so this assertion holds only while the
+  // flag is unset (as in CI). The Vercel production build runs with the flag set
+  // to 'true' to turn the waitlist on (#110) and failed here, so clear it for
+  // this assertion only, the way operator-router-edges.test.js does for
+  // KORUAL_OPERATOR_BFF_ENABLED.
+  const saved = process.env.KORUAL_RESTOCK_WAITLIST_ENABLED;
+  delete process.env.KORUAL_RESTOCK_WAITLIST_ENABLED;
+  try {
+    const { default: defaultHandler } = await import('../api/restock-waitlist.js');
+    const res = fakeRes();
+    await defaultHandler({ method: 'POST', headers: {}, body: VALID_EMAIL }, res);
+    assert.equal(res.statusCode, 503);
+    assert.equal(res.body.error, 'FEATURE_DISABLED');
+  } finally {
+    if (saved === undefined) delete process.env.KORUAL_RESTOCK_WAITLIST_ENABLED;
+    else process.env.KORUAL_RESTOCK_WAITLIST_ENABLED = saved;
+  }
 });
 
 test('the endpoint refuses anything but POST, a missing store, a wrong content type and a flooded IP', async () => {
