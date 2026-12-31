@@ -25,6 +25,7 @@
   const CATALOG_ENDPOINT = '/api/catalog';
   const QUOTE_ENDPOINT = '/api/b2b-quote';
   const RESTOCK_ENDPOINT = '/api/restock-waitlist';
+  const PRODUCT_PAGE_URL = 'https://korual-control-center.vercel.app/product';
 
   /* Keep in step with platform/lib/b2b-quote.mjs (CONSENT_VERSION,
    * CONSENT_PURPOSE, RETENTION_DAYS). platform/test/storefront.test.js fails if
@@ -183,6 +184,50 @@
   }
 
   /** What the availability enum means in words a customer can act on. */
+  /* schema.org ItemAvailability for the catalogue's state. Only states we can
+   * state plainly are mapped; anything else leaves availability out rather
+   * than guess InStock. */
+  function availabilityUrl(availability) {
+    if (availability === 'on_sale') return 'https://schema.org/InStock';
+    if (availability === 'sold_out') return 'https://schema.org/OutOfStock';
+    return null;
+  }
+
+  /* The Product JSON-LD offers block, built from the catalogue that the page's
+   * price table already uses. product.html holds no price of its own (see
+   * catalog.mjs), so the static JSON-LD carries no price and this fills it in
+   * once /api/catalog answers — the structured data cannot disagree with the
+   * price table or go stale when the catalogue changes. */
+  function productOffer(catalog) {
+    if (!catalogState(catalog).ok) return null;
+    const variants = Array.isArray(catalog.variants) ? catalog.variants : [];
+    const single = variants.find(function (variant) { return variant && variant.quantity === 1; }) || variants[0] || null;
+    if (!single) return null;
+    const offer = { '@type': 'Offer', url: PRODUCT_PAGE_URL, priceCurrency: 'KRW' };
+    if (typeof single.price === 'number' && isFinite(single.price)) offer.price = single.price;
+    const availability = availabilityUrl(single.availability);
+    if (availability) offer.availability = availability;
+    return (offer.price !== undefined || offer.availability !== undefined) ? offer : null;
+  }
+
+  /* Writes the catalogue's offer into the page's Product JSON-LD (#productJsonLd). */
+  function applyProductJsonLd(doc, catalog) {
+    if (!doc || typeof doc.getElementById !== 'function') return null;
+    const script = doc.getElementById('productJsonLd');
+    if (!script) return null;
+    let data;
+    try {
+      data = JSON.parse(script.textContent);
+    } catch (error) {
+      return null;
+    }
+    const offer = productOffer(catalog);
+    if (!offer) return null;
+    data.offers = Object.assign({}, data.offers || {}, offer);
+    script.textContent = JSON.stringify(data);
+    return data;
+  }
+
   function availabilityText(availability) {
     if (availability === 'on_sale') return '판매 중';
     if (availability === 'preparing') return '판매 준비 중';
@@ -803,6 +848,7 @@
         return;
       }
       showMessage('ready', '가격 기준일 ' + (state.version || '확인 중') + ' · 재고와 배송은 채널에서 최종 확인됩니다.');
+      applyProductJsonLd(doc, payload);
       renderChannels(payload);
       renderRestock(payload);
 
@@ -1065,6 +1111,10 @@
     won: won,
     unitPriceText: unitPriceText,
     availabilityText: availabilityText,
+    availabilityUrl: availabilityUrl,
+    PRODUCT_PAGE_URL: PRODUCT_PAGE_URL,
+    productOffer: productOffer,
+    applyProductJsonLd: applyProductJsonLd,
     catalogState: catalogState,
     priceRows: priceRows,
     tierRows: tierRows,
