@@ -218,8 +218,10 @@ test('the page and its scripts reach the built site', () => {
   assert.match(html, /href="\/premium\.css"/);
   const rewrites = vercel.rewrites.map((rule) => `${rule.source} ${rule.destination}`);
   assert.ok(rewrites.includes('/lab /lab.html'), 'vercel.json opens /lab as /lab.html');
-  // The static file itself is served as-is, ahead of the catch-all rewrite.
-  assert.ok(rewrites.includes('/(.*) /index.html'));
+  assert.ok(rewrites.includes('/lab/ /lab.html'), 'vercel.json opens /lab/ as /lab.html');
+  // The static file is served as-is; the old catch-all to index.html was removed on 2026-12-31
+  // so an unknown path now answers HTTP 404 (dist/404.html).
+  assert.equal(rewrites.includes('/(.*) /index.html'), false, 'no catch-all rewrite');
 });
 
 test('home links into the practice room', () => {

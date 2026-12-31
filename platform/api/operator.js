@@ -21,9 +21,10 @@
  * original path in `req.url` on some plans and the destination on others;
  * restoreRoute() handles the rewrite case and leaves an untouched URL alone.
  *
- * The catch-all rewrite to index.html must stay after these rewrites, or a
- * failed operator call answers HTTP 200 with an HTML page (the bug PR #37 fixed
- * in the client).
+ * The `/api/operator/(.*)` rewrite above must stay in platform/vercel.json as
+ * long as no catch-all rewrite exists: an unmatched /api path now answers HTTP
+ * 404 (404.html) instead of HTTP 200 with an HTML page (the client bug PR #37
+ * fixed behind the old catch-all to index.html, removed 2026-12-31).
  *
  * Environment: SUPABASE_URL, SUPABASE_SECRET_KEY, JWT_SECRET,
  * KORUAL_OPERATOR_BFF_ENABLED, KORUAL_OPERATOR_RATE_LIMIT (postgres on Vercel),

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b0b0d" />
+  <meta name="description" content="코루알(KORUAL) — 요청하신 페이지를 찾을 수 없습니다. 홈·상품 13·약관 및 정책으로 이동해 주세요." />
+  <meta name="robots" content="noindex,follow" />
+  <title>페이지를 찾을 수 없습니다 — KORUAL</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+  <style>
+    /* KORUAL 404 page — same black-marble, champagne-gold system as the legal
+       pages (terms.html · refund.html · privacy.html). Self-contained because
+       Vercel serves dist/404.html with HTTP 404 for any unmatched path, so
+       this page must not depend on any other page-specific file. */
+    @font-face {
+      font-family: "KORUAL Serif";
+      src: url("/assets/fonts/nanum-myeongjo-regular.woff2") format("woff2");
+      font-weight: 400; font-style: normal; font-display: swap;
+    }
+    @font-face {
+      font-family: "KORUAL Serif";
+      src: url("/assets/fonts/nanum-myeongjo-bold.woff2") format("woff2");
+      font-weight: 700; font-style: normal; font-display: swap;
+    }
+    :root {
+      --ink: #0B0B0C; --ink-soft: #141416; --ink-line: #2A2A2E;
+      --gold: #C8A96A; --gold-soft: #E4D2A6; --line: rgba(200, 169, 106, .26);
+      --paper: #F5F1E8; --muted: #BDB7AC; --muted-2: #948E84;
+      --serif: "KORUAL Serif", "Nanum Myeongjo", "AppleMyungjo", "Batang", Georgia, "Times New Roman", serif;
+      --sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; }
+    body {
+      background: radial-gradient(900px 460px at 82% -8%, rgba(200, 169, 106, .10) 0%, transparent 60%) no-repeat, var(--ink);
+      color: var(--paper); font-family: var(--sans); line-height: 1.72; letter-spacing: -.004em;
+      -webkit-font-smoothing: antialiased;
+    }
+    ::selection { background: rgba(200, 169, 106, .35); color: var(--paper); }
+    a { color: var(--gold-soft); }
+    a:hover { color: var(--gold); }
+    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+    .skip { position: absolute; left: -9999px; top: 0; padding: 10px 14px; background: var(--gold); color: #151008; z-index: 10; }
+    .skip:focus { left: 12px; top: 12px; }
+    .wrap { max-width: 880px; margin: 0 auto; padding: 0 22px 84px; }
+    header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 30px 0 20px; border-bottom: 1px solid var(--line); }
+    .brand { font-family: var(--serif); font-weight: 400; letter-spacing: .32em; text-transform: uppercase; color: var(--paper); text-decoration: none; font-size: 20px; }
+    .brand:hover { color: var(--gold); }
+    .top small { color: var(--muted-2); letter-spacing: .18em; text-transform: uppercase; font-size: 10px; }
+    .eyebrow { color: var(--gold); letter-spacing: .26em; text-transform: uppercase; font-size: 10px; margin: 34px 0 0; font-weight: 500; }
+    .code { font-family: var(--serif); font-size: clamp(56px, 12vw, 96px); line-height: 1; margin: 18px 0 0; font-weight: 400; color: var(--gold-soft); letter-spacing: .04em; }
+    h1 { font-family: var(--serif); font-size: clamp(24px, 3.6vw, 36px); line-height: 1.3; margin: 14px 0 0; font-weight: 400; }
+    .lede { color: var(--muted); max-width: 46em; margin: 16px 0 0; font-size: 14px; line-height: 1.8; }
+    nav.to { border: 1px solid var(--line); padding: 18px 22px; margin: 30px 0 0; }
+    nav.to strong { display: block; color: var(--gold-soft); font-weight: 500; letter-spacing: .08em; font-size: 12px; margin-bottom: 8px; }
+    nav.to ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px 20px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+    nav.to li { margin: 0; font-size: 14px; }
+    nav.to a { text-decoration: underline; text-underline-offset: 3px; }
+    .note { color: var(--muted-2); font-size: 12px; margin: 18px 0 0; }
+    footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 24px; color: var(--muted-2); font-size: 11.5px; display: grid; gap: 8px; line-height: 1.75; }
+    footer a { color: var(--gold-soft); }
+    .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main">본문 바로가기</a>
+  <div class="wrap">
+    <header class="top">
+      <a class="brand" href="/">KORUAL</a>
+      <small>오류 404 · 페이지 없음</small>
+    </header>
+
+    <main id="main">
+      <p class="eyebrow">Page Not Found</p>
+      <p class="code" aria-hidden="true">404</p>
+      <h1>페이지를 찾을 수 없습니다</h1>
+      <p class="lede">
+        주소가 바뀌었거나, 주소를 잘못 입력했거나, 더 이상 운영하지 않는 페이지일 수 있습니다.
+        아래 링크로 이동해 주세요.
+      </p>
+
+      <nav class="to" aria-label="주요 페이지">
+        <strong>바로 가기</strong>
+        <ul>
+          <li><a href="/">코루알 홈</a></li>
+          <li><a href="/product.html">상품 13 · 호텔 타월</a></li>
+          <li><a href="/lab.html">첫 주문 연습실</a></li>
+          <li><a href="/terms.html">이용약관</a></li>
+          <li><a href="/refund.html">환불·교환 정책</a></li>
+          <li><a href="/privacy.html">개인정보 처리방침</a></li>
+        </ul>
+      </nav>
+      <p class="note">찾는 정보가 없다면 <a href="mailto:korual@naver.com">korual@naver.com</a>으로 알려 주세요.</p>
+    </main>
+
+    <footer>
+      <nav class="links" aria-label="약관 및 정책">
+        <a href="/">홈</a>
+        <a href="/product.html">상품 13</a>
+        <a href="/terms.html">이용약관</a>
+        <a href="/refund.html">환불·교환 정책</a>
+        <a href="/privacy.html">개인정보 처리방침</a>
+      </nav>
+      <span>KORUAL · 코루알 | 대표 김양수 | 사업자등록번호 769-46-00621 | 통신판매업 신고 제2020-전남순천-3267호 | 전남 순천시 해룡면 좌야로 101 | 0507-1342-7713 | korual@naver.com</span>
+      <span>문의: <a href="mailto:korual@naver.com">korual@naver.com</a> · <a href="tel:050713427713">0507-1342-7713</a></span>
+    </footer>
+  </div>
+</body>
+</html>

@@ -54,7 +54,15 @@
       "destination": "/operator.html"
     },
     {
+      "source": "/operator/",
+      "destination": "/operator.html"
+    },
+    {
       "source": "/product",
+      "destination": "/product.html"
+    },
+    {
+      "source": "/product/",
       "destination": "/product.html"
     },
     {
@@ -62,7 +70,15 @@
       "destination": "/lab.html"
     },
     {
+      "source": "/lab/",
+      "destination": "/lab.html"
+    },
+    {
       "source": "/terms",
+      "destination": "/terms.html"
+    },
+    {
+      "source": "/terms/",
       "destination": "/terms.html"
     },
     {
@@ -70,7 +86,15 @@
       "destination": "/refund.html"
     },
     {
+      "source": "/refund/",
+      "destination": "/refund.html"
+    },
+    {
       "source": "/privacy",
+      "destination": "/privacy.html"
+    },
+    {
+      "source": "/privacy/",
       "destination": "/privacy.html"
     },
     {
@@ -88,10 +112,6 @@
     {
       "source": "/simulator/",
       "destination": "/simulator.html"
-    },
-    {
-      "source": "/(.*)",
-      "destination": "/index.html"
     }
   ],
   "ignoreCommand": "if [ \"$VERCEL_PROJECT_ID\" = \"prj_te7qbaB6DU8R2ZGYRObOfo20bTll\" ]; then exit 1; else echo \"Skipping duplicate KORUAL Vercel project: $VERCEL_PROJECT_ID\"; exit 0; fi"

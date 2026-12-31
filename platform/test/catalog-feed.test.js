@@ -331,13 +331,13 @@ test('handler: GET·HEAD 200과 Cache-Control, POST 405, format=json 200, 모르
 test('routing: Vercel 함수는 platform/api/catalog/feed.js, vercel.json rewrite·Express 라우트와 충돌하지 않는다', async () => {
   const vercel = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
   const rewrites = Array.isArray(vercel.rewrites) ? vercel.rewrites : [];
-  const catchAllAt = rewrites.findIndex((rule) => rule && rule.source === '/(.*)');
-  assert.ok(catchAllAt > 0, 'catch-all rewrite is last');
-  for (const rule of rewrites.slice(0, catchAllAt)) {
+  // 2026-12-31: catch-all `/(.*) → /index.html` 제거 — 무제 경로는 이제 HTTP 404(404.html)다.
+  assert.equal(rewrites.some((rule) => rule && rule.source === '/(.*)'), false, 'catch-all rewrite must stay removed');
+  assert.equal(rewrites.some((rule) => rule && rule.destination === '/index.html'), false, 'nothing rewrites to index.html');
+  for (const rule of rewrites) {
     assert.equal(rule.source === '/api/catalog/feed', false, 'must not soften the feed route: ' + rule.source);
     assert.equal(/catalog/.test(String(rule.source)), false, 'no catalog rewrite: ' + rule.source);
   }
-  assert.equal(rewrites[catchAllAt].destination, '/index.html');
   assert.deepEqual(vercel.regions, ['icn1']);
 
   const server = await readFile(new URL('../../server.js', import.meta.url), 'utf8');
