@@ -29,6 +29,17 @@ export const RETENTION_DAYS = 180;
 
 const PHONE = /^[0-9+()\-\s]{7,20}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const FORMULA_PREFIX = /^[=+\-@]/;
+
+// A spreadsheet cell written with USER_ENTERED runs a value that starts with
+// =, +, - or @ as a formula. Mirror safe_text() in work/sync_b2b_quotes.py:
+// prefix such a value with a single quote so it stays text in the stored row,
+// in exports and in the 운영시트 Quotes tab. The characters themselves are kept
+// (a memo bullet like "- 객실 88실" is not silently rewritten). Phone is never
+// passed through here: a leading + (+82 10-1234-5678) is a valid number.
+function neutralizeFormula(value) {
+  return FORMULA_PREFIX.test(value) ? "'" + value : value;
+}
 
 function text(value, max) {
   // Control characters never enter a record: line breaks and tabs become a
@@ -97,13 +108,13 @@ export function validateB2BQuote(body, options) {
 
   return {
     value: {
-      company: company,
-      contactName: contactName,
+      company: neutralizeFormula(company),
+      contactName: neutralizeFormula(contactName),
       phone: phone,
-      region: region,
+      region: neutralizeFormula(region),
       quantity: quantity,
       desiredDate: desiredDate || null,
-      memo: memo || null,
+      memo: memo ? neutralizeFormula(memo) : null,
       consentVersion: consentVersion,
       priced: priced
     }
