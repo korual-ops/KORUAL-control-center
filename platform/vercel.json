@@ -79,6 +79,10 @@
       "destination": "/api/quote?mode=ai"
     },
     {
+      "source": "/api/mcp",
+      "destination": "/api/quote?mode=mcp"
+    },
+    {
       "source": "/ai",
       "destination": "/ai.html"
     },
