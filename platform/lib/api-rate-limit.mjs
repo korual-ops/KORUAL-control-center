@@ -36,7 +36,9 @@ export const API_RATE_LIMITS = Object.freeze({
   // An actual inquiry: 5 per ten minutes per IP, the same budget as before.
   b2b: { windowMs: 10 * 60 * 1000, max: 5 },
   // 재입고 알림 신청: 견적 문의와 같은 5 per ten minutes per IP.
-  restock: { windowMs: 10 * 60 * 1000, max: 5 }
+  restock: { windowMs: 10 * 60 * 1000, max: 5 },
+  // KORUAL AI 상담: 짧은 대화 몇 번은 넉넉하되 남용은 막는 12 per ten minutes per IP.
+  ai: { windowMs: 10 * 60 * 1000, max: 12 }
 });
 
 /** How long the shared counter RPC may take before the instance falls back.
@@ -139,7 +141,7 @@ function throttledLogger(log, clock) {
 export function createApiRateLimiter(options) {
   const input = options || {};
   const env = input.env || process.env;
-  const surface = input.surface === 'b2b' || input.surface === 'restock' ? input.surface : 'quote';
+  const surface = input.surface === 'b2b' || input.surface === 'restock' || input.surface === 'ai' ? input.surface : 'quote';
   const preset = API_RATE_LIMITS[surface];
   const windowMs = Number.isFinite(input.windowMs) && input.windowMs > 0 ? input.windowMs : preset.windowMs;
   const max = Number.isSafeInteger(input.max) && input.max > 0 ? input.max : preset.max;
