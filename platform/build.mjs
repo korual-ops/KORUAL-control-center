@@ -34,6 +34,7 @@ const files = [
   'ai.html',
   'ai.js',
   'ai.css',
+  'ai-visual.svg',
   // The first-order practice room (/lab.html): mock data only, no API calls.
   // Its engine is a plain ES module so the same file is unit-tested in Node.
   'lab.html',
