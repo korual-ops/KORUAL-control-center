@@ -9,6 +9,7 @@
 - [홈](https://korual-control-center.vercel.app/): 브랜드 소개와 상품 13 안내
 - [상품 13 — KORUAL BATH TOWEL](https://korual-control-center.vercel.app/product): 구성·가격·품절 상태, 재입고 알림 신청, B2B 단가표와 견적 요청
 - [상품 요약 (Markdown)](https://korual-control-center.vercel.app/product.md): 상품 사양·가격·정책을 한 문서로 정리
+- [KORUAL AI 상담](https://korual-control-center.vercel.app/ai): 호텔 타월 구성·가격·재고와 B2B 단가를 묻는 AI 상담 페이지
 - [이용약관](https://korual-control-center.vercel.app/terms)
 - [환불·교환 정책](https://korual-control-center.vercel.app/refund)
 - [개인정보 처리방침](https://korual-control-center.vercel.app/privacy)
@@ -50,6 +51,12 @@
 - 주소: 전남 순천시 해룡면 좌야로 101
 - 연락처: korual@naver.com · 0507-1342-7713
 - 공식 채널: [YouTube @korual_official](https://www.youtube.com/@korual_official) · [Threads @korual.shop](https://www.threads.com/@korual.shop)
+
+## 자주 묻는 질문
+
+- Q. 호텔 타월 구성과 가격은? A. 1장 42,000원 · 2장 세트 75,600원 · 4장 세트 142,800원이며, 2027-01-01 기준 세 구성 모두 품절입니다.
+- Q. B2B 100장 단가는? A. 100장 800,000원(VAT 별도·배송 포함)이며, 그 밖의 수량은 B2B 견적 요청으로 접수합니다.
+- Q. AI 상담에 개인정보를 입력해도 되나요? A. 안 됩니다. 질문은 해외 AI 제공자로 전송될 수 있으므로 이름·연락처·계약 내용을 입력하지 마세요.
 
 ## 안내
 
