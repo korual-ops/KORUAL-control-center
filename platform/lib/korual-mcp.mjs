@@ -1,0 +1,126 @@
+/**
+ * KORUAL remote MCP endpoint — Streamable-HTTP style JSON-RPC for Claude connectors.
+ * Read-only tools only; no secrets, writes, or outbound user data.
+ */
+import { loadPublicCatalog } from './catalog-inventory.mjs';
+
+export const MCP_SERVER = Object.freeze({ name: 'korual-mcp', version: '1.0.0' });
+
+export const MCP_TOOLS = Object.freeze([
+  {
+    name: 'korual_catalog',
+    description: 'KORUAL 호텔 타월의 공개 카탈로그(구성·가격·재고·B2B 안내)를 조회한다.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'korual_site_status',
+    description: 'KORUAL 플랫폼의 공개 상태와 버전을 확인한다.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'korual_b2b_guide',
+    description: 'KORUAL B2B 호텔·숙소 납품의 안내와 견적 요청 방법을 확인한다.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+]);
+
+function textResult(payload, isError = false) {
+  return {
+    content: [{ type: 'text', text: JSON.stringify(payload) }],
+    isError,
+  };
+}
+
+function pickCatalog(catalog) {
+  // Public catalog only; strip internal/source fields defensively.
+  const copy = JSON.parse(JSON.stringify(catalog || {}));
+  delete copy.price_source;
+  delete copy.economics;
+  delete copy.margin;
+  delete copy.cost;
+  return copy;
+}
+
+export function createKorualMcpHandler(options = {}) {
+  const env = options.env || process.env;
+  const fetchImpl = options.fetchImpl || ((...a) => globalThis.fetch(...a));
+  const loadCatalog = options.loadCatalog || (() => loadPublicCatalog({ env, fetchImpl }));
+
+  async function callTool(name, _args) {
+    if (name === 'korual_catalog') {
+      const catalog = await loadCatalog();
+      return textResult({ ok: true, catalog: pickCatalog(catalog) });
+    }
+    if (name === 'korual_b2b_guide') {
+      return textResult({
+        ok: true,
+        brand: 'KORUAL',
+        summary: '호텔·숙소용 호텔 타월 B2B 납품. 수량별 단가표와 견적 접수는 공식 사이트의 B2B 견적 폼을 이용합니다.',
+        url: 'https://korual-control-center.vercel.app/#match',
+        notice: '정확한 단가·납기·재고는 담당자 확인 후 확정됩니다.',
+      });
+    }
+    if (name === 'korual_site_status') {
+      return textResult({
+        ok: true,
+        service: 'korual',
+        url: 'https://korual-control-center.vercel.app/',
+      });
+    }
+    throw new Error('UNKNOWN_TOOL');
+  }
+
+  async function handle(req, res) {
+    res.setHeader?.('Cache-Control', 'no-store');
+    res.setHeader?.('Access-Control-Allow-Origin', '*');
+    res.setHeader?.('Access-Control-Allow-Headers', 'content-type, authorization, mcp-session-id');
+    res.setHeader?.('Access-Control-Allow-Methods', 'POST, GET, OPTIONS');
+    if (req.method === 'OPTIONS') return res.status(204).end();
+    if (req.method === 'GET') {
+      return res.status(200).json({ ok: true, service: 'korual-mcp', transport: 'streamable-http', tools: MCP_TOOLS.map((t) => t.name) });
+    }
+    if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+
+    const msg = typeof req.body === 'object' && req.body ? req.body : null;
+    if (!msg || msg.jsonrpc !== '2.0') {
+      return res.status(400).json({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null });
+    }
+    const { id, method, params = {} } = msg;
+
+    if (method === 'initialize') {
+      return res.status(200).json({
+        jsonrpc: '2.0',
+        id,
+        result: {
+          protocolVersion: params.protocolVersion || '2025-06-18',
+          capabilities: { tools: {} },
+          serverInfo: MCP_SERVER,
+        },
+      });
+    }
+    if (method === 'notifications/initialized') return res.status(202).end();
+    if (method === 'ping') return res.status(200).json({ jsonrpc: '2.0', id, result: {} });
+    if (method === 'tools/list') {
+      return res.status(200).json({ jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } });
+    }
+    if (method === 'tools/call') {
+      try {
+        const result = await callTool(params.name, params.arguments || {});
+        return res.status(200).json({ jsonrpc: '2.0', id, result });
+      } catch (error) {
+        return res.status(200).json({
+          jsonrpc: '2.0', id,
+          result: textResult({ ok: false, error: String(error?.message || 'TOOL_FAILED') }, true),
+        });
+      }
+    }
+    if (id === undefined) return res.status(202).end();
+    return res.status(200).json({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } });
+  }
+
+  return { handle };
+}
+
+export function createDefaultMcpHandler(options = {}) {
+  return createKorualMcpHandler(options);
+}
