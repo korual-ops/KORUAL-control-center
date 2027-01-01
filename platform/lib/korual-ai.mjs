@@ -6,6 +6,7 @@
  * AI_UNAVAILABLE로 답해 프런트가 규칙 기반 탐색으로 남을 수 있게 한다.
  */
 
+import { createHash } from 'node:crypto';
 import { publicCatalog } from './catalog.mjs';
 import { apiError, clientIp, contentTypeProblem, fail, readJsonBody, validationFailure } from './api-contract.mjs';
 import { createApiRateLimiter } from './api-rate-limit.mjs';
@@ -15,6 +16,23 @@ export const AI_MAX_CONTENT_CHARS = 800;
 export const AI_MAX_TOTAL_CHARS = 4000;
 export const AI_MAX_OUTPUT_TOKENS = 500;
 export const AI_PROVIDER_TIMEOUT_MS = 9000;
+export const AI_CACHE_TTL_MS = 10 * 60 * 1000;
+const replyCache = new Map();
+
+export function clearKorualAiCache() { replyCache.clear(); }
+function cacheKey(messages, system) {
+  return createHash('sha256').update(JSON.stringify(messages) + '\n' + createHash('sha256').update(system).digest('hex')).digest('hex');
+}
+function cacheGet(key, now) {
+  const hit = replyCache.get(key);
+  if (!hit) return null;
+  if (hit.expires <= now) { replyCache.delete(key); return null; }
+  return hit.value;
+}
+function cacheSet(key, value, now) {
+  if (replyCache.size >= 120) replyCache.delete(replyCache.keys().next().value);
+  replyCache.set(key, { value, expires: now + AI_CACHE_TTL_MS });
+}
 
 const DEFAULT_MODELS = Object.freeze({
   gemini: 'gemini-2.5-flash',
@@ -170,6 +188,13 @@ export async function generateKorualAiReply(options) {
   const cfg = providerConfig(input.env, input.fetchImpl, input.timeoutMs);
   const messages = input.messages || [];
   const system = buildKorualAiSystemPrompt(input.catalog);
+  const cacheOn = cfg.env.AI_CACHE_DISABLED !== '1';
+  const cacheNow = typeof input.now === 'function' ? input.now() : Date.now();
+  const key = cacheOn ? cacheKey(messages, system) : '';
+  if (cacheOn) {
+    const cached = cacheGet(key, cacheNow);
+    if (cached) return { ok: true, reply: cached.reply, provider: cached.provider, cached: true };
+  }
   const providers = [
     { id: 'gemini', enabled: Boolean(String(cfg.env.GEMINI_API_KEY || '').trim()), call: callGemini },
     { id: 'openai', enabled: Boolean(String(cfg.env.OPENAI_API_KEY || '').trim()), call: callOpenAi },
@@ -179,6 +204,7 @@ export async function generateKorualAiReply(options) {
   for (const provider of providers) {
     try {
       const reply = await provider.call(cfg, messages, system);
+      if (cacheOn) cacheSet(key, { reply, provider: provider.id }, cacheNow);
       return { ok: true, reply, provider: provider.id };
     } catch (error) {
       // 다음 제공자로 넘어간다. 오류 본문에 비밀값이 들어오지 않게 코드만 남긴다.
@@ -219,7 +245,21 @@ export function createKorualAiHandler(options) {
         const code = result && result.error === 'AI_NOT_CONFIGURED' ? 'AI_NOT_CONFIGURED' : 'AI_UNAVAILABLE';
         return fail(res, 503, apiError(code));
       }
-      return res.status(200).json({ ok: true, reply: result.reply, provider: result.provider || 'unknown' });
+      if (body.value && body.value.stream === true && typeof res.write === 'function') {
+        res.statusCode = 200;
+        res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('X-Accel-Buffering', 'no');
+        res.write('data: ' + JSON.stringify({ provider: result.provider || 'unknown', cached: Boolean(result.cached) }) + '\n\n');
+        const text = String(result.reply);
+        for (let i = 0; i < text.length; i += 28) {
+          res.write('data: ' + JSON.stringify({ delta: text.slice(i, i + 28) }) + '\n\n');
+        }
+        res.write('data: ' + JSON.stringify({ done: true }) + '\n\n');
+        res.end();
+        return;
+      }
+      return res.status(200).json({ ok: true, reply: result.reply, provider: result.provider || 'unknown', cached: Boolean(result.cached) });
     } catch (error) {
       return fail(res, 502, apiError('AI_FAILED'));
     }

@@ -8,6 +8,14 @@ body{min-height:100vh;background:radial-gradient(1200px 600px at 80% -10%,#3a312
 .ai-nav a{color:#D8CFBB;text-decoration:none;font-size:13px;margin-left:18px}
 .ai-nav a:hover{color:#fff}
 .ai-shell{max-width:820px;margin:0 auto;padding:12px 18px 56px}
+.ai-sidebar{width:210px;padding:16px 12px;border-right:1px solid rgba(167,138,91,.25);background:#111015}
+.ai-new{width:100%;padding:10px;border:1px solid #A78A5B;border-radius:10px;background:transparent;color:#E8D7B0;cursor:pointer;font-size:13px}
+.ai-sessions{display:flex;flex-direction:column;gap:6px;margin-top:12px;max-height:70vh;overflow:auto}
+.ai-session{text-align:left;border:0;border-radius:8px;padding:9px 10px;background:transparent;color:#C9BFAD;font-size:12px;cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-session:hover,.ai-session.active{background:rgba(167,138,91,.18);color:#fff}
+body{display:flex;flex-direction:column}
+.ai-top{width:100%}
+@media(min-width:800px){body{display:grid;grid-template-columns:210px 1fr;grid-template-rows:auto 1fr}.ai-top{grid-column:2}.ai-sidebar{grid-row:1 / span 2;grid-column:1}.ai-shell{grid-column:2;width:100%}}
 .ai-hero-art{display:block;width:100%;height:auto;max-height:230px;border-radius:16px;margin:0 0 20px;box-shadow:0 18px 50px rgba(0,0,0,.35)}
 .ai-intro{color:#F4EEE2;margin:22px 0 22px}
 .ai-kicker{color:var(--gold);font-size:11px;letter-spacing:.18em}

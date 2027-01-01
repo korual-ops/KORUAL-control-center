@@ -3,9 +3,11 @@
   'use strict';
   var ENDPOINT = '/api/ai';
   var STORAGE_KEY = 'korual_ai_messages_v1';
+  var SESSIONS_KEY = 'korual_ai_sessions_v1';
   var MAX_STORED = 20;
   var MAX_SENT = 8;
   var messages = load();
+  var sessionId = 's' + Date.now();
   var busy = false;
   var lastFailed = null;
 
@@ -16,7 +18,36 @@
       return Array.isArray(arr) ? arr.filter(function (m) { return m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string'; }).slice(-MAX_STORED) : [];
     } catch (e) { return []; }
   }
-  function save() { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages.slice(-MAX_STORED))); } catch (e) {} }
+  function save() {
+    var trimmed = messages.slice(-MAX_STORED);
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed)); } catch (e) {}
+    try {
+      var list = JSON.parse(localStorage.getItem(SESSIONS_KEY) || '[]');
+      if (!Array.isArray(list)) list = [];
+      var first = trimmed.filter(function (m) { return m.role === 'user'; })[0];
+      var item = { id: sessionId, title: first ? first.content.slice(0, 28) : '새 대화', messages: trimmed, updated: Date.now() };
+      list = [item].concat(list.filter(function (s) { return s.id !== sessionId; })).slice(0, 12);
+      localStorage.setItem(SESSIONS_KEY, JSON.stringify(list));
+    } catch (e) {}
+    renderSessions();
+  }
+  function renderSessions() {
+    var box = document.getElementById('aiSessionList');
+    if (!box) return;
+    var list = [];
+    try { list = JSON.parse(localStorage.getItem(SESSIONS_KEY) || '[]'); } catch (e) { list = []; }
+    if (!Array.isArray(list)) list = [];
+    while (box.firstChild) box.removeChild(box.firstChild);
+    list.forEach(function (s) {
+      var b = el('button', 'ai-session' + (s.id === sessionId ? ' active' : ''), s.title || '대화');
+      b.type = 'button';
+      b.addEventListener('click', function () {
+        if (busy) return;
+        sessionId = s.id; messages = Array.isArray(s.messages) ? s.messages.slice(-MAX_STORED) : []; save(); render();
+      });
+      box.appendChild(b);
+    });
+  }
   function el(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined) n.textContent = text; return n; }
   function scroll() { var box = document.getElementById('aiMessages'); box.scrollTop = box.scrollHeight; }
   function timeLabel() { return new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }); }
@@ -128,7 +159,9 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
-    render();
+    render(); renderSessions();
+    var newBtn = document.getElementById('aiNewChat');
+    if (newBtn) newBtn.addEventListener('click', function () { if (busy) return; sessionId = 's' + Date.now(); messages = []; save(); render(); document.getElementById('aiInput').focus(); });
     var form = document.getElementById('aiForm');
     var input = document.getElementById('aiInput');
     form.addEventListener('submit', function (e) { e.preventDefault(); var v = input.value; if (!v.trim() || busy) return; input.value = ''; syncInput(); send(v); });
