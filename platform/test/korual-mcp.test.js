@@ -55,3 +55,15 @@ test('MCP rate limit returns 429', async () => {
   const r = await call(h, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
   assert.equal(r.status, 429);
 });
+
+test('MCP catalog filters by sku and B2B returns tiers', async () => {
+  const catalog = { product: { name: 'KORUAL' }, variants: [{ sku: 'P000000N', price: 42000 }, { sku: 'P000000N-2', price: 75600 }], b2b: { tiers: [{ quantity: 100, amount: 800000 }] } };
+  const h = createDefaultMcpHandler({ loadCatalog: async () => catalog });
+  const r = await call(h, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'korual_catalog', arguments: { sku: 'P000000N-2' } } });
+  const payload = JSON.parse(r.body.result.content[0].text);
+  assert.equal(payload.catalog.variants.length, 1);
+  assert.equal(payload.catalog.variants[0].sku, 'P000000N-2');
+  const b = await call(h, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'korual_b2b_guide', arguments: {} } });
+  const bp = JSON.parse(b.body.result.content[0].text);
+  assert.equal(bp.b2b.tiers[0].amount, 800000);
+});

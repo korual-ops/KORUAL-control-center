@@ -11,8 +11,8 @@ export const MCP_SERVER = Object.freeze({ name: 'korual-mcp', version: '1.0.0' }
 export const MCP_TOOLS = Object.freeze([
   {
     name: 'korual_catalog',
-    description: 'KORUAL 호텔 타월의 공개 카탈로그(구성·가격·재고·B2B 안내)를 조회한다.',
-    inputSchema: { type: 'object', properties: {} },
+    description: 'KORUAL 호텔 타월의 공개 카탈로그(구성·가격·재고·B2B 안내)를 조회한다. sku를 주면 해당 구성만 필터한다.',
+    inputSchema: { type: 'object', properties: { sku: { type: 'string', description: '예: P000000N 또는 P000000N-2' } } },
   },
   {
     name: 'korual_site_status',
@@ -49,16 +49,29 @@ export function createKorualMcpHandler(options = {}) {
   const loadCatalog = options.loadCatalog || (() => loadPublicCatalog({ env, fetchImpl }));
   const limiter = options.limiter || createApiRateLimiter({ env, surface: 'mcp', fetchImpl });
 
-  async function callTool(name, _args) {
+  async function callTool(name, args = {}) {
     if (name === 'korual_catalog') {
-      const catalog = await loadCatalog();
-      return textResult({ ok: true, catalog: pickCatalog(catalog) });
+      const catalog = pickCatalog(await loadCatalog());
+      const sku = typeof args.sku === 'string' ? args.sku.trim() : '';
+      if (sku) {
+        if (Array.isArray(catalog.variants)) {
+          const filtered = catalog.variants.filter((v) => v && v.sku === sku);
+          catalog.variants = filtered;
+          if (filtered.length === 0 && Array.isArray(catalog.b2b?.tiers)) {
+            catalog.b2b = Object.assign({}, catalog.b2b, { sku_matched: false });
+          }
+        }
+        catalog.filter = { sku };
+      }
+      return textResult({ ok: true, catalog });
     }
     if (name === 'korual_b2b_guide') {
+      const catalog = pickCatalog(await loadCatalog());
       return textResult({
         ok: true,
         brand: 'KORUAL',
         summary: '호텔·숙소용 호텔 타월 B2B 납품. 수량별 단가표와 견적 접수는 공식 사이트의 B2B 견적 폼을 이용합니다.',
+        b2b: catalog.b2b || null,
         url: 'https://korual-control-center.vercel.app/#match',
         notice: '정확한 단가·납기·재고는 담당자 확인 후 확정됩니다.',
       });
