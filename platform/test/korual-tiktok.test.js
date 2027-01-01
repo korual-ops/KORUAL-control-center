@@ -51,6 +51,7 @@ test('tiktok: authorization code exchange normalizes tokens and never returns th
   const token = await exchangeTikTokCode(ENV, 'code123', fetchImpl);
   assert.equal(token.ok, true);
   assert.equal(token.accessToken, 'at');
+  calls.length = 0;
   const handler = createTikTokHandler({ env: ENV, fetchImpl });
   const res = fakeRes();
   await handler.handle(fakeReq({ query: { code: 'code123' } }), res);
