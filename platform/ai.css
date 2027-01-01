@@ -1,7 +1,7 @@
 :root{--ink:#16151A;--paper:#FBFAF6;--gold:#A78A5B;--line:#E3DDD0;--muted:#7A7468}
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--ink);color:var(--ink);font-family:"Pretendard","Apple SD Gothic Neo","Noto Sans KR",Arial,sans-serif}
-body{min-height:100vh;background:radial-gradient(1200px 600px at 80% -10%,#3a3123 0%,transparent 55%),var(--ink)}
+body{min-height:100vh;min-height:100dvh;overflow-x:hidden;background:radial-gradient(1200px 600px at 80% -10%,#3a3123 0%,transparent 55%),var(--ink)}
 .ai-top{max-width:1040px;margin:0 auto;padding:20px 22px;display:flex;justify-content:space-between;align-items:center}
 .ai-brand{color:#E8D7B0;text-decoration:none;font-weight:800;letter-spacing:.14em;font-size:18px}
 .ai-brand small{font-size:11px;border:1px solid var(--gold);border-radius:999px;padding:2px 7px;margin-left:6px;letter-spacing:.08em}
@@ -70,7 +70,10 @@ body{display:flex;flex-direction:column}
 }
 @media(max-width:640px){
   .ai-nav{display:none}
-  .ai-shell{padding:4px 12px calc(24px + env(safe-area-inset-bottom))}
+  .ai-top{padding-top:calc(14px + env(safe-area-inset-top))}
+  .ai-shell{padding:4px 12px calc(24px + env(safe-area-inset-bottom));max-width:100%;overflow-x:hidden}
+  .ai-sidebar{padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right))}
+  .ai-bubble{overflow-wrap:anywhere}
   .ai-intro{margin:8px 2px 14px}
   .ai-intro h1{font-size:26px;line-height:1.25}
   .ai-intro p{font-size:13px;line-height:1.65}
@@ -85,6 +88,8 @@ body{display:flex;flex-direction:column}
   .ai-form{margin:0 12px;padding:8px 10px 7px}
   .ai-form textarea{font-size:16px}
   .ai-send{padding:10px 17px;min-height:40px}
-  .ai-text-btn{padding:8px 11px}
+  .ai-text-btn{padding:8px 11px;min-height:36px}
+  .ai-cats button,.ai-suggest button{min-height:36px}
+  .ai-form{position:sticky;bottom:0;z-index:5;background:var(--paper);padding-bottom:calc(8px + env(safe-area-inset-bottom))}
   .ai-disclaimer{margin:9px 12px 12px}
 }

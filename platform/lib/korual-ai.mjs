@@ -21,8 +21,8 @@ const replyCache = new Map();
 
 export function clearKorualAiCache() { replyCache.clear(); }
 function cacheKey(messages, system) {
-  const last = messages[messages.length - 1] || { content: '' };
-  return createHash('sha256').update(String(last.content) + '\n' + createHash('sha256').update(system).digest('hex')).digest('hex');
+  const convo = JSON.stringify(messages.map((m) => [m.role, m.content]));
+  return createHash('sha256').update(convo + '\n' + createHash('sha256').update(system).digest('hex')).digest('hex');
 }
 function cacheGet(key, now) {
   const hit = replyCache.get(key);
