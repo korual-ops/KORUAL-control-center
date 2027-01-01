@@ -1,0 +1,34 @@
+name: WeCom Long Connection Listener
+
+on:
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: wecom-longpoll
+  cancel-in-progress: false
+
+jobs:
+  listen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install websocket-client
+      - name: Listen WeCom smart robot
+        env:
+          WECOM_BOT_ID: aibMabSNTi1FCVwEcsxwUaBbiUTtTgCghg1
+          WECOM_BOT_SECRET: ${{ secrets.WECOM_BOT_SECRET }}
+          WECOM_ALLOWED_USERID: yangsookim
+          WECOM_LISTEN_SECONDS: "20700"
+          SUPABASE_URL: https://oycuijyfnzsgyoisldki.supabase.co
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 scripts/wecom_longpoll.py
