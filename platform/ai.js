@@ -52,19 +52,57 @@
   function scroll() { var box = document.getElementById('aiMessages'); box.scrollTop = box.scrollHeight; }
   function timeLabel() { return new Date().toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' }); }
 
-  function addRow(role, content, failed) {
+  var FEEDBACK_KEY = 'korual_ai_feedback_v1';
+  function addRow(role, content, failed, meta) {
     var box = document.getElementById('aiMessages');
     var row = el('div', 'ai-msg-row ' + role);
     if (role === 'ai') row.appendChild(el('div', 'ai-avatar', 'K'));
     var bubble = el('div', 'ai-bubble');
     bubble.appendChild(document.createTextNode(content));
-    var t = el('time', '', timeLabel());
+    var t = el('time', '', timeLabel() + (meta ? ' · ' + meta : ''));
     bubble.appendChild(t);
     if (failed) {
       var retry = el('button', 'ai-retry', '다시 시도');
       retry.type = 'button';
       retry.addEventListener('click', function () { retryLast(); });
       bubble.appendChild(retry);
+    }
+    if (role === 'ai' && content && !failed) {
+      var tools = el('div', 'ai-tools');
+      var copy = el('button', 'ai-tool', '복사');
+      copy.type = 'button';
+      copy.addEventListener('click', function () {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(content).then(function () { copy.textContent = '복사됨'; setTimeout(function () { copy.textContent = '복사'; }, 1200); });
+      });
+      tools.appendChild(copy);
+      function vote(v) {
+        var list = []; try { list = JSON.parse(localStorage.getItem(FEEDBACK_KEY) || '[]'); } catch (e) {}
+        if (!Array.isArray(list)) list = [];
+        list.push({ at: Date.now(), vote: v, text: content.slice(0, 200), reason: null });
+        list = list.slice(-100);
+        try { localStorage.setItem(FEEDBACK_KEY, JSON.stringify(list)); } catch (e) {}
+        Array.prototype.forEach.call(tools.querySelectorAll('.ai-tool[data-vote]'), function (b) { b.classList.remove('on'); });
+        if (v === 'down') {
+          var reasons = el('span', 'ai-reasons');
+          ['가격 틀림', '답이 아님', '너무 길어요'].forEach(function (r) {
+            var rb = el('button', 'ai-tool', r); rb.type = 'button';
+            rb.addEventListener('click', function () {
+              var again = []; try { again = JSON.parse(localStorage.getItem(FEEDBACK_KEY) || '[]'); } catch (e) {}
+              if (Array.isArray(again) && again.length) { again[again.length - 1].reason = r; try { localStorage.setItem(FEEDBACK_KEY, JSON.stringify(again)); } catch (e) {} }
+              Array.prototype.forEach.call(reasons.querySelectorAll('button'), function (x) { x.classList.remove('on'); }); rb.classList.add('on');
+            });
+            reasons.appendChild(rb);
+          });
+          var old = tools.querySelector('.ai-reasons'); if (old) old.remove();
+          tools.appendChild(reasons);
+        }
+      }
+      var up = el('button', 'ai-tool', '👍'); up.type = 'button'; up.setAttribute('data-vote', 'up');
+      up.addEventListener('click', function () { up.classList.add('on'); vote('up'); });
+      var down = el('button', 'ai-tool', '👎'); down.type = 'button'; down.setAttribute('data-vote', 'down');
+      down.addEventListener('click', function () { down.classList.add('on'); vote('down'); });
+      tools.appendChild(up); tools.appendChild(down);
+      bubble.appendChild(tools);
     }
     row.appendChild(bubble);
     box.appendChild(row);
@@ -79,7 +117,7 @@
       addRow('ai', '안녕하세요, KORUAL AI입니다. 호텔 타월 구성·가격, B2B 단가, 재입고 알림을 안내해 드릴게요.');
       return;
     }
-    messages.forEach(function (m) { addRow(m.role === 'user' ? 'user' : 'ai', m.content); });
+    messages.forEach(function (m) { addRow(m.role === 'user' ? 'user' : 'ai', m.content, false, m.meta); });
   }
 
   function setBusy(v) {
@@ -127,6 +165,7 @@
     setBusy(true);
     var pending = typingRow();
     var payload = messages.slice(-MAX_SENT);
+    var started = Date.now();
     var controller = window.AbortController ? new AbortController() : null;
     var timer = controller ? setTimeout(function () { controller.abort(); }, 20000) : null;
     fetch(ENDPOINT, {
@@ -141,6 +180,8 @@
         var row = addRow('ai', '', false);
         var bubble = row.bubble;
         var text = '';
+        var meta = '';
+        var started = Date.now();
         var dec = new TextDecoder();
         var reader = r.body.getReader();
         var buf = '';
@@ -154,6 +195,7 @@
               if (!line) return;
               try {
                 var obj = JSON.parse(line.slice(5).trim());
+                if (obj.provider) meta = obj.provider + (obj.cached ? ' · 캐시' : '');
                 if (obj.delta) {
                   text += obj.delta;
                   while (bubble.firstChild) bubble.removeChild(bubble.firstChild);
@@ -168,7 +210,7 @@
         function finish() {
           if (timer) clearTimeout(timer);
           setBusy(false);
-          if (text) { messages.push({ role: 'assistant', content: text }); messages = messages.slice(-MAX_STORED); save(); render(); }
+          if (text) { var sec = ((Date.now() - started) / 1000).toFixed(1) + '초'; messages.push({ role: 'assistant', content: text, meta: (meta || 'AI') + ' · ' + sec }); messages = messages.slice(-MAX_STORED); save(); render(); }
           else { if (row.row.parentNode) row.row.parentNode.removeChild(row.row); lastFailed = true; addRow('ai', '답변이 비어 있어요. 다시 시도해 주세요.', true); }
         }
         return pump().catch(function () {
@@ -182,7 +224,7 @@
         if (pending.parentNode) pending.parentNode.removeChild(pending);
         setBusy(false);
         if (r.status === 200 && data && data.ok && data.reply) {
-          messages.push({ role: 'assistant', content: String(data.reply) });
+          messages.push({ role: 'assistant', content: String(data.reply), meta: (data.provider || 'AI') + (data.cached ? ' · 캐시' : '') + ' · ' + ((Date.now() - started) / 1000).toFixed(1) + '초' });
           messages = messages.slice(-MAX_STORED); save(); render();
           return;
         }
