@@ -30,6 +30,7 @@ import {
 } from '../lib/service-matching.mjs';
 import { createKorualAiHandler } from '../lib/korual-ai.mjs';
 import { createDefaultMcpHandler } from '../lib/korual-mcp.mjs';
+import { createTikTokHandler } from '../lib/korual-tiktok.mjs';
 
 const MAX_EXCLUDES = 8;
 const MAX_BUNDLE = 8;
@@ -302,6 +303,7 @@ export function createQuoteHandler(options) {
   });
 
   const mcpHandler = createDefaultMcpHandler({ env, fetchImpl });
+  const tiktokHandler = createTikTokHandler({ env, fetchImpl });
 
   const aiHandler = createKorualAiHandler({
     env: env,
@@ -319,6 +321,7 @@ export function createQuoteHandler(options) {
     // surfaces so the Hobby project stays within its 12-function ceiling.
     if (String(req.query?.mode || '') === 'ai') return aiHandler.handle(req, res);
     if (String(req.query?.mode || '') === 'mcp') return mcpHandler.handle(req, res);
+    if (String(req.query?.mode || '') === 'tiktok') return tiktokHandler.handle(req, res);
 
     if (req.method === 'GET' && req.query?.action === 'ping') {
       return res.status(200).json({
