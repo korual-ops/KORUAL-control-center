@@ -73,6 +73,10 @@ export function buildKorualAiSystemPrompt(catalog) {
   ].join('\n');
 }
 
+/** 외부 AI로 보내기 전 민감정보 패턴을 차단한다. */
+export const AI_PII_PATTERN = /(?:\b\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[- ]?\d{7}\b)|(?:\b(?:\d[ -]?){13,19}\b)|(?:\b01[016789][- ]?\d{3,4}[- ]?\d{4}\b)|(?:[\w.+-]+@[\w-]+\.[\w.-]+)/;
+export function containsSensitivePii(text) { return AI_PII_PATTERN.test(String(text || '')); }
+
 /** 요청의 messages를 검증·정규화한다. 실패하면 { error }. */
 export function normalizeAiMessages(body) {
   const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
@@ -88,6 +92,7 @@ export function normalizeAiMessages(body) {
     const content = typeof item.content === 'string' ? item.content.trim() : '';
     if (!content) return { error: 'EMPTY_CONTENT' };
     if (content.length > AI_MAX_CONTENT_CHARS) return { error: 'CONTENT_TOO_LONG' };
+    if (containsSensitivePii(content)) return { error: 'PII_BLOCKED' };
     total += content.length;
     if (total > AI_MAX_TOTAL_CHARS) return { error: 'CONVERSATION_TOO_LONG' };
     messages.push({ role, content });

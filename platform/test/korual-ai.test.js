@@ -152,3 +152,12 @@ test('korual-ai UI ships on product and home pages, with build and rewrite wirin
   assert.match(aiCss, /@media\(max-width:640px\)/);
   assert.match(vercel, /"source": "\/ai"/);
 });
+
+test('AI blocks sensitive PII before external provider', async () => {
+  const { normalizeAiMessages, containsSensitivePii } = await import('../lib/korual-ai.mjs');
+  assert.equal(containsSensitivePii('제 번호는 010-1234-5678입니다'), true);
+  assert.equal(containsSensitivePii('test@example.com'), true);
+  assert.equal(containsSensitivePii('호텔 타월 B2B 100장 단가'), false);
+  const r = normalizeAiMessages({ messages: [{ role: 'user', content: '주민번호 900101-1234567' }] });
+  assert.equal(r.error, 'PII_BLOCKED');
+});
