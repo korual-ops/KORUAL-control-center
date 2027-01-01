@@ -101,6 +101,14 @@
       "destination": "/api/quote?mode=mcp"
     },
     {
+      "source": "/api/tiktok/callback",
+      "destination": "/api/quote?mode=tiktok"
+    },
+    {
+      "source": "/api/tiktok/publish",
+      "destination": "/api/quote?mode=tiktok&action=publish"
+    },
+    {
       "source": "/ai",
       "destination": "/ai.html"
     },
