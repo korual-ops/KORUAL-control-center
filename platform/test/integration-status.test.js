@@ -198,15 +198,13 @@ test('GET /operator/api/integrations: missing loader and failing loader fail-saf
   assert.equal(post.status, 405);
 });
 
-test('cc UI carries the integration block, model, route call, and menu item', async () => {
+test('cc UI carries the integration block, model, and route call', async () => {
   const dashboard = await readFile(new URL('../public/cc/dashboard.html', import.meta.url), 'utf8');
   const appJs = await readFile(new URL('../public/cc/app.js', import.meta.url), 'utf8');
-  const menu = await readFile(new URL('../public/cc/menu-model.js', import.meta.url), 'utf8');
-  assert.match(dashboard, /data-item="integrations"/);
+  assert.match(dashboard, /id="integrationsBlock"/);
   assert.match(dashboard, /id="integrationList"/);
   assert.match(dashboard, /id="integrationNote"/);
   assert.match(appJs, /import \{ integrationStatusView \} from '\.\/integration-model\.js'/);
   assert.match(appJs, /function loadIntegrationStatus\(\)/);
   assert.match(appJs, /request\("\/integrations"\)/);
-  assert.match(menu, /key: 'integrations'/);
 });
