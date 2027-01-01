@@ -325,7 +325,7 @@ export function publicCatalog() {
   return {
     ok: true,
     catalog_version: CATALOG_VERSION,
-    price_source: { sheet: PRICE_SOURCE.sheet, verified_at: PRICE_SOURCE.sheet_verified_at },
+    price_source: { verified_at: PRICE_SOURCE.sheet_verified_at },
     product: {
       id: PRODUCT.id,
       code: PRODUCT.code,
@@ -392,7 +392,7 @@ export function publicCatalog() {
     // Said out loud because the alternative is a customer discovering it later.
     notes: [
       'B2B 단가는 VAT 별도·배송 포함이며 결제 후 3영업일 출고입니다.',
-      'B2C 가격의 부가세 포함 여부는 채널별로 확정되지 않아 표기하지 않습니다.',
+      '가격·배송·출고 안내는 상품 페이지 기준입니다.',
       stockNote(VARIANTS)
     ]
   };
