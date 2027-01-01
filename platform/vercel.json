@@ -109,6 +109,14 @@
       "destination": "/api/quote?mode=tiktok&action=publish"
     },
     {
+      "source": "/g/:slug",
+      "destination": "/api/quote?mode=smartlink&slug=:slug"
+    },
+    {
+      "source": "/g",
+      "destination": "/api/quote?mode=smartlink"
+    },
+    {
       "source": "/ai",
       "destination": "/ai.html"
     },

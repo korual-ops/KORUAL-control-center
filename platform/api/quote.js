@@ -31,6 +31,7 @@ import {
 import { createKorualAiHandler } from '../lib/korual-ai.mjs';
 import { createDefaultMcpHandler } from '../lib/korual-mcp.mjs';
 import { createTikTokHandler } from '../lib/korual-tiktok.mjs';
+import { createSmartLinkHandler } from '../lib/korual-smart-link.mjs';
 
 const MAX_EXCLUDES = 8;
 const MAX_BUNDLE = 8;
@@ -304,6 +305,7 @@ export function createQuoteHandler(options) {
 
   const mcpHandler = createDefaultMcpHandler({ env, fetchImpl });
   const tiktokHandler = createTikTokHandler({ env, fetchImpl });
+  const smartLinkHandler = createSmartLinkHandler({ env });
 
   const aiHandler = createKorualAiHandler({
     env: env,
@@ -322,6 +324,8 @@ export function createQuoteHandler(options) {
     if (String(req.query?.mode || '') === 'ai') return aiHandler.handle(req, res);
     if (String(req.query?.mode || '') === 'mcp') return mcpHandler.handle(req, res);
     if (String(req.query?.mode || '') === 'tiktok') return tiktokHandler.handle(req, res);
+    // /g/:slug · /g?u=... rewrite → /api/quote?mode=smartlink
+    if (String(req.query?.mode || '') === 'smartlink') return smartLinkHandler.handle(req, res);
 
     if (req.method === 'GET' && req.query?.action === 'ping') {
       return res.status(200).json({
