@@ -7,6 +7,9 @@
   "functions": {
     "api/korual.js": {
       "maxDuration": 30
+    },
+    "api/quote.js": {
+      "maxDuration": 30
     }
   },
   "headers": [
@@ -71,6 +74,10 @@
     }
   ],
   "rewrites": [
+    {
+      "source": "/api/ai",
+      "destination": "/api/quote?mode=ai"
+    },
     {
       "source": "/operator/api/(.*)",
       "destination": "/api/operator?route=$1"
