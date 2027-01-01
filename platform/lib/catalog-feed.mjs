@@ -19,12 +19,13 @@
  *    남긴다.
  *  - B2B 단가표(견적 전용)는 피드에 넣지 않는다. 견적 가격은 사람이 회신한다.
  *  - `inventory.synced_at`은 재고 **값이 마지막으로 바뀐** 시각(`catalog_inventory.updated_at`),
- *    `inventory.checked_at`은 재고가 그대로인지 **마지막으로 확인한** 시각이다.
+ *    `inventory.checked_at`은 2시간 주기 통합 점검(`pilot_dryrun.py`가 `pilot_log`에
+ *    남기는 성공 기록)이 재고 동기화를 **마지막으로 확인한** 시각이다.
  *    `sync_catalog_inventory.py`는 값이 바뀐 SKU만 upsert하므로 `synced_at`은 멈춰 있을
- *    수 있다. `checked_at`은 같은 스크립트가 `pilot_log`에 매 점검마다 남기는
- *    성공 기록의 최신 `at`(UTC ISO)이다 — 조회는 피드 오버레이와 **병렬로** 돌고
- *    800ms 타임아웃 fail-safe라, 실패·미설정·기록 없음이면 `null`이며 피드의 나머지는
- *    그대로 200이다.
+ *    수 있고, 30분마다 도는 실제 동기화는 `pilot_log`에 기록하지 않으므로 `checked_at`은
+ *    최대 2시간까지 늦을 수 있다. `checked_at`은 최신 성공 기록의 `at`(UTC ISO)이다 —
+ *    조회는 피드 오버레이와 **병렬로** 돌고 800ms 타임아웃 fail-safe라,
+ *    실패·미설정·기록 없음이면 `null`이며 피드의 나머지는 그대로 200이다.
  */
 
 import { loadPublicCatalogWithRows } from './catalog-inventory.mjs';
@@ -40,7 +41,7 @@ export const FEED_NOTES = Object.freeze([
   '가격은 원화(KRW) 기준의 B2C 옵션만 싣습니다. B2B 단가는 견적 전용이라 피드에 넣지 않습니다.',
   'availability는 in_stock 또는 sold_out입니다. 판매 준비 중(preparing)인 옵션은 지금 살 수 없어 sold_out이며 catalog_availability에 원래 값을 남깁니다.',
   'stock은 catalog_inventory에 재고 수량이 없어 알 수 없는 값(null)으로 둡니다 — 확인하지 않은 수량을 0으로 채우지 않습니다.',
-  'inventory.synced_at은 재고 값이 마지막으로 바뀐 시각, inventory.checked_at은 재고가 그대로인지 마지막으로 확인한 시각입니다. 확인 시각을 몰라도 null로 표시합니다.'
+  'inventory.synced_at은 재고 값이 마지막으로 바뀐 시각, inventory.checked_at은 2시간 주기 통합 점검(pilot_log)이 재고 동기화를 마지막으로 확인한 시각입니다. 30분 재고 동기화는 값이 바뀔 때만 기록되므로 checked_at은 최대 2시간 늦을 수 있으며, 확인 시각을 몰라도 null로 표시합니다.'
 ]);
 
 /** 카탈로그 availability → 피드 표준 availability. */
