@@ -62,6 +62,18 @@ export const INTEGRATION_GROUP_DEFS = Object.freeze([
       }),
     ]),
   }),
+  Object.freeze({
+    id: 'sourcing',
+    label: '소싱',
+    items: Object.freeze([
+      Object.freeze({
+        id: 'alibaba',
+        name: 'Alibaba.com Open Platform',
+        all: Object.freeze(['ALIBABA_APP_KEY', 'ALIBABA_APP_SECRET']),
+        note: 'Buyer Procurement Solution · 콜백 /api/alibaba/callback · 프로필 심사(2~5영업일) 후 App Key 발급',
+      }),
+    ]),
+  }),
 ]);
 
 function isIso(value) {

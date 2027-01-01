@@ -109,6 +109,10 @@
       "destination": "/api/quote?mode=tiktok&action=publish"
     },
     {
+      "source": "/api/alibaba/callback",
+      "destination": "/api/quote?mode=alibaba"
+    },
+    {
       "source": "/ai",
       "destination": "/ai.html"
     },
