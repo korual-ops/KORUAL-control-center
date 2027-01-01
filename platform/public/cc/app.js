@@ -742,7 +742,8 @@ import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
       var body = res.body || {};
       if (res.status === 401) return { auth: true };
       if (res.status === 403) {
-        renderIntegrationStatus({ ok: false, reason: body.error || "ROLE_FORBIDDEN" });
+        var block = $("#integrationsBlock");
+        if (block) block.hidden = true;
         return { ok: true, skipped: true };
       }
       if (res.status !== 200 || body.ok !== true) {
