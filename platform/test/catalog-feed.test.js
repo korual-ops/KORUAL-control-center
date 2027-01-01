@@ -64,6 +64,17 @@ function feedRes() {
   };
 }
 
+/* checked_at의 문구는 2시간 주기 통합 점검 기준을 정확히 말해야 한다.
+ * 30분 실제 동기화는 pilot_log에 기록하지 않으므로 "마지막으로 확인한 시각"이라고만
+ * 쓰면 최대 2시간 오래된 값을 방금 확인한 것처럼 읽힌다(2027-01-01 14차 연구). */
+test('feed notes scope checked_at to the 2-hour integrated check, not the 30-minute sync', () => {
+  const note = FEED_NOTES.find((line) => line.includes('checked_at'));
+  assert.ok(note, 'a feed note explains checked_at');
+  assert.match(note, /2시간 주기 통합 점검/);
+  assert.match(note, /최대 2시간 늦을 수/);
+  assert.equal(FEED_NOTES.some((line) => line.includes('재고가 그대로인지 마지막으로 확인한 시각입니다')), false);
+});
+
 test('feed: 정적 카탈로그를 표준 아이템 3개로 바꾸고 공개 필드만 싣는다', () => {
   const feed = buildCatalogFeed(publicCatalog(), { now: NOW });
 

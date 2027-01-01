@@ -98,7 +98,7 @@ test('each item has one of three states and never claims a source it does not ha
   assert.equal(summary.total, keys.length);
   assert.equal(summary.live + summary.partial + summary.planned, summary.total);
   // 2026-12-27 PR #110: restock-waitlist(재입고 알림 대기) 항목을 orders에 추가했다
-  // (마이그레이션 20261227_restock_waitlist_v1.sql 운영 적용 전이라 partial).
+  // (2027-01-01 운영 적용·플래그 켜짐 확인, 상태 변경·알림 발송·180일 파기는 아직 연결 전이라 partial).
   // 2026-12-27 PR #109: monthly-pnl(월별 손익)을 planned → partial로 올렸다
   // (Apps Script 2026-12-27-v13 배포 전까지 live가 아니다).
   assert.equal(summary.live, 14);
@@ -341,12 +341,12 @@ test('the docs hub links KORUAL_CLOUD and states its limits without personal dat
   const cloudAt = dashboard.indexOf('data-item="korual-cloud"');
   const cloudBlock = dashboard.slice(cloudAt, dashboard.indexOf('</section>', cloudAt));
   assert.match(cloudBlock, /본인 2계정 전용/);
-  assert.match(cloudBlock, /비민감 사업 문서 22건/);
-  assert.match(cloudBlock, /22건은 2026-12-26 기준/);
+  assert.match(cloudBlock, /비민감 사업 문서 29건/);
+  assert.match(cloudBlock, /29건은 2027-01-01 기준/);
   assert.equal(/17건/.test(cloudBlock), false, 'stale 17-count note removed from dashboard');
   assert.equal(/17건/.test(byKey['korual-cloud'].source), false, 'stale 17-count note removed from model');
-  assert.equal(/19건|2026-12-23 기준/.test(cloudBlock), false, 'stale 19-count note removed from dashboard');
-  assert.match(byKey['korual-cloud'].source, /비민감 사업 문서 22건\(2026-12-26 기준\)/);
+  assert.equal(/19건|2026-12-23 기준|22건|2026-12-26 기준/.test(cloudBlock), false, 'stale counts removed from dashboard');
+  assert.match(byKey['korual-cloud'].source, /비민감 사업 문서 29건\(2027-01-01 기준\)/);
   assert.match(cloudBlock, /매일 23:00 자동 동기화/);
   assert.match(cloudBlock, /실시간 건수 조회 API는 아직 연결되지 않았습니다/);
   assert.match(cloudBlock, new RegExp('data-cloud-link href="' + cloudUrl + '"'));

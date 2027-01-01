@@ -240,7 +240,10 @@ test('menu-model: orders lists restock-waitlist as partial with the exact source
   assert.match(entry.source, /연락처 마스킹/);
   assert.match(entry.source, /20261227_restock_waitlist_v1\.sql/);
   assert.match(entry.source, /KORUAL_RESTOCK_WAITLIST_ENABLED/);
-  assert.equal(entry.source.includes('라이브 확인'), false, 'not yet verified live in production');
+  assert.match(entry.source, /운영 적용/);
+  assert.match(entry.source, /신청·조회는 연결됨/);
+  assert.match(entry.source, /상태 변경\(waiting→notified\/cancelled\)·알림 발송·180일 파기는 아직 연결 전/);
+  assert.equal(/켜짐 후 표시/.test(entry.source), false, 'stale pre-launch wording removed');
   assert.equal(categoryItemKeys('orders').includes('restock-waitlist'), true);
   assert.match(orders.summary, /재입고 알림 대기/);
 });

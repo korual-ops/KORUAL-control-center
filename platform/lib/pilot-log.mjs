@@ -162,10 +162,11 @@ export function createPilotLogReader(options) {
 
 /**
  * 한 스크립트의 최신 성공 기록 1건만 읽는 리더. `/api/catalog/feed`의
- * `inventory.checked_at`(마지막으로 재고가 그대로인지 확인한 시각)이 쓴다.
+ * `inventory.checked_at`(2시간 주기 통합 점검이 재고가 그대로인지 마지막으로 확인한 시각)이 쓴다.
  * `sync_catalog_inventory.py`는 재고 값이 바뀐 SKU만 upsert하므로
- * `catalog_inventory.updated_at`은 바뀐 적이 없으면 멈춰 있다. 반면 이 스크립트는
- * 매 점검(unchanged 회차 포함)마다 `pilot_log`에 dry-run 기록을 남긴다.
+ * `catalog_inventory.updated_at`은 바뀐 적이 없으면 멈춰 있다. 반면 통합 점검의
+ * `pilot_dryrun.py`는 `sync_catalog_inventory.py --dry-run`을 2시간마다 돌려
+ * `pilot_log`에 성공 기록을 남긴다(30분 실제 동기화는 기록하지 않는다).
  *
  * PostgREST 필터: `script=eq.sync_catalog_inventory.py`, `ok=eq.true`,
  * `order=at.desc,id.desc`, `limit=1`. (실측 2026-12-27: 큰따옴표로 감싼

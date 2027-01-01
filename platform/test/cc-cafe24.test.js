@@ -2,7 +2,7 @@
  *
  * 1) platform/public/cc/cafe24-model.js의 순수 변환(가격·상태 라벨, https 링크만,
  *    inventory 출처/시각·폴백 이유, 빈 상태·오류 안내, 알 수 없는 상태값 차단).
- * 2) menu-model.js의 cafe24-store(partial)·korual-cloud(22건) 상태.
+ * 2) menu-model.js의 cafe24-store(partial)·korual-cloud(29건) 상태.
  * 3) dashboard.html 블록과 app.js의 공개 /api/catalog 호출·fail-safe 렌더.
  */
 
@@ -340,7 +340,7 @@ test('cafe24StoreView: API failure and null input are distinguished from an empt
   assert.match(cafe24StoreView({ ok: false, reason: 'OVERLAY_NOT_CONFIGURED' }).note, /환경변수/);
 });
 
-test('menu-model: cafe24-store becomes partial and korual-cloud count is corrected to 22', () => {
+test('menu-model: cafe24-store becomes partial and korual-cloud count is corrected to 29', () => {
   const channels = categoryById('channels');
   const cafe24 = channels.items.find((entry) => entry.key === 'cafe24-store');
   assert.ok(cafe24, 'cafe24-store item exists');
@@ -355,8 +355,8 @@ test('menu-model: cafe24-store becomes partial and korual-cloud count is correct
   const docs = categoryById('docs');
   const cloud = docs.items.find((entry) => entry.key === 'korual-cloud');
   assert.equal(cloud.state, 'partial');
-  assert.match(cloud.source, /비민감 사업 문서 22건\(2026-12-26 기준\)/);
-  assert.equal(/19건|2026-12-23 기준/.test(cloud.source), false);
+  assert.match(cloud.source, /비민감 사업 문서 29건\(2027-01-01 기준\)/);
+  assert.equal(/19건|2026-12-23 기준|22건|2026-12-26 기준/.test(cloud.source), false);
 
   // PR #104(audit-log)는 live로 머지된 뒤 그대로 유지하고, 이번 PR은 다른 항목만 바꾼다.
   const audit = categoryById('system').items.find((entry) => entry.key === 'audit-log');
@@ -397,9 +397,9 @@ test('dashboard carries the Cafe24 block inside 04 채널·마케팅 with unique
   // 카드 외 다른 블록의 KORUAL_CLOUD 건수도 같은 실측으로 맞춘다.
   const cloudAt = dashboard.indexOf('data-item="korual-cloud"');
   const cloudBlock = dashboard.slice(cloudAt, dashboard.indexOf('</section>', cloudAt));
-  assert.match(cloudBlock, /비민감 사업 문서 22건/);
-  assert.match(cloudBlock, /22건은 2026-12-26 기준/);
-  assert.equal(/19건|2026-12-23 기준/.test(cloudBlock), false);
+  assert.match(cloudBlock, /비민감 사업 문서 29건/);
+  assert.match(cloudBlock, /29건은 2027-01-01 기준/);
+  assert.equal(/19건|2026-12-23 기준|22건|2026-12-26 기준/.test(cloudBlock), false);
 
   const ids = [...dashboard.matchAll(/id="([^"]+)"/g)].map((m) => m[1]);
   assert.equal(new Set(ids).size, ids.length, 'element ids are unique');
