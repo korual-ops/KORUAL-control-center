@@ -86,6 +86,7 @@
       "source": "/ai/",
       "destination": "/ai.html"
     },
+
     {
       "source": "/operator/api/(.*)",
       "destination": "/api/operator?route=$1"
