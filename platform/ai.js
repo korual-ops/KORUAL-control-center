@@ -127,23 +127,70 @@
     setBusy(true);
     var pending = typingRow();
     var payload = messages.slice(-MAX_SENT);
+    var controller = window.AbortController ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, 20000) : null;
     fetch(ENDPOINT, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-      body: JSON.stringify({ messages: payload }),
+      headers: { 'Content-Type': 'application/json', Accept: 'text/event-stream, application/json' },
+      body: JSON.stringify({ messages: payload, stream: true }),
+      signal: controller ? controller.signal : undefined,
     }).then(function (r) {
-      return r.json().catch(function () { return { ok: false, error: 'INVALID_RESPONSE' }; }).then(function (data) { return { status: r.status, data: data }; });
-    }).then(function (res) {
-      if (pending.parentNode) pending.parentNode.removeChild(pending);
-      setBusy(false);
-      if (res.status === 200 && res.data && res.data.ok && res.data.reply) {
-        messages.push({ role: 'assistant', content: String(res.data.reply) });
-        messages = messages.slice(-MAX_STORED); save(); render();
-        return;
+      var ct = r.headers.get('content-type') || '';
+      if (r.ok && ct.indexOf('text/event-stream') !== -1 && r.body && r.body.getReader) {
+        if (pending.parentNode) pending.parentNode.removeChild(pending);
+        var row = addRow('ai', '', false);
+        var bubble = row.bubble;
+        var text = '';
+        var dec = new TextDecoder();
+        var reader = r.body.getReader();
+        var buf = '';
+        function pump() {
+          return reader.read().then(function (chunk) {
+            if (chunk.done) return finish();
+            buf += dec.decode(chunk.value, { stream: true });
+            var parts = buf.split('\n\n'); buf = parts.pop();
+            parts.forEach(function (ev) {
+              var line = ev.split('\n').filter(function (l) { return l.indexOf('data:') === 0; })[0];
+              if (!line) return;
+              try {
+                var obj = JSON.parse(line.slice(5).trim());
+                if (obj.delta) {
+                  text += obj.delta;
+                  while (bubble.firstChild) bubble.removeChild(bubble.firstChild);
+                  bubble.appendChild(document.createTextNode(text));
+                  var t = el('time', '', timeLabel()); bubble.appendChild(t); scroll();
+                }
+              } catch (e) {}
+            });
+            return pump();
+          });
+        }
+        function finish() {
+          if (timer) clearTimeout(timer);
+          setBusy(false);
+          if (text) { messages.push({ role: 'assistant', content: text }); messages = messages.slice(-MAX_STORED); save(); render(); }
+          else { if (row.row.parentNode) row.row.parentNode.removeChild(row.row); lastFailed = true; addRow('ai', '답변이 비어 있어요. 다시 시도해 주세요.', true); }
+        }
+        return pump().catch(function () {
+          if (timer) clearTimeout(timer); setBusy(false); lastFailed = true;
+          if (row.row.parentNode) row.row.parentNode.removeChild(row.row);
+          addRow('ai', '스트림이 끊겼어요. 다시 시도해 주세요.', true);
+        });
       }
-      lastFailed = true;
-      addRow('ai', '지금은 답변을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.', true);
+      return r.json().catch(function () { return { ok: false, error: 'INVALID_RESPONSE' }; }).then(function (data) {
+        if (timer) clearTimeout(timer);
+        if (pending.parentNode) pending.parentNode.removeChild(pending);
+        setBusy(false);
+        if (r.status === 200 && data && data.ok && data.reply) {
+          messages.push({ role: 'assistant', content: String(data.reply) });
+          messages = messages.slice(-MAX_STORED); save(); render();
+          return;
+        }
+        lastFailed = true;
+        addRow('ai', '지금은 답변을 불러오지 못했어요. 잠시 뒤 다시 시도해 주세요.', true);
+      });
     }).catch(function () {
+      if (timer) clearTimeout(timer);
       if (pending.parentNode) pending.parentNode.removeChild(pending);
       setBusy(false);
       lastFailed = true;
