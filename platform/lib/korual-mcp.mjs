@@ -3,6 +3,8 @@
  * Read-only tools only; no secrets, writes, or outbound user data.
  */
 import { loadPublicCatalog } from './catalog-inventory.mjs';
+import { createApiRateLimiter } from './api-rate-limit.mjs';
+import { clientIp } from './api-contract.mjs';
 
 export const MCP_SERVER = Object.freeze({ name: 'korual-mcp', version: '1.0.0' });
 
@@ -45,6 +47,7 @@ export function createKorualMcpHandler(options = {}) {
   const env = options.env || process.env;
   const fetchImpl = options.fetchImpl || ((...a) => globalThis.fetch(...a));
   const loadCatalog = options.loadCatalog || (() => loadPublicCatalog({ env, fetchImpl }));
+  const limiter = options.limiter || createApiRateLimiter({ env, surface: 'mcp', fetchImpl });
 
   async function callTool(name, _args) {
     if (name === 'korual_catalog') {
@@ -81,11 +84,25 @@ export function createKorualMcpHandler(options = {}) {
     }
     if (req.method !== 'POST') return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
 
-    const msg = typeof req.body === 'object' && req.body ? req.body : null;
-    if (!msg || msg.jsonrpc !== '2.0') {
+    const verdict = await limiter.hit('mcp:' + clientIp(req), 1);
+    if (!verdict.allowed) {
+      res.setHeader?.('Retry-After', String(verdict.retryAfterSeconds));
+      return res.status(429).json({ jsonrpc: '2.0', error: { code: -32000, message: 'RATE_LIMITED' }, id: null });
+    }
+
+    const msg = typeof req.body === 'object' && req.body && !Array.isArray(req.body) ? req.body : null;
+    if (!msg || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') {
       return res.status(400).json({ jsonrpc: '2.0', error: { code: -32700, message: 'Parse error' }, id: null });
     }
+    let serialized = '';
+    try { serialized = JSON.stringify(msg); } catch { serialized = ''; }
+    if (serialized.length > 32768) {
+      return res.status(413).json({ jsonrpc: '2.0', error: { code: -32001, message: 'REQUEST_TOO_LARGE' }, id: msg.id ?? null });
+    }
     const { id, method, params = {} } = msg;
+    if (params !== null && (typeof params !== 'object' || Array.isArray(params))) {
+      return res.status(400).json({ jsonrpc: '2.0', error: { code: -32602, message: 'INVALID_PARAMS' }, id: id ?? null });
+    }
 
     if (method === 'initialize') {
       return res.status(200).json({
@@ -104,6 +121,12 @@ export function createKorualMcpHandler(options = {}) {
       return res.status(200).json({ jsonrpc: '2.0', id, result: { tools: MCP_TOOLS } });
     }
     if (method === 'tools/call') {
+      if (typeof params.name !== 'string' || !MCP_TOOLS.some((t) => t.name === params.name)) {
+        return res.status(200).json({ jsonrpc: '2.0', id, result: textResult({ ok: false, error: 'UNKNOWN_TOOL' }, true) });
+      }
+      if (params.arguments !== undefined && params.arguments !== null && (typeof params.arguments !== 'object' || Array.isArray(params.arguments))) {
+        return res.status(200).json({ jsonrpc: '2.0', id, result: textResult({ ok: false, error: 'INVALID_ARGUMENTS' }, true) });
+      }
       try {
         const result = await callTool(params.name, params.arguments || {});
         return res.status(200).json({ jsonrpc: '2.0', id, result });
