@@ -12,7 +12,8 @@ declare
   deleted_count integer;
 begin
   delete from public.restock_waitlist
-  where created_at < (p_today - interval '180 days');
+  where created_at < (p_today - interval '180 days')
+     or status = 'cancelled';
   get diagnostics deleted_count = row_count;
   return deleted_count;
 end;
@@ -22,4 +23,4 @@ revoke all on function public.purge_expired_restock_waitlist(date) from public;
 revoke all on function public.purge_expired_restock_waitlist(date) from anon, authenticated;
 
 comment on function public.purge_expired_restock_waitlist(date) is
-  '재입고 알림 신청 중 created_at이 180일을 넘긴 행을 삭제하고 건수를 반환한다.';
+  '재입고 알림 신청 중 created_at이 180일을 넘긴 행과 취소(cancelled) 행을 삭제하고 건수를 반환한다.';
