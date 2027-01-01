@@ -156,7 +156,7 @@ async function startApp(options = {}) {
   };
 }
 
-test('GET /operator/api/integrations: anonymous 401, GUEST 403, ADMIN·MANAGER 200', async (t) => {
+test('GET /operator/api/integrations: anonymous 401, GUEST·MANAGER 403, ADMIN 200', async (t) => {
   const app = await startApp({ loadIntegrationStatus: () => loadIntegrationStatusView({ env: FULL_ENV, now: NOW }) });
   t.after(() => app.close());
   const anonymous = await app.request('/operator/api/integrations');
@@ -172,7 +172,7 @@ test('GET /operator/api/integrations: anonymous 401, GUEST 403, ADMIN·MANAGER 2
   assert.equal(JSON.stringify(ok.body).includes('sk-secret-openai'), false);
   const manager = await app.login('manager@korual.test');
   const managerOk = await app.request('/operator/api/integrations', { cookie: manager.cookie });
-  assert.equal(managerOk.status, 200);
+  assert.equal(managerOk.status, 403);
 });
 
 test('GET /operator/api/integrations: missing loader and failing loader fail-safe; POST 405', async (t) => {
