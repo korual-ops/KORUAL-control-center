@@ -174,7 +174,7 @@ export function createTikTokHandler(options) {
 
     if (req.method === 'GET' && action === 'status') {
       const cfg = tiktokConfig(env);
-      return res.status(200).json({ ok: true, configured: cfg.configured, redirect_uri: cfg.redirectUri });
+      return res.status(200).json({ ok: true, service: 'korual-tiktok', configured: cfg.configured, redirect_uri: cfg.redirectUri });
     }
 
     if (req.method === 'GET' && query.code) {

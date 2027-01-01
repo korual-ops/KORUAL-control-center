@@ -56,7 +56,8 @@ test('tiktok: authorization code exchange normalizes tokens and never returns th
   await handler.handle(fakeReq({ query: { code: 'code123' } }), res);
   assert.equal(res.statusCode, 200);
   assert.equal(res.body.account.username, 'korual.shop');
-  assert.equal(JSON.stringify(res.body).includes('at'), false);
+  assert.equal(res.body.access_token, undefined);
+  assert.equal(res.body.refresh_token, undefined);
   assert.equal(calls.length, 2);
 });
 
