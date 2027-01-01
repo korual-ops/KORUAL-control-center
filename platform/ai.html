@@ -39,11 +39,22 @@
       <button id="aiClear" class="ai-text-btn" type="button">대화 지우기</button>
     </div>
     <div id="aiMessages" class="ai-messages" role="log" aria-live="polite" aria-label="대화 내용"></div>
+    <div class="ai-cats" id="aiCats" role="tablist" aria-label="상담 카테고리">
+      <button type="button" role="tab" class="active" data-cat="all" aria-selected="true">전체</button>
+      <button type="button" role="tab" data-cat="product" aria-selected="false">제품·가격</button>
+      <button type="button" role="tab" data-cat="b2b" aria-selected="false">B2B·납품</button>
+      <button type="button" role="tab" data-cat="shipping" aria-selected="false">재입고·배송</button>
+      <button type="button" role="tab" data-cat="service" aria-selected="false">서비스 안내</button>
+    </div>
     <div class="ai-suggest" id="aiSuggest" aria-label="추천 질문">
-      <button type="button" data-q="호텔 타월 가격과 구성 알려줘">가격·구성</button>
-      <button type="button" data-q="B2B 100장 단가는 얼마야?">B2B 100장 단가</button>
-      <button type="button" data-q="재입고 알림은 어떻게 신청해?">재입고 알림</button>
-      <button type="button" data-q="호텔·숙소에 납품하려면 어떻게 해?">B2B 납품 절차</button>
+      <button type="button" data-cat="product" data-q="호텔 타월 가격과 구성 알려줘">가격·구성</button>
+      <button type="button" data-cat="product" data-q="KORUAL 타월은 어떤 소재인가요?">소재·스펙</button>
+      <button type="button" data-cat="b2b" data-q="B2B 100장 단가는 얼마야?">B2B 100장 단가</button>
+      <button type="button" data-cat="b2b" data-q="호텔·숙소에 납품하려면 어떻게 해?">B2B 납품 절차</button>
+      <button type="button" data-cat="shipping" data-q="재입고 알림은 어떻게 신청해?">재입고 알림</button>
+      <button type="button" data-cat="shipping" data-q="배송과 출고 기간은 얼마나 걸려?">배송·출고</button>
+      <button type="button" data-cat="service" data-q="KORUAL은 어떤 브랜드인가요?">브랜드 소개</button>
+      <button type="button" data-cat="service" data-q="견적 요청은 어떻게 접수해?">견적 요청 방법</button>
     </div>
     <form id="aiForm" class="ai-form" autocomplete="off">
       <label class="ai-sr" for="aiInput">질문 입력</label>

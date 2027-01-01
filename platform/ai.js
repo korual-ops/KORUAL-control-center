@@ -217,6 +217,19 @@
     Array.prototype.forEach.call(document.querySelectorAll('#aiSuggest button'), function (b) {
       b.addEventListener('click', function () { send(b.getAttribute('data-q')); });
     });
+    var cats = document.querySelectorAll('#aiCats button');
+    function filterCat(cat) {
+      Array.prototype.forEach.call(cats, function (c) {
+        var on = c.getAttribute('data-cat') === cat;
+        c.classList.toggle('active', on); c.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('#aiSuggest button'), function (b) {
+        b.classList.toggle('hidden', cat !== 'all' && b.getAttribute('data-cat') !== cat);
+      });
+    }
+    Array.prototype.forEach.call(cats, function (c) {
+      c.addEventListener('click', function () { filterCat(c.getAttribute('data-cat')); });
+    });
     document.getElementById('aiClear').addEventListener('click', function () {
       if (busy) return;
       messages = []; lastFailed = null; save(); render(); input.focus();

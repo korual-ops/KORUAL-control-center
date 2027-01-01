@@ -40,7 +40,12 @@ body{display:flex;flex-direction:column}
 .ai-typing i:nth-child(2){animation-delay:.15s}.ai-typing i:nth-child(3){animation-delay:.3s}
 @keyframes aiDot{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-3px)}}
 .ai-retry{margin-top:8px;font-size:12px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 9px;cursor:pointer}
-.ai-suggest{display:flex;gap:7px;flex-wrap:wrap;padding:0 16px 12px}
+.ai-cats{display:flex;gap:6px;overflow-x:auto;padding:10px 16px 2px;scrollbar-width:none}
+.ai-cats::-webkit-scrollbar{display:none}
+.ai-cats button{flex:0 0 auto;border:0;border-radius:999px;padding:6px 11px;font-size:11.5px;background:#E9E2D4;color:#5D564A;cursor:pointer}
+.ai-cats button.active{background:var(--ink);color:#E8D7B0;font-weight:700}
+.ai-suggest{display:flex;gap:7px;flex-wrap:wrap;padding:8px 16px 12px}
+.ai-suggest button.hidden{display:none}
 .ai-suggest button{font-size:12px;border:1px solid #CFC6B5;background:#fff;border-radius:999px;padding:7px 11px;cursor:pointer}
 .ai-suggest button:hover{border-color:var(--gold)}
 .ai-form{margin:0 16px;border:1px solid #CFC6B5;border-radius:12px;background:#fff;padding:8px 10px 7px}
