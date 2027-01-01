@@ -40,6 +40,7 @@ import { loadAuditLogView } from '../audit-log.mjs';
 import { loadShopifyStatusView } from '../shopify-status.mjs';
 import { loadMarketSnapshotsView } from '../market-snapshots.mjs';
 import { loadRestockWaitlistView } from '../restock-waitlist.mjs';
+import { loadIntegrationStatusView } from '../integration-status.mjs';
 
 /**
  * Builds the Express app. Exported so a test can inject a fake service instead
@@ -72,6 +73,8 @@ export function createOperatorApp(overrides) {
     loadMarketSnapshots: function () { return loadMarketSnapshotsView({ env: env }); },
     // 재입고 알림 대기 — restock_waitlist 대기 현황(연락처 마스킹), 테이블·환경이 없으면 available:false 빈 상태(fail-safe).
     loadRestockWaitlist: function () { return loadRestockWaitlistView({ env: env }); },
+    // AI·메신저·데이터 연동 설정 현황 — 환경변수 존재 여부만 판정하고 값은 싣지 않는다.
+    loadIntegrationStatus: function () { return loadIntegrationStatusView({ env: env }); },
     ...(config.router || {})
   }));
   app.use(function notFound(_req, res) {

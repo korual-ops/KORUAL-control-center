@@ -25,6 +25,7 @@ import { shopifyStatusView } from './shopify-model.js';
 import { cafe24StoreView } from './cafe24-model.js';
 import { marketSnapshotsView } from './market-model.js';
 import { restockWaitlistView } from './restock-model.js';
+import { integrationStatusView } from './integration-model.js';
 import { buildQuoteSheet } from './quote-print-model.js';
 import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
 
@@ -701,6 +702,61 @@ import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
     });
   }
 
+  /* AI·메신저·데이터 연동 현황 (2027-01-01) — `GET /api/operator/integrations`.
+   * 키 값은 응답에 없고, 환경변수 등록 여부만 상태 행으로 그린다. */
+  function renderIntegrationStatus(body) {
+    var view = integrationStatusView(body);
+    var list = $("#integrationList");
+    if (list) {
+      while (list.firstChild) list.removeChild(list.firstChild);
+      if (view.rows.length) {
+        for (var i = 0; i < view.rows.length; i += 1) {
+          var row = view.rows[i];
+          var li = document.createElement("li");
+          var name = document.createElement("span");
+          name.textContent = row.label || row.id || "연동";
+          var state = document.createElement("b");
+          state.textContent = row.statusLabel;
+          state.setAttribute("data-state", row.state);
+          if (row.note) state.title = row.note;
+          li.appendChild(name);
+          li.appendChild(state);
+          list.appendChild(li);
+        }
+      } else {
+        var fallback = document.createElement("li");
+        var fallbackName = document.createElement("span");
+        fallbackName.textContent = "연동 상태";
+        var fallbackState = document.createElement("b");
+        fallbackState.textContent = "확인 불가";
+        fallback.appendChild(fallbackName);
+        fallback.appendChild(fallbackState);
+        list.appendChild(fallback);
+      }
+    }
+    setText("#integrationNote", view.note);
+  }
+
+  function loadIntegrationStatus() {
+    return request("/integrations").then(function (res) {
+      var body = res.body || {};
+      if (res.status === 401) return { auth: true };
+      if (res.status === 403) {
+        renderIntegrationStatus({ ok: false, reason: body.error || "ROLE_FORBIDDEN" });
+        return { ok: true, skipped: true };
+      }
+      if (res.status !== 200 || body.ok !== true) {
+        renderIntegrationStatus({ ok: false, reason: body.error || ("HTTP_" + res.status) });
+        return { ok: false, code: body.error || ("HTTP_" + res.status) };
+      }
+      renderIntegrationStatus(body);
+      return { ok: true };
+    }).catch(function () {
+      renderIntegrationStatus(null);
+      return { ok: false, code: "NETWORK" };
+    });
+  }
+
   var STATUS = {
     REQUESTED: "접수", CONTACTED: "연락함", QUOTED: "견적 발송",
     ORDERED: "주문", CLOSED: "종료", CANCELLED: "취소"
@@ -989,6 +1045,9 @@ import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
     function refresh() {
       loadQuotes().then(function (result) {
         if (result.auth) return backToLogin();
+        loadIntegrationStatus().then(function (integration) {
+          if (integration && integration.auth) backToLogin();
+        });
         return Promise.all([loadSummary(), loadPilotBoard(), loadShopifyStatus(), loadAuditLog(), loadCafe24Catalog(), loadMarketSnapshots(), loadRestockWaitlist()]).then(function (all) {
           var summary = all[0];
           var pilot = all[1];

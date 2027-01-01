@@ -28,6 +28,7 @@ import { emptyAuditLogView } from '../audit-log.mjs';
 import { emptyShopifyStatusView } from '../shopify-status.mjs';
 import { emptyMarketSnapshotsView } from '../market-snapshots.mjs';
 import { emptyRestockWaitlistView } from '../restock-waitlist.mjs';
+import { emptyIntegrationStatusView } from '../integration-status.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SESSION_BODY_BYTES = 8 * 1024;
@@ -129,6 +130,8 @@ function publicUser(profile) {
  *                                                Hosts pass market-snapshots.mjs's loadMarketSnapshotsView; missing = 빈 목록.
  * @param {Function} [options.loadRestockWaitlist] async () => 재입고 알림 대기 현황 + 이유 코드.
  *                                                Hosts pass restock-waitlist.mjs's loadRestockWaitlistView; missing = available:false 빈 상태.
+ * @param {Function} [options.loadIntegrationStatus] async () => AI·메신저·데이터 연동 설정 현황.
+ *                                                Hosts pass integration-status.mjs's loadIntegrationStatusView; missing = ok:false 빈 상태.
  */
 export function createOperatorRouter(options) {
   const config = options || {};
@@ -139,6 +142,7 @@ export function createOperatorRouter(options) {
   const loadShopifyStatus = typeof config.loadShopifyStatus === 'function' ? config.loadShopifyStatus : null;
   const loadMarketSnapshots = typeof config.loadMarketSnapshots === 'function' ? config.loadMarketSnapshots : null;
   const loadRestockWaitlist = typeof config.loadRestockWaitlist === 'function' ? config.loadRestockWaitlist : null;
+  const loadIntegrationStatus = typeof config.loadIntegrationStatus === 'function' ? config.loadIntegrationStatus : null;
   const env = config.env || process.env;
   const clock = config.now || function () { return Date.now(); };
   const gateway = config.gateway || callAutomationGateway;
@@ -650,6 +654,32 @@ export function createOperatorRouter(options) {
   });
   // GET만 허용 — 다른 메서드는 같은 인증 파이프라인을 지난 뒤 405로 답한다.
   router.all('/restock-waitlist', function restockWaitlistMethodNotAllowed(_req, res) {
+    res.set('Allow', 'GET');
+    return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED', allow: ['GET'] });
+  });
+
+  /* AI·메신저·데이터 연동 현황 (2027-01-01) — 비밀값이 아닌 "설정 여부"만 읽는다.
+   * AI 제공자(OpenAI·Gemini·Anthropic), 텔레그램·기업위챗 콜백, Apps Script·Supabase의
+   * 필수 환경변수가 모두 있는지만 서버에서 판정한다. 응답에는 키·토큰 값이 없다.
+   * 운영 설정 정보라 GUEST는 막고 ADMIN·MANAGER만 읽는다. */
+  router.get('/integrations', async function integrationStatus(req, res) {
+    if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+      return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+    }
+    if (!loadIntegrationStatus) return res.json(emptyIntegrationStatusView('INTEGRATION_STATUS_NOT_CONFIGURED', clock()));
+    try {
+      const payload = await loadIntegrationStatus();
+      if (!payload || typeof payload !== 'object' || payload.ok !== true) {
+        const reason = payload && typeof payload.reason === 'string' ? payload.reason : 'INTEGRATION_STATUS_UNAVAILABLE';
+        return res.json(emptyIntegrationStatusView(reason, clock()));
+      }
+      return res.json(payload);
+    } catch (error) {
+      if (log && typeof log.warn === 'function') log.warn('operator integration status loader failed; serving empty state');
+      return res.json(emptyIntegrationStatusView('INTEGRATION_STATUS_UNAVAILABLE', clock()));
+    }
+  });
+  router.all('/integrations', function integrationStatusMethodNotAllowed(_req, res) {
     res.set('Allow', 'GET');
     return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED', allow: ['GET'] });
   });
