@@ -663,7 +663,7 @@ export function createOperatorRouter(options) {
    * 필수 환경변수가 모두 있는지만 서버에서 판정한다. 응답에는 키·토큰 값이 없다.
    * 운영 설정 정보라 GUEST는 막고 ADMIN·MANAGER만 읽는다. */
   router.get('/integrations', async function integrationStatus(req, res) {
-    if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+    if (String(req.operator.role) !== 'ADMIN') {
       return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
     }
     if (!loadIntegrationStatus) return res.json(emptyIntegrationStatusView('INTEGRATION_STATUS_NOT_CONFIGURED', clock()));
