@@ -36,9 +36,9 @@ test('integration-status: full env marks all groups connected without leaking se
   const view = buildIntegrationStatusView(FULL_ENV, NOW);
   assert.equal(view.ok, true);
   assert.equal(view.checked_at, '2027-01-01T00:00:00.000Z');
-  assert.deepEqual(view.groups.map((g) => g.id), ['ai', 'messaging', 'data']);
-  assert.equal(view.summary.connected, 7);
-  assert.equal(view.summary.total, 7);
+  assert.deepEqual(view.groups.map((g) => g.id), ['ai', 'messaging', 'public_api', 'data']);
+  assert.equal(view.summary.connected, 10);
+  assert.equal(view.summary.total, 10);
   assert.equal(view.summary.not_configured, 0);
   const raw = JSON.stringify(view);
   for (const secret of ['sk-secret-openai', 'gm-secret-key', 'an-secret-key', 'telegram-secret', 'wecom-token-secret']) {
@@ -61,7 +61,7 @@ test('integration-status: missing keys mark only that item not configured; supab
   assert.equal(items.gemini.configured, true);
   assert.equal(items.anthropic.configured, false);
   assert.equal(items.supabase.configured, true);
-  assert.equal(view.summary.connected, 2);
+  assert.equal(view.summary.connected, 5);
   assert.equal(view.summary.total, INTEGRATION_GROUP_DEFS.reduce((n, g) => n + g.items.length, 0));
 });
 
@@ -81,17 +81,17 @@ test('integration-status: empty view and async loader work', async () => {
   assert.equal(emptyIntegrationStatusView('', NOW).reason, 'INTEGRATION_STATUS_UNAVAILABLE');
   const loaded = await loadIntegrationStatusView({ env: FULL_ENV, now: NOW });
   assert.equal(loaded.ok, true);
-  assert.equal(loaded.summary.connected, 7);
+  assert.equal(loaded.summary.connected, 10);
 });
 
 test('integration-model: maps rows, labels, summary, and failure fallback', () => {
   const view = integrationStatusView(buildIntegrationStatusView(FULL_ENV, NOW));
   assert.equal(view.ok, true);
-  assert.equal(view.rows.length, 7);
+  assert.equal(view.rows.length, 10);
   assert.equal(view.rows[0].label, 'AI · ChatGPT (OpenAI)');
   assert.equal(view.rows[0].statusLabel, '설정됨');
   assert.equal(view.rows[0].state, 'ok');
-  assert.match(view.note, /7\/7 설정됨/);
+  assert.match(view.note, /10\/10 설정됨/);
   const partial = integrationStatusView(buildIntegrationStatusView({ OPENAI_API_KEY: 'x' }, NOW));
   assert.equal(partial.rows.find((r) => r.id === 'openai').state, 'ok');
   assert.equal(partial.rows.find((r) => r.id === 'gemini').state, 'bad');
@@ -168,7 +168,7 @@ test('GET /operator/api/integrations: anonymous 401, GUEST·MANAGER 403, ADMIN 2
   const ok = await app.request('/operator/api/integrations', { cookie: admin.cookie });
   assert.equal(ok.status, 200);
   assert.equal(ok.body.ok, true);
-  assert.equal(ok.body.summary.connected, 7);
+  assert.equal(ok.body.summary.connected, 10);
   assert.equal(JSON.stringify(ok.body).includes('sk-secret-openai'), false);
   const manager = await app.login('manager@korual.test');
   const managerOk = await app.request('/operator/api/integrations', { cookie: manager.cookie });

@@ -35,6 +35,15 @@ export const INTEGRATION_GROUP_DEFS = Object.freeze([
     ]),
   }),
   Object.freeze({
+    id: 'public_api',
+    label: '공개 API',
+    items: Object.freeze([
+      Object.freeze({ id: 'remote_mcp', name: '원격 MCP', all: Object.freeze([]), note: 'Claude 원격 커넥터 /api/mcp · 읽기 전용 도구' }),
+      Object.freeze({ id: 'public_catalog', name: '공개 카탈로그', all: Object.freeze([]), note: '/api/catalog · /api/catalog/feed' }),
+      Object.freeze({ id: 'korual_ai', name: 'KORUAL AI 상담', all: Object.freeze([]), any: Object.freeze(['OPENAI_API_KEY', 'GEMINI_API_KEY', 'ANTHROPIC_API_KEY']), note: '/api/ai · 외부 AI 제공자 1개 이상' }),
+    ]),
+  }),
+  Object.freeze({
     id: 'data',
     label: '데이터',
     items: Object.freeze([
