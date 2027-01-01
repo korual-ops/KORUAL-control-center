@@ -79,6 +79,14 @@
       "destination": "/api/quote?mode=ai"
     },
     {
+      "source": "/ai",
+      "destination": "/ai.html"
+    },
+    {
+      "source": "/ai/",
+      "destination": "/ai.html"
+    },
+    {
       "source": "/operator/api/(.*)",
       "destination": "/api/operator?route=$1"
     },

@@ -141,4 +141,14 @@ test('korual-ai UI ships on product and home pages, with build and rewrite wirin
   assert.match(build, /'korual-ai\.js'/);
   assert.match(vercel, /"source": "\/api\/ai"/);
   assert.match(vercel, /\/api\/quote\?mode=ai/);
+  const aiHtml = await readFile(new URL('../ai.html', import.meta.url), 'utf8');
+  const aiJs = await readFile(new URL('../ai.js', import.meta.url), 'utf8');
+  const aiCss = await readFile(new URL('../ai.css', import.meta.url), 'utf8');
+  assert.match(aiHtml, /\/ai\.css/);
+  assert.match(aiHtml, /\/ai\.js/);
+  assert.match(aiHtml, /id="aiMessages"/);
+  assert.match(aiJs, /fetch\(ENDPOINT/);
+  assert.match(aiJs, /다시 시도/);
+  assert.match(aiCss, /@media\(max-width:640px\)/);
+  assert.match(vercel, /"source": "\/ai"/);
 });

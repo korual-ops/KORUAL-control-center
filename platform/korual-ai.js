@@ -46,7 +46,7 @@
       '</style>' +
       '<button id="korualAiOpen" type="button" aria-label="KORUAL AI 상담 열기">KORUAL AI</button>' +
       '<section id="korualAiPanel" role="dialog" aria-modal="false" aria-label="KORUAL AI 상담">' +
-      '<div class="kua-head"><div><strong>KORUAL AI</strong><small>호텔 타월·B2B 견적 상담</small></div><button id="korualAiClose" class="kua-close" type="button" aria-label="닫기">×</button></div>' +
+      '<div class="kua-head"><div><strong>KORUAL AI</strong><small>호텔 타월·B2B 견적 상담</small></div><a href="/ai" style="color:#E8D7B0;font-size:11px;margin-left:8px;text-decoration:underline">전체 화면</a><button id="korualAiClose" class="kua-close" type="button" aria-label="닫기">×</button></div>' +
       '<div id="korualAiBody" class="kua-body" aria-live="polite"></div>' +
       '<div class="kua-chips"><button type="button" class="kua-chip" data-q="호텔 타월 가격과 구성 알려줘">가격·구성</button><button type="button" class="kua-chip" data-q="B2B 100장 단가는 얼마야?">B2B 단가</button><button type="button" class="kua-chip" data-q="재입고 알림은 어떻게 신청해?">재입고 알림</button></div>' +
       '<form id="korualAiForm" class="kua-form"><textarea id="korualAiInput" class="kua-input" rows="1" maxlength="800" placeholder="궁금한 점을 물어보세요"></textarea><button id="korualAiSend" class="kua-send" type="submit">전송</button></form>' +
