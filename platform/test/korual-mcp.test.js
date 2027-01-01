@@ -38,3 +38,20 @@ test('MCP rejects malformed request', async () => {
   const r = await call(h, { nope: true });
   assert.equal(r.status, 400);
 });
+
+test('MCP blocks unknown tools and malformed params', async () => {
+  const h = createDefaultMcpHandler({ loadCatalog: async () => ({}) });
+  const bad = await call(h, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'nope', arguments: {} } });
+  const payload = JSON.parse(bad.body.result.content[0].text);
+  assert.equal(payload.error, 'UNKNOWN_TOOL');
+  const arr = await call(h, []);
+  assert.equal(arr.status, 400);
+});
+
+test('MCP rate limit returns 429', async () => {
+  let allowed = false;
+  const limiter = { hit: async () => ({ allowed, retryAfterSeconds: 12 }) };
+  const h = createDefaultMcpHandler({ limiter, loadCatalog: async () => ({}) });
+  const r = await call(h, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+  assert.equal(r.status, 429);
+});
