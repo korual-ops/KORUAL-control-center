@@ -742,14 +742,13 @@ import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
       var body = res.body || {};
       if (res.status === 401) return { auth: true };
       if (res.status === 403) {
-        var block = $("#integrationsBlock");
-        if (block) block.hidden = true;
         return { ok: true, skipped: true };
       }
       if (res.status !== 200 || body.ok !== true) {
-        renderIntegrationStatus({ ok: false, reason: body.error || ("HTTP_" + res.status) });
         return { ok: false, code: body.error || ("HTTP_" + res.status) };
       }
+      var block = $("#integrationsBlock");
+      if (block) block.hidden = false;
       renderIntegrationStatus(body);
       return { ok: true };
     }).catch(function () {
