@@ -83,6 +83,12 @@ const files = [
   // index.html (2026-12-15).
   'robots.txt',
   'sitemap.xml',
+  // AI search·shopping agents (llmstxt.org convention): site summary and a
+  // markdown product page. product.md stays out of the sitemap and gets
+  // noindex + canonical-to-HTML headers in vercel.json; the HTML page is
+  // still the canonical document.
+  'llms.txt',
+  'product.md',
 ];
 
 for (const file of files) {

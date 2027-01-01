@@ -104,6 +104,8 @@ const required = [
   'platform/lab.html',
   'platform/robots.txt',
   'platform/sitemap.xml',
+  'platform/llms.txt',
+  'platform/product.md',
   'platform/build.mjs',
   'platform/apps-script/Code.gs',
   'platform/apps-script/Macros.gs',
