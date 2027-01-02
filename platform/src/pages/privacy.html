@@ -1,119 +1,29 @@
+<!-- vars
+{
+  "title": "개인정보 처리방침 — KORUAL",
+  "description": "코루알(KORUAL) 개인정보 처리방침 — 수집 항목·보유 180일·파기·위탁, 개인정보 열람·정정·삭제·처리정지 요청 방법.",
+  "path": "/privacy",
+  "datePublished": "2026-12-31",
+  "dateModified": "2027-01-02",
+  "versionLabel": "약관 및 정책 · 방침 버전 2026-12-31",
+  "privacyCurrent": " aria-current=\"page\"",
+  "footerContact": "개인정보 열람·정정·삭제·처리정지 요청: <a href=\"mailto:korual@naver.com?subject=%5B%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EC%82%AD%EC%A0%9C%EC%9A%94%EC%B2%AD%5D\">korual@naver.com</a> (제목: [개인정보 삭제요청]) · <a href=\"tel:050713427713\">0507-1342-7713</a>"
+}
+-->
 <!doctype html>
 <html lang="ko" data-theme="dark">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b0b0d" />
-  <meta name="description" content="코루알(KORUAL) 개인정보 처리방침 — 수집 항목·보유 180일·파기·위탁, 개인정보 열람·정정·삭제·처리정지 요청 방법." />
-  <meta name="robots" content="index,follow" />
-  <title>개인정보 처리방침 — KORUAL</title>
-  <link rel="canonical" href="https://korual-control-center.vercel.app/privacy" />
-  <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-  <meta property="og:type" content="website" />
-  <meta property="og:site_name" content="KORUAL" />
-  <meta property="og:title" content="개인정보 처리방침 — KORUAL" />
-  <meta property="og:description" content="코루알(KORUAL) 개인정보 처리방침 — 수집 항목·보유 180일·파기·위탁, 개인정보 열람·정정·삭제·처리정지 요청 방법." />
-  <meta property="og:url" content="https://korual-control-center.vercel.app/privacy" />
-  <meta property="og:image" content="https://korual-control-center.vercel.app/seoul-night.webp" />
-  <meta property="og:locale" content="ko_KR" />
-  <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="개인정보 처리방침 — KORUAL" />
-  <meta name="twitter:description" content="코루알(KORUAL) 개인정보 처리방침 — 수집 항목·보유 180일·파기·위탁, 개인정보 열람·정정·삭제·처리정지 요청 방법." />
-  <meta name="twitter:image" content="https://korual-control-center.vercel.app/seoul-night.webp" />
-  <link rel="alternate" type="application/rss+xml" title="KORUAL 공식 안내 피드" href="https://korual-control-center.vercel.app/feed.xml" />
-  <script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "WebPage",
-    "name": "개인정보 처리방침 — KORUAL",
-    "url": "https://korual-control-center.vercel.app/privacy",
-    "description": "코루알(KORUAL) 개인정보 처리방침 — 수집 항목·보유 180일·파기·위탁, 개인정보 열람·정정·삭제·처리정지 요청 방법.",
-    "inLanguage": "ko",
-    "datePublished": "2026-12-31",
-    "dateModified": "2027-01-02",
-    "isPartOf": { "@type": "WebSite", "name": "KORUAL", "url": "https://korual-control-center.vercel.app/" }
-  }
-  </script>
+  <!-- include: partials/head.html -->
+  <!-- include: partials/legal-jsonld.html -->
   <style>
-    /* KORUAL legal page — same black-marble, champagne-gold system as product.html.
-       Self-contained because these pages ship on their own. */
-    @font-face {
-      font-family: "KORUAL Serif";
-      src: url("/assets/fonts/nanum-myeongjo-regular.woff2") format("woff2");
-      font-weight: 400; font-style: normal; font-display: swap;
-    }
-    @font-face {
-      font-family: "KORUAL Serif";
-      src: url("/assets/fonts/nanum-myeongjo-bold.woff2") format("woff2");
-      font-weight: 700; font-style: normal; font-display: swap;
-    }
-    :root {
-      --ink: #0B0B0C; --ink-soft: #141416; --ink-line: #2A2A2E;
-      --gold: #C8A96A; --gold-soft: #E4D2A6; --line: rgba(200, 169, 106, .26);
-      --paper: #F5F1E8; --muted: #BDB7AC; --muted-2: #948E84;
-      --serif: "KORUAL Serif", "Nanum Myeongjo", "AppleMyungjo", "Batang", Georgia, "Times New Roman", serif;
-      --sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
-    }
-    * { box-sizing: border-box; }
-    html, body { margin: 0; padding: 0; }
-    body {
-      background: radial-gradient(900px 460px at 82% -8%, rgba(200, 169, 106, .10) 0%, transparent 60%) no-repeat, var(--ink);
-      color: var(--paper); font-family: var(--sans); line-height: 1.72; letter-spacing: -.004em;
-      -webkit-font-smoothing: antialiased;
-      /* Korean words stay whole; only an over-long token breaks to fit the screen. */
-      word-break: keep-all;
-      overflow-wrap: anywhere;
-    }
-    pre, code, kbd, samp, .mono, textarea[inputmode] { word-break: normal; }
-    h1, h2, h3 { text-wrap: balance; }
-    p { text-wrap: pretty; }
-    ::selection { background: rgba(200, 169, 106, .35); color: var(--paper); }
-    a { color: var(--gold-soft); }
-    a:hover { color: var(--gold); }
-    :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
-    .skip { position: absolute; left: -9999px; top: 0; padding: 10px 14px; background: var(--gold); color: #151008; z-index: 10; }
-    .skip:focus { left: 12px; top: 12px; }
-    .wrap { max-width: 880px; margin: 0 auto; padding: 0 22px 84px; }
-    header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; padding: 30px 0 20px; border-bottom: 1px solid var(--line); }
-    .brand { font-family: var(--serif); font-weight: 400; letter-spacing: .32em; text-transform: uppercase; color: var(--paper); text-decoration: none; font-size: 20px; }
-    .brand:hover { color: var(--gold); }
-    .top small { color: var(--muted-2); letter-spacing: .18em; text-transform: uppercase; font-size: 10px; }
-    .eyebrow { color: var(--gold); letter-spacing: .26em; text-transform: uppercase; font-size: 10px; margin: 34px 0 0; font-weight: 500; }
-    h1 { font-family: var(--serif); font-size: clamp(28px, 4vw, 42px); line-height: 1.25; margin: 12px 0 0; font-weight: 400; }
-    .lede { color: var(--muted); max-width: 46em; margin: 16px 0 0; font-size: 14px; line-height: 1.8; }
-    nav.toc { border: 1px solid var(--line); padding: 16px 20px; margin: 26px 0 0; font-size: 13px; }
-    nav.toc strong { display: block; color: var(--gold-soft); font-weight: 500; letter-spacing: .08em; font-size: 12px; margin-bottom: 6px; }
-    nav.toc ol { margin: 0; padding-left: 18px; columns: 2; column-gap: 28px; }
-    nav.toc li { margin: 2px 0; }
-    section.article { padding: 26px 0 6px; border-top: 1px solid var(--line); margin-top: 30px; }
-    section.article:first-of-type { border-top: 0; }
-    h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; letter-spacing: .02em; color: var(--paper); }
-    h3 { font-size: 13.5px; font-weight: 600; margin: 16px 0 6px; color: var(--gold-soft); }
-    p, li { font-size: 14px; color: var(--muted); margin: 8px 0; }
-    li { margin: 4px 0; }
-    strong { color: var(--paper); font-weight: 600; }
-    code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; color: var(--gold-soft); background: rgba(255, 255, 255, .05); padding: 1px 5px; border-radius: 2px; }
-    table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
-    caption { text-align: left; color: var(--muted-2); font-size: 12px; padding-bottom: 8px; }
-    th, td { text-align: left; padding: 12px 10px; border-bottom: 1px solid var(--ink-line); vertical-align: top; }
-    thead th { color: var(--muted-2); font-size: 11px; letter-spacing: .1em; font-weight: 500; border-bottom-color: var(--line); }
-    tbody th { color: var(--gold-soft); font-weight: 500; width: 148px; }
+    /* page-specific: the request-form cards on the privacy page only */
     .request { display: grid; gap: 8px; list-style: none; padding: 0; margin: 12px 0 0; }
     .request li { border: 1px solid var(--line); padding: 10px 14px; margin: 0; font-size: 13.5px; }
     .request a { font-weight: 600; }
-    footer { border-top: 1px solid var(--line); margin-top: 48px; padding-top: 24px; color: var(--muted-2); font-size: 11.5px; display: grid; gap: 8px; line-height: 1.75; }
-    footer a { color: var(--gold-soft); }
-    .links { display: flex; flex-wrap: wrap; gap: 6px 16px; }
-    @media (max-width: 600px) { nav.toc ol { columns: 1; } tbody th { width: 110px; } }
   </style>
 </head>
 <body>
-  <a class="skip" href="#main">본문 바로가기</a>
-  <div class="wrap">
-    <header class="top">
-      <a class="brand" href="/">KORUAL</a>
-      <small>약관 및 정책 · 방침 버전 2026-12-31</small>
-    </header>
+  <!-- include: partials/legal-header.html -->
 
     <main id="main">
       <p class="eyebrow">Privacy Policy</p>
@@ -246,17 +156,6 @@
       </section>
     </main>
 
-    <footer>
-      <nav class="links" aria-label="약관 및 정책">
-        <a href="/">홈</a>
-        <a href="/product.html">상품 13</a>
-        <a href="/terms.html">이용약관</a>
-        <a href="/refund.html">환불·교환 정책</a>
-        <a href="/privacy.html" aria-current="page">개인정보 처리방침</a>
-      </nav>
-      <span>KORUAL · 코루알 | 대표 김양수 | 사업자등록번호 769-46-00621 | 통신판매업 신고 제2020-전남순천-3267호 | 전남 순천시 해룡면 좌야로 101 | 0507-1342-7713 | korual@naver.com</span>
-      <span>개인정보 열람·정정·삭제·처리정지 요청: <a href="mailto:korual@naver.com?subject=%5B%EA%B0%9C%EC%9D%B8%EC%A0%95%EB%B3%B4%20%EC%82%AD%EC%A0%9C%EC%9A%94%EC%B2%AD%5D">korual@naver.com</a> (제목: [개인정보 삭제요청]) · <a href="tel:050713427713">0507-1342-7713</a></span>
-    </footer>
-  </div>
+  <!-- include: partials/legal-footer.html -->
 </body>
 </html>

@@ -25,10 +25,18 @@ import { readFile, readdir } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assembleFile } from '../src/assemble.mjs';
 
 const PLATFORM = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const ROOT_HTML = PLATFORM;
+const SRC_DIR = path.join(PLATFORM, 'src');
+const SRC_PAGES = path.join(SRC_DIR, 'pages');
 const CC_DIR = path.join(PLATFORM, 'public', 'cc');
+// Shared stylesheets live in platform/src and are copied to dist/ as /tokens.css, /legal.css.
+const SRC_ASSETS = {
+  '/tokens.css': path.join(SRC_DIR, 'tokens.css'),
+  '/legal.css': path.join(SRC_DIR, 'legal.css')
+};
 
 const KEEP_ALL = /word-break\s*:\s*keep-all/i;
 const OVERFLOW_ANYWHERE = /overflow-wrap\s*:\s*anywhere/i;
@@ -37,21 +45,30 @@ const CODE_EXCEPTION = /pre\s*,\s*code[^{}]*\{[^}]*word-break\s*:\s*normal/i;
 function hrefToFile(href) {
   const clean = href.split(/[?#]/)[0].trim();
   if (!clean.startsWith('/')) return null; // external or relative — only local root paths are shipped
+  if (SRC_ASSETS[clean]) return SRC_ASSETS[clean];
   if (clean.startsWith('/cc/')) return path.join(CC_DIR, clean.slice('/cc/'.length));
   return path.join(PLATFORM, clean.slice(1));
 }
 
+function isSrcPage(file) {
+  return file.startsWith(SRC_PAGES + path.sep);
+}
+
 async function pageList() {
   const root = (await readdir(ROOT_HTML)).filter((f) => f.endsWith('.html')).sort();
+  // Assembled pages (src/pages/*.html + partials) replace the old copied legal files.
+  const src = (await readdir(SRC_PAGES)).filter((f) => f.endsWith('.html')).sort();
   const cc = (await readdir(CC_DIR)).filter((f) => f.endsWith('.html')).sort();
   return [
     ...root.map((f) => path.join(ROOT_HTML, f)),
+    ...src.map((f) => path.join(SRC_PAGES, f)),
     ...cc.map((f) => path.join(CC_DIR, f))
   ];
 }
 
 async function cssChain(htmlFile) {
-  const html = await readFile(htmlFile, 'utf8');
+  // Source pages carry include markers; read what the build actually emits.
+  const html = isSrcPage(htmlFile) ? await assembleFile(htmlFile) : await readFile(htmlFile, 'utf8');
   const files = [];
   let chain = '';
   for (const tag of html.match(/<link\b[^>]*>/gi) || []) {
@@ -70,7 +87,8 @@ async function cssChain(htmlFile) {
 const pages = await pageList();
 
 test('every platform page is listed (12 shipped HTML documents)', () => {
-  // platform/*.html 10개 + public/cc/*.html 2개. 새 페이지가 생기면 이 테스트가 먼저 알려 준다.
+  // platform/*.html 7개 + platform/src/pages/*.html 3개(조립 페이지) + public/cc/*.html 2개.
+  // 새 페이지가 생기면 이 테스트가 먼저 알려 준다.
   assert.equal(pages.length, 12, 'expected 12 HTML pages, found: ' + pages.map((p) => path.relative(PLATFORM, p)).join(', '));
 });
 
@@ -137,6 +155,7 @@ test('index language overrides keep word-break:normal for en·vi·ja·zh-CN', as
 test('no character-level break-word/break-all remains except the deliberate saleKeyLine', async () => {
   const cssFiles = [
     ...(await readdir(PLATFORM)).filter((f) => f.endsWith('.css')).map((f) => path.join(PLATFORM, f)),
+    ...(await readdir(SRC_DIR)).filter((f) => f.endsWith('.css')).map((f) => path.join(SRC_DIR, f)),
     ...(await readdir(CC_DIR)).filter((f) => f.endsWith('.css')).map((f) => path.join(CC_DIR, f))
   ];
   for (const file of cssFiles) {

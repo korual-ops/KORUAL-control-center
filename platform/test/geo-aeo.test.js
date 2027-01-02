@@ -21,13 +21,18 @@ import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assembleFile } from '../src/assemble.mjs';
 
 const PLATFORM = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const HOST = 'https://korual-control-center.vercel.app';
 
 const read = (name) => readFile(new URL('../' + name, import.meta.url), 'utf8');
+// The three legal pages are assembled (src/pages + src/partials) instead of copied;
+// read the assembled HTML so these checks still see the shipped <head>.
+const LEGAL_PAGES = ['terms.html', 'refund.html', 'privacy.html'];
+const readPage = (name) => LEGAL_PAGES.includes(name) ? assembleFile(new URL('../src/pages/' + name, import.meta.url)) : read(name);
 const pages = ['index.html', 'product.html', 'ai.html', 'terms.html', 'refund.html', 'privacy.html', 'lab.html', 'simulator.html'];
-const html = Object.fromEntries(await Promise.all(pages.map(async (name) => [name, await read(name)])));
+const html = Object.fromEntries(await Promise.all(pages.map(async (name) => [name, await readPage(name)])));
 const feed = await read('public/feed.xml');
 const build = await read('build.mjs');
 const postbuild = await readFile(new URL('../../scripts/postbuild-verify.mjs', import.meta.url), 'utf8');
@@ -132,9 +137,9 @@ test('terms, refund, privacy, lab and simulator carry a WebPage JSON-LD matching
 });
 
 test('every JSON-LD block on every public page is valid JSON and carries a schema.org context', async () => {
-  const names = (await readdir(PLATFORM)).filter((f) => f.endsWith('.html'));
+  const names = [...(await readdir(PLATFORM)).filter((f) => f.endsWith('.html')), ...LEGAL_PAGES];
   for (const name of names) {
-    const page = await read(name);
+    const page = await readPage(name);
     for (const raw of jsonLdBlocks(page)) {
       const parsed = JSON.parse(raw);
       assert.equal(parsed['@context'], 'https://schema.org', name + ' JSON-LD @context');
