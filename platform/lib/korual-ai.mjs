@@ -41,22 +41,30 @@ const DEFAULT_MODELS = Object.freeze({
   anthropic: 'claude-3-5-haiku-latest',
 });
 
-/** 카탈로그의 공개 사실만 짧은 텍스트로 만든다(원가·마진 없음). */
+/** 카탈로그의 공개 사실만 짧은 텍스트로 만든다(원가·마진 없음).
+ * 정책 문구는 platform/refund.html·privacy.html·product.md·llms.txt의 실제 문구를 그대로 옮긴다.
+ */
 export function buildCatalogFacts(catalog) {
   const c = catalog || publicCatalog();
   const lines = [];
-  lines.push('브랜드: KORUAL(코루알) — 호텔 타월 브랜드');
+  lines.push('브랜드: KORUAL(코루알) — 코마 40수 무지 180g 백색 호텔 타월(KORUAL BATH TOWEL, 40×80cm, KORUAL 텍스트 자수)을 만드는 대한민국 브랜드입니다.');
   lines.push('상품: ' + (c.product && c.product.name ? c.product.name : 'KORUAL BATH TOWEL') + ' — ' + (c.product && c.product.spec ? c.product.spec : '코마 40수 180g 백색 호텔 타월'));
   lines.push('구성·가격·재고:');
   for (const v of (c.variants || [])) {
     if (v.availability === 'quote_only') continue;
     lines.push('- ' + v.name + ' / ' + Number(v.price).toLocaleString('ko-KR') + '원 / ' + (v.availability === 'on_sale' ? '판매 중' : '품절') + ' (' + v.sku + ')');
   }
-  lines.push('B2B 단가(VAT 별도·배송 포함·결제 후 3영업일 출고):');
+  lines.push('B2B 단가(VAT 별도·배송비 포함·결제 후 3영업일 출고, 흰색·무자수 구성이라 자수·케이스가 포함된 B2C 상품과 다름):');
   for (const t of (c.b2b?.tiers || [])) {
     lines.push('- ' + t.quantity + '장 ' + Number(t.amount).toLocaleString('ko-KR') + '원');
   }
-  lines.push('결제 전 안내: 이 사이트에서는 결제가 이루어지지 않습니다. B2B 견적은 상품 페이지의 견적 요청 폼으로 접수합니다.');
+  lines.push('결제·구매: 이 사이트에서는 결제가 이루어지지 않습니다. 실제 판매는 공식 스토어(카페24, https://korual.cafe24.com/product/detail.html?product_no=13)에서 합니다.');
+  lines.push('재입고 알림: 품절 구성은 상품 페이지(/product)의 "재입고 알림 신청"에서 원하는 구성과 연락처(이메일 또는 휴대폰 번호)를 남기면 재입고되는 날 알림을 보내드립니다. 연락처는 접수일부터 180일 보관 후 파기하며, 알림 발송을 마치거나 신청을 취소하면 그때 바로 삭제합니다.');
+  lines.push('B2B 견적 접수: 상품 페이지(/product#quoteForm)의 "B2B 견적 요청" 폼에서 회사·숙소명, 담당자 성명, 연락처, 납품 지역, 요청 수량 등을 남기면 담당자가 납품 일정을 확인한 뒤 연락드립니다. 단가표에 없는 수량은 임의의 단가를 제시하지 않고 견적 요청으로 접수합니다.');
+  lines.push('배송·출고: B2B는 결제 후 3영업일 출고입니다. B2C 배송 기간은 사이트에 안내된 값이 없어 판매 채널(카페24 공식 스토어) 안내를 확인해야 합니다.');
+  lines.push('환불·교환: 단순 변심은 상품을 받은 날부터 7일 이내 청약철회이며 반품·교환 배송비는 이용자 부담입니다. 하자·오배송은 상품을 받은 날부터 3개월 이내 또는 그 사실을 알게 된 날부터 30일 이내 교환·환불이며 배송비는 판매자 부담입니다. 환불은 반환받은 상품을 확인한 날부터 3영업일 이내에 결제에 사용한 수단과 같은 방법으로 처리합니다. 출고 전에는 구매 채널 또는 문의처로 취소할 수 있습니다. 교환은 같은 상품·같은 구성 원칙이며 재고가 없으면 환불합니다. 자수(주문제작) 상품은 제작 착수 전에는 취소할 수 있으나 제작이 시작된 뒤에는 청약철회가 제한될 수 있습니다. B2B 견적 주문은 견적서와 계약에서 정한 납기·취소·반품 조건이 우선합니다.');
+  lines.push('표시하지 않는 것: 무료 샘플, 타사보다 저렴, 세탁 50회 검증.');
+  lines.push('문의: korual@naver.com · 0507-1342-7713');
   return lines.join('\n');
 }
 

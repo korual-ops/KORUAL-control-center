@@ -388,7 +388,7 @@
       ],
       business: [
         { id: 'operator', label: '운영 콘솔', href: '/operator.html' }, { id: 'admin', label: '관리자 콘솔', href: '/cc/' },
-        { id: 'shop', label: '브랜드 스토어', href: '/product.html' }, { id: 'quote', label: 'B2B 견적', href: '/#match' },
+        { id: 'shop', label: '브랜드 스토어', href: '/product.html' }, { id: 'quote', label: 'B2B 견적', href: '/product#quoteForm' },
       ],
     },
 
