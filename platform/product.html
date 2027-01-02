@@ -178,7 +178,11 @@
     th, td { text-align: left; padding: 14px 12px; border-bottom: 1px solid var(--ink-line); vertical-align: top; }
     thead th { color: var(--muted-2); font-size: 10px; letter-spacing: .16em; text-transform: uppercase; font-weight: 500; border-bottom-color: var(--line); }
     tbody tr:hover td { background: rgba(255, 255, 255, .02); }
-    tbody td:nth-child(2) { color: var(--gold-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    tbody td:nth-child(2) { color: var(--gold-soft); font-variant-numeric: tabular-nums; }
+    /* 가격표(구성·가격, B2B 단가표, 인쇄 견적서)의 가격·수량 열만 줄바꿈을 막는다.
+       이 규칙이 .privacy 동의 안내 표의 값 열(td)까지 덮으면 값이 한 줄(최대 704px)로
+       늘어나 모바일 390px에서 동의 상자·폼·문서가 뷰포트 밖으로 넘쳤다(2027-01-02). */
+    table:not(.privacy) tbody td:nth-child(2) { white-space: nowrap; }
 
     ul.terms { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; padding: 0; margin: 16px 0 0; }
     ul.terms li { border: 1px solid var(--line); border-radius: var(--r); padding: 6px 12px; font-size: 11px; color: var(--gold-soft); letter-spacing: .04em; }

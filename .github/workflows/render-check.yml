@@ -1,0 +1,89 @@
+name: KORUAL Render Check
+
+# 렌더링 자동 점검(렌더 오토시뮬레이션): 주요 웹페이지를 실제 Chromium으로
+# 데스크톱(1440×900)·모바일(390×844, 터치·모바일 UA·DPR 2)에서 렌더해
+# 가로 오버플로·콘솔 오류·리소스 로드 실패·한글 텍스트 넘침을 잡는다.
+# 기존 CI(KORUAL Platform CI)와 별도 워크플로로 돌며, 빌드·테스트는 그대로 수행한다.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'platform/**'
+      - 'scripts/render-check.mjs'
+      - 'scripts/render-check-lib.mjs'
+      - '.github/workflows/render-check.yml'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'platform/**'
+      - 'scripts/render-check.mjs'
+      - 'scripts/render-check-lib.mjs'
+      - '.github/workflows/render-check.yml'
+  workflow_dispatch:
+    inputs:
+      base_url:
+        description: '점검 대상 URL (비우면 이 커밋의 platform/dist 빌드를 점검)'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: render-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  render-check:
+    name: Render Check (desktop 1440x900 · mobile 390x844)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: platform/package-lock.json
+
+      - name: Install platform dependencies
+        working-directory: platform
+        run: npm ci --no-audit --no-fund
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('platform/package-lock.json') }}
+
+      - name: Install Playwright Chromium
+        working-directory: platform
+        run: npx playwright install --with-deps chromium
+
+      # 우분투 러너에는 한글 폰트가 없다. 없으면 한글이 두부(□)로 그려져
+      # 줄바꿈·넘침 측정과 스크린샷이 실제 사용자 화면과 달라진다.
+      - name: Install Korean fonts
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+
+      - name: Build platform
+        working-directory: platform
+        run: npm run build
+
+      - name: Run render check
+        env:
+          RENDER_CHECK_BASE_URL: ${{ github.event.inputs.base_url }}
+        run: node scripts/render-check.mjs --base-url "$RENDER_CHECK_BASE_URL" --out-dir artifacts/render-check
+
+      - name: Upload render-check report and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-check-report
+          path: artifacts/render-check
+          retention-days: 14
+          if-no-files-found: warn
