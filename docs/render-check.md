@@ -77,7 +77,12 @@ CI에서는 `render-check-report` 아티팩트로 14일 보관한다. 종료 코
 **모바일 `/product`에서 가로 넘침 402px 발견** (`scrollWidth 792px > 기준 폭 390px`) — 프로덕션에서도 동일.
 원인은 `platform/product.html`의 `form { display: grid; }`가 열 Track을 내용 크기로 잡아
 `.grid`(auto-fit, minmax(220px,1fr))·`.consent`·`.privacy` 표가 743px 폭으로 늘어난 것.
-후속 수정안: `form { grid-template-columns: minmax(0, 1fr); }`(및 필요 시 `.grid`의 `minmax(min(220px,100%),1fr)`).
+후속 수정안: `form { grid-template-columns: minmax(0, 1fr); }`(및 필요시 `.grid`의 `minmax(min(220px,100%),1fr)`).
+
+GitHub Actions 첫 실행(PR #154 head `d8a461f`, run 53297832182): 체크아웃·npm ci·Playwright Chromium·한글 폰트 설치·
+`npm run build`·아티팩트 업로드(`render-check-report`, 약 14MB)까지 모두 성공. 렌더 점검은 15/16 통과로
+`product [mobile]` 1건만 실패 — `scrollWidth 811px > 기준 폭 390px`(+421px), 콘솔 0·네트워크 0·한글 넘침 26건.
+CI 러너의 Noto Sans CJK 폰트 메트릭 차이로 로컬(402px)보다 넘침이 421px로 조금 더 크게 측정됐다.
 
 ## 트러블슈팅
 
