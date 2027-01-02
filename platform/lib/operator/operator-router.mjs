@@ -27,7 +27,15 @@ import { emptyPilotLogView } from '../pilot-log.mjs';
 import { emptyAuditLogView } from '../audit-log.mjs';
 import { emptyShopifyStatusView } from '../shopify-status.mjs';
 import { emptyMarketSnapshotsView } from '../market-snapshots.mjs';
-import { emptyRestockWaitlistView } from '../restock-waitlist.mjs';
+import {
+  emptyRestockWaitlistView,
+  parseRestockId,
+  parseRestockActionBody,
+  planRestockTransition,
+  normalizeRestockRows,
+  RESTOCK_WAITLIST_TABLE,
+  RESTOCK_WAITLIST_SELECT
+} from '../restock-waitlist.mjs';
 import { emptyIntegrationStatusView } from '../integration-status.mjs';
 
 const MAX_BODY_BYTES = 64 * 1024;
@@ -656,6 +664,187 @@ export function createOperatorRouter(options) {
   router.all('/restock-waitlist', function restockWaitlistMethodNotAllowed(_req, res) {
     res.set('Allow', 'GET');
     return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED', allow: ['GET'] });
+  });
+
+  /* 재입고 알림 대기 상태 변경 (2027-01-02) — PATCH /api/operator/restock-waitlist/:id
+   * The console's follow-up for a waiting row. Body is exactly `{ status }`:
+   *   - `notified`  : waiting → notified (kept until the 180-day purge).
+   *   - `cancelled` : the row is deleted immediately — the privacy notice promises
+   *                   that a cancelled request is erased right away, so no
+   *                   'cancelled' row is left behind by this route.
+   * Same pipeline as every other operator write (flag → origin → header → session
+   * → CSRF → rate limit), ADMIN·MANAGER only (GUEST 403). Only the transitions in
+   * restock-waitlist.mjs's planRestockTransition are allowed; notified→notified is
+   * a no-op retry. The response carries the masked row only (normalizeRestockRows),
+   * never the raw contact, and every outcome — allowed, denied, invalid — writes an
+   * operator_audit_log row. A delete is fail-closed: it does not run unless the
+   * audit row was stored first (like deleteRecord).
+   */
+  const RESTOCK_WAITLIST_ACTION = 'updateRestockWaitlist';
+  const RESTOCK_WAITLIST_ENTITY = RESTOCK_WAITLIST_TABLE;
+
+  router.patch('/restock-waitlist/:id', async function updateRestockWaitlist(req, res, next) {
+    try {
+      const rawId = String(req.params.id || '');
+      const id = parseRestockId(rawId);
+      const auditBase = {
+        actorUserId: req.operator.user.id,
+        actorRole: req.operator.role,
+        sessionRowId: req.operator.session.id,
+        action: RESTOCK_WAITLIST_ACTION,
+        entity: RESTOCK_WAITLIST_ENTITY,
+        recordId: id === null ? null : String(id),
+        ip: clientIp(req),
+        userAgent: req.get('user-agent') || null
+      };
+
+      function deny(outcome, statusCode, payload, changedKeys) {
+        return writeAudit(db, Object.assign({}, auditBase, {
+          outcome: outcome, statusCode: statusCode, payload: payload, changedKeys: changedKeys || []
+        }));
+      }
+
+      if (COST_ROLES.indexOf(String(req.operator.role)) === -1) {
+        await deny('denied', 403, { role: req.operator.role });
+        return res.status(403).json({ ok: false, error: 'ROLE_FORBIDDEN' });
+      }
+      if (!db) return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_NOT_CONFIGURED' });
+      if (id === null) {
+        await deny('invalid', 400, { id: rawId.slice(0, 40) });
+        return res.status(400).json({ ok: false, error: 'INVALID_ID' });
+      }
+
+      const parsed = parseRestockActionBody(req.body);
+      if (!parsed.ok) {
+        const failure = { ok: false, error: parsed.code };
+        if (parsed.accepted) failure.accepted = parsed.accepted;
+        if (parsed.allowed) failure.allowed = parsed.allowed;
+        if (parsed.fields) failure.fields = parsed.fields;
+        await deny('invalid', 400, { error: parsed.code });
+        return res.status(400).json(failure);
+      }
+
+      let currentResult;
+      try {
+        currentResult = await db.from(RESTOCK_WAITLIST_TABLE).select(RESTOCK_WAITLIST_SELECT).eq('id', id).maybeSingle();
+      } catch (error) {
+        log.error('KORUAL restock waitlist action read failed:', error && error.message ? error.message : 'unknown');
+        return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_UNAVAILABLE' });
+      }
+      if (currentResult.error) {
+        log.error('KORUAL restock waitlist action read failed:', currentResult.error.message || 'unknown');
+        return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_UNAVAILABLE' });
+      }
+      const current = currentResult.data;
+      if (!current) {
+        await deny('invalid', 404, { status: parsed.status });
+        return res.status(404).json({ ok: false, error: 'RESTOCK_WAITLIST_NOT_FOUND' });
+      }
+
+      const plan = planRestockTransition(current.status, parsed.status);
+      if (!plan.ok) {
+        await deny('invalid', 409, { from: plan.from, to: plan.to });
+        return res.status(409).json({
+          ok: false, error: plan.code, from: plan.from, to: plan.to, allowed: plan.allowed || []
+        });
+      }
+
+      // The audit row carries only the target status and whether the row was deleted —
+      // the contact and the rest of the row are never handed to the audit.
+      const auditInput = Object.assign({}, auditBase, {
+        outcome: 'allowed',
+        statusCode: 200,
+        payload: { status: plan.status, action: plan.action },
+        changedKeys: plan.action === 'noop' ? [] : (plan.action === 'delete' ? ['deleted'] : ['status'])
+      });
+
+      if (plan.action === 'noop') {
+        // Already notified: an idempotent retry, not a second write.
+        await writeAudit(db, auditInput);
+        return res.json({
+          ok: true, id: id, status: 'notified', action: 'noop', changed: false,
+          item: normalizeRestockRows([current])[0] || null
+        });
+      }
+
+      if (plan.action === 'delete') {
+        // Deleting a contact is irreversible: it must not happen unless the audit row is stored.
+        let audit;
+        try {
+          audit = await requireAudit(db, auditInput);
+        } catch (error) {
+          return res.status(503).json({ ok: false, error: 'AUDIT_UNAVAILABLE' });
+        }
+        const auditId = audit && audit.ok ? audit.id : null;
+        let deleteResult;
+        try {
+          deleteResult = await db.from(RESTOCK_WAITLIST_TABLE).delete().eq('id', id).select(RESTOCK_WAITLIST_SELECT);
+        } catch (error) {
+          log.error('KORUAL restock waitlist delete failed:', error && error.message ? error.message : 'unknown');
+          await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
+          return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_DELETE_FAILED' });
+        }
+        if (deleteResult.error) {
+          log.error('KORUAL restock waitlist delete failed:', deleteResult.error.message || 'unknown');
+          await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
+          return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_DELETE_FAILED' });
+        }
+        const removed = Array.isArray(deleteResult.data) ? deleteResult.data : (deleteResult.data ? [deleteResult.data] : []);
+        if (!removed.some(function (row) { return row && String(row.id) === String(id); })) {
+          await completeAudit(db, auditId, { statusCode: 404, outcome: 'invalid' });
+          return res.status(404).json({ ok: false, error: 'RESTOCK_WAITLIST_NOT_FOUND' });
+        }
+        await completeAudit(db, auditId, { statusCode: 200, outcome: 'allowed' });
+        // Success is only claimed for the row the database actually removed; no contact is echoed.
+        return res.json({ ok: true, id: id, status: 'cancelled', action: 'delete', changed: true, deleted: true });
+      }
+
+      // notified — only a row still waiting may change; if it was cancelled meanwhile nothing is updated.
+      const audit = await writeAudit(db, auditInput);
+      const auditId = audit && audit.ok ? audit.id : null;
+      let updateResult;
+      try {
+        updateResult = await db.from(RESTOCK_WAITLIST_TABLE)
+          .update({ status: 'notified' })
+          .eq('id', id)
+          .eq('status', 'waiting')
+          .select(RESTOCK_WAITLIST_SELECT);
+      } catch (error) {
+        log.error('KORUAL restock waitlist update failed:', error && error.message ? error.message : 'unknown');
+        await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
+        return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_UPDATE_FAILED' });
+      }
+      if (updateResult.error) {
+        log.error('KORUAL restock waitlist update failed:', updateResult.error.message || 'unknown');
+        await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
+        return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_UPDATE_FAILED' });
+      }
+      const updatedRows = Array.isArray(updateResult.data) ? updateResult.data : (updateResult.data ? [updateResult.data] : []);
+      const updated = updatedRows.find(function (row) { return row && String(row.id) === String(id); });
+      if (!updated) {
+        // Someone else cancelled (deleted) the row between the read and this update.
+        await completeAudit(db, auditId, { statusCode: 409, outcome: 'invalid' });
+        return res.status(409).json({ ok: false, error: 'RESTOCK_WAITLIST_CHANGED', allowed: ['cancelled'] });
+      }
+      // Claim success only for the row the database returned with the status that was asked for.
+      if (String(updated.status || '').toLowerCase() !== 'notified') {
+        log.error('KORUAL restock waitlist action verification failed');
+        await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
+        return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_UPDATE_UNCONFIRMED' });
+      }
+      await completeAudit(db, auditId, { statusCode: 200, outcome: 'allowed' });
+      return res.json({
+        ok: true, id: id, status: 'notified', action: 'update', changed: true,
+        item: normalizeRestockRows([updated])[0] || null
+      });
+    } catch (error) {
+      return next(error);
+    }
+  });
+  // 이 경로는 PATCH만 받는다 — 다른 메서드는 같은 인증 파이프라인을 지난 뒤 405로 답한다.
+  router.all('/restock-waitlist/:id', function restockWaitlistItemMethodNotAllowed(_req, res) {
+    res.set('Allow', 'PATCH');
+    return res.status(405).json({ ok: false, error: 'METHOD_NOT_ALLOWED', allow: ['PATCH'] });
   });
 
   /* AI·메신저·데이터 연동 현황 (2027-01-01) — 비밀값이 아닌 "설정 여부"만 읽는다.

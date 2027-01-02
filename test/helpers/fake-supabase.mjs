@@ -3,6 +3,7 @@
  *   from(t).insert(row).select(cols).single()
  *   from(t).select(cols).eq().is().gt().neq().in().order().limit().maybeSingle()/.single()
  *   from(t).update(patch).eq().is().neq().in()
+ *   from(t).delete().eq().is().neq().in().select()  (returns the removed rows)
  * Rows are plain objects; filters compare values loosely enough for these tests.
  */
 
@@ -44,6 +45,11 @@ class Query {
   update(patch) {
     this.operation = 'update';
     this.patch = patch;
+    return this;
+  }
+
+  delete() {
+    this.operation = 'delete';
     return this;
   }
 
@@ -93,7 +99,16 @@ class Query {
 
     if (this.operation === 'update') {
       selected.forEach((row) => Object.assign(row, this.patch));
-      return { data: selected, error: null };
+      return { data: this.mode === 'many' ? selected : (selected.length ? selected[0] : null), error: null };
+    }
+
+    if (this.operation === 'delete') {
+      const removed = selected.slice();
+      removed.forEach((row) => {
+        const at = table.indexOf(row);
+        if (at !== -1) table.splice(at, 1);
+      });
+      return { data: this.mode === 'many' ? removed : (removed.length ? removed[0] : null), error: null };
     }
 
     let data = selected;

@@ -3,6 +3,8 @@
  * `GET /api/operator/restock-waitlist`가 돌려준 대기 현황(대기·알림 발송·취소 건수,
  * SKU별 대기 인원, 최근 신청 목록 — 연락처는 서버가 이미 마스킹)을 02 주문·물류·재고의
  * 「재입고 알림 대기」 블록이 그대로 그릴 수 있는 값으로 바꾼다.
+ * 행의 「처리」 버튼(알림 발송 표시·취소 후 즉시 삭제)이 쓰는 `restockRowActions`와
+ * `restockActionOutcome`도 여기 있다 — 버튼을 누를 수 있는 상태와 결과 문구는 서버 규칙과 같다.
  *
  * 원칙:
  * - 응답이 없거나 ok !== true면 '불러오지 못했습니다'로 구분한다.
@@ -195,4 +197,58 @@ export function restockWaitlistView(body) {
     items: items,
     stats: { shown: items.length }
   };
+}
+
+/* ---- 운영자 상태 변경 (PATCH /api/operator/restock-waitlist/:id) ------------
+ * 행의 「처리」 버튼은 이 두 함수만 쓴다. 서버(restock-waitlist.mjs의
+ * planRestockTransition)와 같은 전이만 열고, 응답은 같은 문구로 바꾼다.
+ */
+
+/**
+ * 행 상태별로 운영자가 누를 수 있는 처리 버튼.
+ *  - waiting  : 알림 발송(notified) · 취소·삭제(cancelled)
+ *  - notified : 취소·삭제(cancelled) — 알림 발송은 이미 표시됨(재시도는 서버가 변경 없음으로 답한다)
+ *  - cancelled: 취소·삭제(cancelled) — 남아 있는 취소 행을 지우는 정리
+ * 모르는 상태에는 버튼을 열지 않는다.
+ * @returns {Array<{status:string, label:string, destructive:boolean}>}
+ */
+export function restockRowActions(status) {
+  var s = text(status, 20).toLowerCase();
+  if (s === 'waiting') {
+    return [
+      { status: 'notified', label: '알림 발송', destructive: false },
+      { status: 'cancelled', label: '취소·삭제', destructive: true }
+    ];
+  }
+  if (s === 'notified' || s === 'cancelled') {
+    return [{ status: 'cancelled', label: '취소·삭제', destructive: true }];
+  }
+  return [];
+}
+
+/**
+ * `PATCH /api/operator/restock-waitlist/:id` 응답을 운영자가 읽을 문구로 바꾼다.
+ * 200이라도 ok:true가 아니면 성공으로 보지 않는다.
+ * @returns {{ok:boolean, kind:'notified'|'cancelled'|'unchanged'|'auth'|'error', message:string}}
+ */
+export function restockActionOutcome(statusCode, body) {
+  var b = isPlainObject(body) ? body : {};
+  if (statusCode === 200 && b.ok === true) {
+    if (b.deleted === true || b.status === 'cancelled') {
+      return { ok: true, kind: 'cancelled', message: '신청을 취소하고 연락처를 즉시 삭제했습니다.' };
+    }
+    if (b.changed === false) {
+      return { ok: true, kind: 'unchanged', message: '이미 알림 발송으로 표시되어 있습니다.' };
+    }
+    return { ok: true, kind: 'notified', message: '알림 발송으로 표시했습니다. 이 신청은 180일 보유기간이 지나면 파기됩니다.' };
+  }
+  if (statusCode === 401) return { ok: false, kind: 'auth', message: '로그인이 만료되었습니다. 다시 로그인해 주세요.' };
+  if (statusCode === 403) return { ok: false, kind: 'error', message: '이 계정 권한으로는 상태를 바꿀 수 없습니다(ADMIN·MANAGER 전용).' };
+  if (statusCode === 404) return { ok: false, kind: 'error', message: '이미 삭제되었거나 없는 신청입니다. 새로고침해 주세요.' };
+  if (statusCode === 409) return { ok: false, kind: 'error', message: '지금 상태에서는 바꿀 수 없습니다. 새로고침 후 다시 시도해 주세요.' };
+  var code = text(b.error, 60) || ('HTTP_' + statusCode);
+  if (statusCode === 503) {
+    return { ok: false, kind: 'error', message: '서버가 처리하지 못했습니다(' + code + '). 반영됐는지 새로고침해 확인해 주세요.' };
+  }
+  return { ok: false, kind: 'error', message: '처리하지 못했습니다 (' + code + ').' };
 }

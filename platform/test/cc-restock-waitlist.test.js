@@ -20,7 +20,9 @@ import {
   RESTOCK_STATUS_LABELS,
   RESTOCK_CONTACT_LABELS,
   restockReasonNote,
-  restockWaitlistView
+  restockWaitlistView,
+  restockRowActions,
+  restockActionOutcome
 } from '../public/cc/restock-model.js';
 import { categoryById, categoryItemKeys } from '../public/cc/menu-model.js';
 import { publicCatalog, VARIANTS } from '../lib/catalog.mjs';
@@ -226,6 +228,53 @@ test('restock-model.js stays pure and ships no personal data', async () => {
   assert.equal(/01[016789]-?\d{3,4}-?\d{4}/.test(model), false);
 });
 
+test('restockRowActions opens only the transitions the server allows for each row status', () => {
+  assert.deepEqual(plain(restockRowActions('waiting')), [
+    { status: 'notified', label: '알림 발송', destructive: false },
+    { status: 'cancelled', label: '취소·삭제', destructive: true }
+  ]);
+  for (const status of ['notified', 'cancelled']) {
+    assert.deepEqual(plain(restockRowActions(status)), [{ status: 'cancelled', label: '취소·삭제', destructive: true }]);
+  }
+  assert.deepEqual(plain(restockRowActions('WAITING')), plain(restockRowActions('waiting')));
+  for (const bad of ['', 'pending', null, undefined, 'delete']) {
+    assert.deepEqual(plain(restockRowActions(bad)), []);
+  }
+});
+
+test('restockActionOutcome turns every PATCH answer into an honest operator message', () => {
+  const deleted = restockActionOutcome(200, { ok: true, id: 12, status: 'cancelled', action: 'delete', changed: true, deleted: true });
+  assert.equal(deleted.ok, true);
+  assert.equal(deleted.kind, 'cancelled');
+  assert.match(deleted.message, /즉시 삭제/);
+
+  const notified = restockActionOutcome(200, { ok: true, id: 12, status: 'notified', action: 'update', changed: true });
+  assert.equal(notified.ok, true);
+  assert.equal(notified.kind, 'notified');
+  assert.match(notified.message, /알림 발송으로 표시/);
+
+  const unchanged = restockActionOutcome(200, { ok: true, id: 12, status: 'notified', action: 'noop', changed: false });
+  assert.equal(unchanged.ok, true);
+  assert.equal(unchanged.kind, 'unchanged');
+  assert.match(unchanged.message, /이미 알림 발송/);
+
+  // 200 without ok:true is never a success.
+  assert.equal(restockActionOutcome(200, { ok: false, error: 'X' }).ok, false);
+  assert.equal(restockActionOutcome(200, 'text').ok, false);
+
+  assert.equal(restockActionOutcome(401, {}).kind, 'auth');
+  assert.match(restockActionOutcome(403, { error: 'ROLE_FORBIDDEN' }).message, /ADMIN·MANAGER 전용/);
+  assert.match(restockActionOutcome(404, { error: 'RESTOCK_WAITLIST_NOT_FOUND' }).message, /이미 삭제되었거나/);
+  assert.match(restockActionOutcome(409, { error: 'INVALID_STATUS_TRANSITION' }).message, /지금 상태에서는/);
+  const unavailable = restockActionOutcome(503, { error: 'RESTOCK_WAITLIST_DELETE_FAILED' });
+  assert.equal(unavailable.ok, false);
+  assert.match(unavailable.message, /RESTOCK_WAITLIST_DELETE_FAILED/);
+  assert.match(unavailable.message, /새로고침/);
+  assert.match(restockActionOutcome(503, null).message, /HTTP_503/);
+  assert.match(restockActionOutcome(400, { error: 'INVALID_STATUS' }).message, /INVALID_STATUS/);
+  assert.match(restockActionOutcome(400, null).message, /HTTP_400/);
+});
+
 /* ---- menu-model + dashboard + app.js --------------------------------------- */
 
 test('menu-model: orders lists restock-waitlist as partial with the exact source and summary phrase', () => {
@@ -241,8 +290,13 @@ test('menu-model: orders lists restock-waitlist as partial with the exact source
   assert.match(entry.source, /20261227_restock_waitlist_v1\.sql/);
   assert.match(entry.source, /KORUAL_RESTOCK_WAITLIST_ENABLED/);
   assert.match(entry.source, /운영 적용/);
-  assert.match(entry.source, /신청·조회는 연결됨/);
-  assert.match(entry.source, /상태 변경\(waiting→notified\/cancelled\)·알림 발송·180일 파기는 아직 연결 전/);
+  assert.match(entry.source, /PATCH \/api\/operator\/restock-waitlist\/:id/);
+  assert.match(entry.source, /알림 발송/);
+  assert.match(entry.source, /취소·삭제/);
+  assert.match(entry.source, /감사 로그/);
+  assert.match(entry.source, /신청·조회·상태 변경은 연결됨/);
+  assert.match(entry.source, /알림 발송\(이메일·문자 자동 발송\)과 180일 파기 실행\(purge_expired_restock_waitlist\)은 아직 연결 전/);
+  assert.equal(/상태 변경\(waiting→notified\/cancelled\)/.test(entry.source), false, 'stale not-connected wording removed');
   assert.equal(/켜짐 후 표시/.test(entry.source), false, 'stale pre-launch wording removed');
   assert.equal(categoryItemKeys('orders').includes('restock-waitlist'), true);
   assert.match(orders.summary, /재입고 알림 대기/);
@@ -259,7 +313,7 @@ test('dashboard carries the restock-waitlist block inside 02 주문·물류·재
   assert.match(block, /<h2>재입고 알림 대기<\/h2>/);
   for (const id of [
     'kpiRestockWaiting', 'kpiRestockNotified', 'kpiRestockCancelled',
-    'restockSkuRows', 'restockWaitlistRows', 'restockWaitlistNote'
+    'restockSkuRows', 'restockWaitlistRows', 'restockWaitlistNote', 'restockActionNote'
   ]) {
     assert.ok(block.includes('id="' + id + '"'), 'missing id in block: ' + id);
   }
@@ -267,7 +321,8 @@ test('dashboard carries the restock-waitlist block inside 02 주문·물류·재
   assert.match(block, /<dt>알림 발송<\/dt>/);
   assert.match(block, /<dt>취소<\/dt>/);
   assert.match(block, /<th>구성<\/th><th>SKU<\/th><th>대기<\/th>/);
-  assert.match(block, /<th>신청 시각<\/th><th>구성<\/th><th>연락처\(마스킹\)<\/th><th>유형<\/th><th>상태<\/th>/);
+  assert.match(block, /<th>신청 시각<\/th><th>구성<\/th><th>연락처\(마스킹\)<\/th><th>유형<\/th><th>상태<\/th><th>처리<\/th>/);
+  assert.match(block, /id="restockActionNote" role="status" aria-live="polite"/);
   assert.equal(/준비 중/.test(block), false, 'the block is not a planned placeholder');
   assert.match(block, /재입고 알림 대기를 불러오는 중입니다/);
   assert.match(dashboard, /<p class="cat-desc">[^<]*재입고 알림 대기[^<]*<\/p>/);
@@ -278,17 +333,17 @@ test('dashboard carries the restock-waitlist block inside 02 주문·물류·재
 
 test('app.js loads /restock-waitlist through the operator BFF fail-safe and renders the block', async () => {
   const app = await read('app.js');
-  assert.match(app, /import \{ restockWaitlistView \} from '\.\/restock-model\.js'/);
+  assert.match(app, /import \{ restockWaitlistView, restockRowActions, restockActionOutcome \} from '\.\/restock-model\.js'/);
   assert.ok(app.includes('restockWaitlistView(body)'));
   assert.match(app, /request\("\/restock-waitlist"\)/);
   assert.match(app, /function renderRestockWaitlist\(body\)/);
   assert.match(app, /function loadRestockWaitlist\(\)/);
   assert.match(app, /renderTable\("#restockSkuRows"/);
-  assert.match(app, /renderTable\("#restockWaitlistRows"/);
+  assert.match(app, /renderRestockRows\(view\)/);
   assert.match(app, /setText\("#restockWaitlistNote"/);
   for (const sel of [
     '#kpiRestockWaiting', '#kpiRestockNotified', '#kpiRestockCancelled',
-    '#restockSkuRows', '#restockWaitlistRows', '#restockWaitlistNote'
+    '#restockSkuRows', '#restockWaitlistRows', '#restockWaitlistNote', '#restockActionNote'
   ]) {
     assert.ok(app.includes('"' + sel + '"'), 'app.js binds ' + sel);
   }
@@ -310,6 +365,26 @@ test('app.js loads /restock-waitlist through the operator BFF fail-safe and rend
   assert.equal(renderFn.includes('innerHTML'), false);
   assert.equal(renderFn.includes('insertAdjacentHTML'), false);
   assert.equal(renderFn.includes('document.write'), false);
+});
+
+test('app.js wires the row 처리 buttons to PATCH /restock-waitlist/:id through the CSRF-aware request()', async () => {
+  const app = await read('app.js');
+  assert.match(app, /var RESTOCK_COLS = \["신청 시각", "구성", "연락처\(마스킹\)", "유형", "상태", "처리"\];/);
+  assert.match(app, /var actions = it\.id == null \? \[\] : restockRowActions\(it\.status\);/);
+  assert.match(app, /button\.setAttribute\("data-restock-action", action\.status\)/);
+  assert.match(app, /button\.setAttribute\("data-restock-id", String\(it\.id\)\)/);
+  assert.match(app, /request\("\/restock-waitlist\/" \+ encodeURIComponent\(String\(id\)\), \{ method: "PATCH", body: \{ status: action\.status \} \}\)/);
+  assert.match(app, /restockActionOutcome\(res\.status, body\)/);
+  // 취소는 연락처를 바로 지우므로 확인 상자 뒤에만 보낸다.
+  assert.match(app, /if \(action\.destructive && !window\.confirm\(/);
+
+  // 빈 목록이면 "아직 없습니다" 행이 남고(빈 표가 아니다), 버튼 셀은 createElement만 쓴다.
+  const rowsFn = app.slice(app.indexOf('function renderRestockRows(view)'), app.indexOf('function setRestockAction('));
+  assert.match(rowsFn, /emptyCell\.colSpan = RESTOCK_COLS\.length;/);
+  assert.equal(rowsFn.includes('innerHTML'), false);
+  assert.equal(rowsFn.includes('insertAdjacentHTML'), false);
+  assert.match(rowsFn, /document\.createElement\("button"\)/);
+  assert.match(rowsFn, /button\.textContent = action\.label;/);
 });
 
 /* ---- 상품 페이지: 재입고 알림 신청 폼 -------------------------------------- */

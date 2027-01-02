@@ -25,7 +25,9 @@ import {
   normalizeEmail, normalizePhone, detectContactType, validateRestockWaitlist,
   buildRestockWaitlist, publicRestockAnswer, maskEmail, maskPhone,
   createRestockWaitlistStore, createRestockWaitlistReader,
-  normalizeRestockRows, loadRestockWaitlistView, emptyRestockWaitlistView
+  normalizeRestockRows, loadRestockWaitlistView, emptyRestockWaitlistView,
+  RESTOCK_ACTION_STATUSES, RESTOCK_ACTION_FIELDS, RESTOCK_ALLOWED_TRANSITIONS,
+  parseRestockId, parseRestockActionBody, planRestockTransition
 } from '../lib/restock-waitlist.mjs';
 import { VARIANTS } from '../lib/catalog.mjs';
 import { API_RATE_LIMITS, createApiRateLimiter } from '../lib/api-rate-limit.mjs';
@@ -667,7 +669,7 @@ const PASSWORDS = { 'admin@korual.test': 'admin-pass', 'manager@korual.test': 'm
 const allowHit = async () => ({ allowed: true, remaining: 10, retryAfterSeconds: 0, limit: 100, windowMs: 60000 });
 
 async function startApp(options = {}) {
-  const db = createFakeSupabase({ seed: {} });
+  const db = options.db || createFakeSupabase({ seed: options.seed || {} });
   const env = { NODE_ENV: 'test', KORUAL_OPERATOR_BFF_ENABLED: 'true', ALLOWED_ORIGINS: ORIGIN };
   const logs = [];
   const log = { error: (...args) => logs.push(args.map(String).join(' ')), warn: (...args) => logs.push(args.map(String).join(' ')), info() {} };
@@ -693,6 +695,7 @@ async function startApp(options = {}) {
   const base = `http://127.0.0.1:${server.address().port}`;
   return {
     logs,
+    db,
     async request(path, { method = 'GET', cookie, headers: extraHeaders, body } = {}) {
       const headers = Object.assign({ 'x-korual-operator': '1', origin: ORIGIN }, extraHeaders || {});
       if (cookie) headers.cookie = cookie;
@@ -891,4 +894,418 @@ test('serverless adapter wires /api/operator/restock-waitlist to loadRestockWait
   // CSRF 헤더가 없으면 파이프라인이 먼저 403으로 막는다 — 405는 CSRF를 통과한 쓰기에만.
   assert.equal(write.status, 403);
   assert.equal((await write.json()).error, 'CSRF_INVALID');
+});
+
+/* ---- 운영자 상태 변경: PATCH /api/operator/restock-waitlist/:id -------------- */
+
+const ACTION_ROW = {
+  id: 12, sku: 'P000000N-2', contact: 'buyer@example.com', contact_type: 'email',
+  consent_version: '2026-12-27', consent_at: '2026-12-27T04:50:00.000Z', status: 'waiting',
+  created_at: '2026-12-27T04:55:00.000Z'
+};
+const ACTION_ROW_NOTIFIED = { ...ACTION_ROW, id: 13, contact: '01012345678', contact_type: 'phone', status: 'notified' };
+const ACTION_ROW_CANCELLED = { ...ACTION_ROW, id: 14, status: 'cancelled' };
+
+function actionHeaders(login) {
+  return { 'content-type': 'application/json', 'x-korual-csrf': login.csrf };
+}
+
+function patchWaitlist(app, login, id, body) {
+  return app.request('/operator/api/restock-waitlist/' + id, {
+    method: 'PATCH', cookie: login.cookie, headers: actionHeaders(login), body: JSON.stringify(body)
+  });
+}
+
+/** Replaces one query-builder method for `table` on the fake Supabase client. */
+function overrideQueryMethod(db, table, method, factory) {
+  const originalFrom = db.from.bind(db);
+  db.from = function (name) {
+    const query = originalFrom(name);
+    if (name === table) query[method] = factory;
+    return query;
+  };
+  return db;
+}
+
+/** A thenable update()/delete() chain that ends in the given outcome (or throws it). */
+function chainEnding(outcome) {
+  const chain = {
+    eq() { return chain; },
+    select() {
+      if (outcome instanceof Error) throw outcome;
+      return Promise.resolve(outcome);
+    }
+  };
+  return () => chain;
+}
+
+test('restock action constants and parseRestockId accept only positive bigserial ids', () => {
+  assert.deepEqual([...RESTOCK_ACTION_STATUSES], ['notified', 'cancelled']);
+  assert.deepEqual([...RESTOCK_ACTION_FIELDS], ['status']);
+  assert.deepEqual(JSON.parse(JSON.stringify(RESTOCK_ALLOWED_TRANSITIONS)), {
+    waiting: ['notified', 'cancelled'], notified: ['cancelled'], cancelled: ['cancelled']
+  });
+  assert.equal(parseRestockId('12'), 12);
+  assert.equal(parseRestockId(12), 12);
+  assert.equal(parseRestockId(' 7 '), 7);
+  assert.equal(parseRestockId('999999999999'), 999999999999);
+  for (const bad of ['0', '012', '-1', '1.5', 'abc', '', '12a', '1234567890123', null, undefined, 0, -1, 1.5, NaN]) {
+    assert.equal(parseRestockId(bad), null, 'bad id: ' + String(bad));
+  }
+});
+
+test('parseRestockActionBody takes only { status: notified|cancelled } and refuses everything else by name', () => {
+  assert.deepEqual(parseRestockActionBody({ status: 'notified' }), { ok: true, status: 'notified' });
+  assert.deepEqual(parseRestockActionBody({ status: ' CANCELLED ' }), { ok: true, status: 'cancelled' });
+  for (const bad of [null, undefined, 'text', [], 12]) {
+    assert.deepEqual(parseRestockActionBody(bad), { ok: false, code: 'INVALID_BODY' });
+  }
+  assert.deepEqual(parseRestockActionBody({}), { ok: false, code: 'INVALID_STATUS', accepted: ['notified', 'cancelled'] });
+  assert.deepEqual(parseRestockActionBody({ status: 'waiting' }), { ok: false, code: 'INVALID_STATUS', accepted: ['notified', 'cancelled'] });
+  assert.deepEqual(parseRestockActionBody({ status: 'done' }), { ok: false, code: 'INVALID_STATUS', accepted: ['notified', 'cancelled'] });
+  assert.deepEqual(parseRestockActionBody({ status: 'notified', contact: 'buyer@example.com' }), {
+    ok: false, code: 'FIELD_NOT_ALLOWED', fields: ['contact'], allowed: ['status']
+  });
+  const noisy = parseRestockActionBody({ status: 'cancelled', a: 1, b: 2 });
+  assert.equal(noisy.code, 'FIELD_NOT_ALLOWED');
+  assert.deepEqual(noisy.fields, ['a', 'b']);
+});
+
+test('planRestockTransition: waiting→notified updates, cancel deletes, notified retry is a no-op, cancelled cannot be notified', () => {
+  assert.deepEqual(planRestockTransition('waiting', 'notified'), { ok: true, action: 'update', changed: true, status: 'notified' });
+  assert.deepEqual(planRestockTransition('waiting', 'cancelled'), { ok: true, action: 'delete', changed: true, status: 'cancelled' });
+  assert.deepEqual(planRestockTransition('notified', 'cancelled'), { ok: true, action: 'delete', changed: true, status: 'cancelled' });
+  assert.deepEqual(planRestockTransition('notified', 'notified'), { ok: true, action: 'noop', changed: false, status: 'notified' });
+  assert.deepEqual(planRestockTransition('cancelled', 'cancelled'), { ok: true, action: 'delete', changed: true, status: 'cancelled' });
+  assert.deepEqual(planRestockTransition('cancelled', 'notified'), {
+    ok: false, code: 'INVALID_STATUS_TRANSITION', from: 'cancelled', to: 'notified', allowed: ['cancelled']
+  });
+  assert.deepEqual(planRestockTransition('pending', 'notified'), {
+    ok: false, code: 'INVALID_STATUS_TRANSITION', from: 'pending', to: 'notified', allowed: []
+  });
+  assert.deepEqual(planRestockTransition('pending', 'cancelled'), {
+    ok: false, code: 'INVALID_STATUS_TRANSITION', from: 'pending', to: 'cancelled', allowed: []
+  });
+  assert.deepEqual(planRestockTransition('waiting', 'waiting'), {
+    ok: false, code: 'INVALID_STATUS', from: 'waiting', to: 'waiting', accepted: ['notified', 'cancelled']
+  });
+  // Upper-case DB values are normalised the same way normalizeRestockRows does.
+  assert.deepEqual(planRestockTransition('WAITING', 'Notified'), { ok: true, action: 'update', changed: true, status: 'notified' });
+});
+
+test('PATCH restock-waitlist: anonymous 401, GUEST 403 (audited), CSRF required', async (t) => {
+  const app = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => app.close());
+
+  const anonymous = await app.request('/operator/api/restock-waitlist/12', {
+    method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'notified' })
+  });
+  assert.equal(anonymous.status, 401);
+
+  const guest = await app.login('guest@korual.test');
+  const denied = await patchWaitlist(app, guest, 12, { status: 'notified' });
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.error, 'ROLE_FORBIDDEN');
+  assert.equal(app.db.rows('restock_waitlist')[0].status, 'waiting');
+
+  const admin = await app.login('admin@korual.test');
+  const noCsrf = await app.request('/operator/api/restock-waitlist/12', {
+    method: 'PATCH', cookie: admin.cookie, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ status: 'notified' })
+  });
+  assert.equal(noCsrf.status, 403);
+  assert.equal(noCsrf.body.error, 'CSRF_INVALID');
+  assert.equal(app.db.rows('restock_waitlist')[0].status, 'waiting');
+
+  const audits = app.db.rows('operator_audit_log');
+  assert.equal(audits.length, 1, 'only the GUEST denial reached the audit');
+  assert.equal(audits[0].action, 'updateRestockWaitlist');
+  assert.equal(audits[0].entity, 'restock_waitlist');
+  assert.equal(audits[0].outcome, 'denied');
+  assert.equal(audits[0].actor_role, 'GUEST');
+  assert.equal(audits[0].status_code, 403);
+});
+
+test('PATCH notified: ADMIN marks a waiting row notified, answers the masked row and audits the change', async (t) => {
+  const app = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => app.close());
+  const admin = await app.login('admin@korual.test');
+  const res = await patchWaitlist(app, admin, 12, { status: 'notified' });
+  assert.equal(res.status, 200);
+  assert.equal(res.body.ok, true);
+  assert.equal(res.body.id, 12);
+  assert.equal(res.body.status, 'notified');
+  assert.equal(res.body.action, 'update');
+  assert.equal(res.body.changed, true);
+  assert.equal(res.body.item.status, 'notified');
+  assert.equal(res.body.item.contact, 'bu***@example.com');
+  assert.equal(res.text.includes('buyer@example.com'), false, 'raw contact never leaves the route');
+  assert.equal(app.db.rows('restock_waitlist')[0].status, 'notified');
+
+  // The same button again: an idempotent retry, not a second change.
+  const again = await patchWaitlist(app, admin, 12, { status: 'notified' });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.changed, false);
+  assert.equal(again.body.action, 'noop');
+  assert.equal(again.body.item.contact, 'bu***@example.com');
+
+  const audits = app.db.rows('operator_audit_log');
+  assert.equal(audits.length, 2);
+  assert.equal(audits[0].outcome, 'allowed');
+  assert.equal(audits[0].status_code, 200);
+  assert.equal(audits[0].record_id, '12');
+  assert.equal(audits[0].actor_role, 'ADMIN');
+  assert.deepEqual(audits[0].changed_keys, ['status']);
+  assert.deepEqual(audits[1].changed_keys, []);
+  assert.equal(JSON.stringify(audits).includes('buyer@example.com'), false);
+});
+
+test('PATCH cancelled: MANAGER cancels — the row is deleted immediately and the response carries no contact', async (t) => {
+  const app = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }, { ...ACTION_ROW_NOTIFIED }] } });
+  t.after(() => app.close());
+  const manager = await app.login('manager@korual.test');
+
+  const res = await patchWaitlist(app, manager, 12, { status: 'cancelled' });
+  assert.equal(res.status, 200);
+  assert.deepEqual(res.body, { ok: true, id: 12, status: 'cancelled', action: 'delete', changed: true, deleted: true });
+  assert.equal(res.text.includes('buyer@example.com'), false);
+  assert.deepEqual(app.db.rows('restock_waitlist').map((row) => row.id), [13]);
+
+  // notified → cancelled also deletes right away (privacy notice: cancelled = erased now).
+  const second = await patchWaitlist(app, manager, 13, { status: 'cancelled' });
+  assert.equal(second.status, 200);
+  assert.equal(second.body.deleted, true);
+  assert.equal(second.text.includes('01012345678'), false);
+  assert.equal(app.db.rows('restock_waitlist').length, 0);
+
+  const audits = app.db.rows('operator_audit_log');
+  assert.equal(audits.length, 2);
+  assert.equal(audits[0].action, 'updateRestockWaitlist');
+  assert.equal(audits[0].outcome, 'allowed');
+  assert.equal(audits[0].status_code, 200);
+  assert.deepEqual(audits[0].changed_keys, ['deleted']);
+  assert.equal(audits[0].actor_role, 'MANAGER');
+  assert.equal(JSON.stringify(audits).includes('buyer@example.com'), false);
+  assert.equal(JSON.stringify(audits).includes('01012345678'), false);
+});
+
+test('PATCH validates id, body and transition; unknown ids are 404, refused transitions 409, all audited as invalid', async (t) => {
+  const app = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }, { ...ACTION_ROW_CANCELLED }] } });
+  t.after(() => app.close());
+  const admin = await app.login('admin@korual.test');
+
+  for (const badId of ['abc', '0', '-3', '1.5']) {
+    const res = await patchWaitlist(app, admin, badId, { status: 'notified' });
+    assert.equal(res.status, 400, 'bad id ' + badId);
+    assert.equal(res.body.error, 'INVALID_ID');
+  }
+
+  const missing = await patchWaitlist(app, admin, 999, { status: 'notified' });
+  assert.equal(missing.status, 404);
+  assert.equal(missing.body.error, 'RESTOCK_WAITLIST_NOT_FOUND');
+
+  const waiting = await patchWaitlist(app, admin, 12, { status: 'waiting' });
+  assert.equal(waiting.status, 400);
+  assert.equal(waiting.body.error, 'INVALID_STATUS');
+  assert.deepEqual(waiting.body.accepted, ['notified', 'cancelled']);
+
+  const extraField = await patchWaitlist(app, admin, 12, { status: 'notified', contact: 'x@y.co' });
+  assert.equal(extraField.status, 400);
+  assert.equal(extraField.body.error, 'FIELD_NOT_ALLOWED');
+  assert.deepEqual(extraField.body.fields, ['contact']);
+  assert.deepEqual(extraField.body.allowed, ['status']);
+
+  const arrayBody = await app.request('/operator/api/restock-waitlist/12', {
+    method: 'PATCH', cookie: admin.cookie, headers: actionHeaders(admin), body: '[]'
+  });
+  assert.equal(arrayBody.status, 400);
+  assert.equal(arrayBody.body.error, 'INVALID_BODY');
+
+  const refused = await patchWaitlist(app, admin, 14, { status: 'notified' });
+  assert.equal(refused.status, 409);
+  assert.equal(refused.body.error, 'INVALID_STATUS_TRANSITION');
+  assert.equal(refused.body.from, 'cancelled');
+  assert.equal(refused.body.to, 'notified');
+  assert.deepEqual(refused.body.allowed, ['cancelled']);
+
+  // Nothing was changed by any refused request.
+  assert.deepEqual(app.db.rows('restock_waitlist').map((row) => [row.id, row.status]), [[12, 'waiting'], [14, 'cancelled']]);
+  const audits = app.db.rows('operator_audit_log');
+  assert.equal(audits.length, 9); // 4 bad ids + 404 + 400 status + 400 field + 400 body + 409
+  assert.equal(audits.every((row) => row.outcome === 'invalid'), true);
+  assert.equal(audits[0].record_id, null, 'an unparsable id is not written as a record id');
+  assert.equal(audits[1].record_id, null);
+
+  // A leftover 'cancelled' row is cleaned up by cancelling it (deleted, not left behind).
+  const cleanup = await patchWaitlist(app, admin, 14, { status: 'cancelled' });
+  assert.equal(cleanup.status, 200);
+  assert.equal(cleanup.body.deleted, true);
+  assert.deepEqual(app.db.rows('restock_waitlist').map((row) => row.id), [12]);
+});
+
+test('PATCH fails closed: a delete without an audit row does not run', async (t) => {
+  const app = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => app.close());
+  const originalFrom = app.db.from.bind(app.db);
+  app.db.from = function (name) {
+    if (name === 'operator_audit_log') throw new Error('audit down');
+    return originalFrom(name);
+  };
+  const admin = await app.login('admin@korual.test');
+  const res = await patchWaitlist(app, admin, 12, { status: 'cancelled' });
+  assert.equal(res.status, 503);
+  assert.equal(res.body.error, 'AUDIT_UNAVAILABLE');
+  assert.equal(app.db.rows('restock_waitlist').length, 1, 'no audit row means no deletion');
+  assert.equal(app.db.rows('restock_waitlist')[0].status, 'waiting');
+});
+
+test('PATCH answers 503 RESTOCK_WAITLIST_UNAVAILABLE when the row cannot be read', async (t) => {
+  const thrown = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => thrown.close());
+  const admin1 = await thrown.login('admin@korual.test');
+  overrideQueryMethod(thrown.db, 'restock_waitlist', 'select', () => { throw new Error('connection lost'); });
+  const readFailed = await patchWaitlist(thrown, admin1, 12, { status: 'notified' });
+  assert.equal(readFailed.status, 503);
+  assert.equal(readFailed.body.error, 'RESTOCK_WAITLIST_UNAVAILABLE');
+  assert.ok(thrown.logs.some((line) => /restock waitlist action read failed: connection lost/.test(line)));
+
+  const errored = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => errored.close());
+  const admin2 = await errored.login('admin@korual.test');
+  overrideQueryMethod(errored.db, 'restock_waitlist', 'maybeSingle', () => ({ data: null, error: { message: 'read down' } }));
+  const readError = await patchWaitlist(errored, admin2, 12, { status: 'notified' });
+  assert.equal(readError.status, 503);
+  assert.equal(readError.body.error, 'RESTOCK_WAITLIST_UNAVAILABLE');
+  assert.ok(errored.logs.some((line) => /restock waitlist action read failed: read down/.test(line)));
+});
+
+test('PATCH answers 503 when the delete or update fails, and never claims an unconfirmed write', async (t) => {
+  // delete → error object
+  const delError = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => delError.close());
+  const admin1 = await delError.login('admin@korual.test');
+  overrideQueryMethod(delError.db, 'restock_waitlist', 'delete', chainEnding({ data: null, error: { message: 'delete down' } }));
+  const r1 = await patchWaitlist(delError, admin1, 12, { status: 'cancelled' });
+  assert.equal(r1.status, 503);
+  assert.equal(r1.body.error, 'RESTOCK_WAITLIST_DELETE_FAILED');
+  assert.equal(delError.db.rows('restock_waitlist').length, 1);
+  assert.equal(delError.db.rows('operator_audit_log')[0].outcome, 'upstream_error');
+  assert.ok(delError.logs.some((line) => /restock waitlist delete failed: delete down/.test(line)));
+
+  // delete → thrown
+  const delThrow = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => delThrow.close());
+  const admin2 = await delThrow.login('admin@korual.test');
+  overrideQueryMethod(delThrow.db, 'restock_waitlist', 'delete', chainEnding(new Error('socket hang up')));
+  const r2 = await patchWaitlist(delThrow, admin2, 12, { status: 'cancelled' });
+  assert.equal(r2.status, 503);
+  assert.equal(r2.body.error, 'RESTOCK_WAITLIST_DELETE_FAILED');
+  assert.ok(delThrow.logs.some((line) => /restock waitlist delete failed: socket hang up/.test(line)));
+
+  // delete → the row was already gone (someone else cancelled it first)
+  const delRaced = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => delRaced.close());
+  const admin3 = await delRaced.login('admin@korual.test');
+  overrideQueryMethod(delRaced.db, 'restock_waitlist', 'delete', chainEnding({ data: [], error: null }));
+  const r3 = await patchWaitlist(delRaced, admin3, 12, { status: 'cancelled' });
+  assert.equal(r3.status, 404);
+  assert.equal(r3.body.error, 'RESTOCK_WAITLIST_NOT_FOUND');
+
+  // update → error object / thrown
+  const updError = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => updError.close());
+  const admin4 = await updError.login('admin@korual.test');
+  overrideQueryMethod(updError.db, 'restock_waitlist', 'update', chainEnding({ data: null, error: { message: 'update down' } }));
+  const r4 = await patchWaitlist(updError, admin4, 12, { status: 'notified' });
+  assert.equal(r4.status, 503);
+  assert.equal(r4.body.error, 'RESTOCK_WAITLIST_UPDATE_FAILED');
+  assert.ok(updError.logs.some((line) => /restock waitlist update failed: update down/.test(line)));
+
+  const updThrow = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => updThrow.close());
+  const admin5 = await updThrow.login('admin@korual.test');
+  overrideQueryMethod(updThrow.db, 'restock_waitlist', 'update', chainEnding(new Error('reset by peer')));
+  const r5 = await patchWaitlist(updThrow, admin5, 12, { status: 'notified' });
+  assert.equal(r5.status, 503);
+  assert.equal(r5.body.error, 'RESTOCK_WAITLIST_UPDATE_FAILED');
+  assert.ok(updThrow.logs.some((line) => /restock waitlist update failed: reset by peer/.test(line)));
+
+  // update → no row changed: the row was cancelled between read and write
+  const updRaced = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => updRaced.close());
+  const admin6 = await updRaced.login('admin@korual.test');
+  overrideQueryMethod(updRaced.db, 'restock_waitlist', 'update', chainEnding({ data: [], error: null }));
+  const r6 = await patchWaitlist(updRaced, admin6, 12, { status: 'notified' });
+  assert.equal(r6.status, 409);
+  assert.equal(r6.body.error, 'RESTOCK_WAITLIST_CHANGED');
+  assert.deepEqual(r6.body.allowed, ['cancelled']);
+  assert.equal(updRaced.db.rows('operator_audit_log')[0].outcome, 'invalid');
+
+  // update → returned row does not carry the status that was asked for: unconfirmed, not success
+  const updWrong = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => updWrong.close());
+  const admin7 = await updWrong.login('admin@korual.test');
+  overrideQueryMethod(updWrong.db, 'restock_waitlist', 'update', chainEnding({ data: [{ ...ACTION_ROW, status: 'waiting' }], error: null }));
+  const r7 = await patchWaitlist(updWrong, admin7, 12, { status: 'notified' });
+  assert.equal(r7.status, 503);
+  assert.equal(r7.body.error, 'RESTOCK_WAITLIST_UPDATE_UNCONFIRMED');
+  assert.ok(updWrong.logs.some((line) => /restock waitlist action verification failed/.test(line)));
+});
+
+test('PATCH /operator/api/restock-waitlist/:id is PATCH-only: GET, POST, PUT and DELETE answer 405 with Allow: PATCH', async (t) => {
+  const app = await startApp({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  t.after(() => app.close());
+  const admin = await app.login('admin@korual.test');
+  for (const method of ['GET', 'POST', 'PUT', 'DELETE']) {
+    const res = await app.request('/operator/api/restock-waitlist/12', {
+      method: method,
+      cookie: admin.cookie,
+      headers: method === 'GET' ? {} : actionHeaders(admin),
+      body: method === 'POST' || method === 'PUT' ? '{}' : undefined
+    });
+    assert.equal(res.status, 405, method + ' must be 405');
+    assert.equal(res.body.error, 'METHOD_NOT_ALLOWED');
+    assert.deepEqual(res.body.allow, ['PATCH']);
+    assert.equal(res.allow, 'PATCH');
+  }
+  assert.equal(app.db.rows('restock_waitlist')[0].status, 'waiting');
+
+  const anonymous = await app.request('/operator/api/restock-waitlist/12', { method: 'GET' });
+  assert.equal(anonymous.status, 401);
+});
+
+test('serverless adapter routes PATCH /api/operator/restock-waitlist/:id through the same router', async (t) => {
+  const profile = { id: 'u-admin', email: 'admin@korual.test', display_name: '대표', role: 'ADMIN', active: true };
+  const db = createFakeSupabase({ seed: { restock_waitlist: [{ ...ACTION_ROW }] } });
+  const service = {
+    configured: true, missing: [], db: db,
+    authenticate: async () => ({ ok: true, profile }),
+    getProfileById: async (id) => (id === profile.id ? profile : null)
+  };
+  const env = { NODE_ENV: 'test', KORUAL_OPERATOR_BFF_ENABLED: 'true', ALLOWED_ORIGINS: ORIGIN };
+  const { app } = createOperatorApp({ service: service, env: env });
+  const server = await new Promise((resolve) => { const listener = app.listen(0, () => resolve(listener)); });
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const login = await fetch(base + '/operator/api/session', {
+    method: 'POST',
+    headers: { 'x-korual-operator': '1', origin: ORIGIN, 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'admin@korual.test', password: 'admin-pass' })
+  });
+  assert.equal(login.status, 200);
+  const setCookies = login.headers.getSetCookie();
+  const cookie = setCookies.map((header) => header.split(';')[0]).join('; ');
+  const csrfPair = setCookies.map((header) => header.split(';')[0]).find((pair) => pair.startsWith('korual_csrf_dev='));
+  const csrf = csrfPair.split('=')[1];
+
+  const res = await fetch(base + '/api/operator/restock-waitlist/12', {
+    method: 'PATCH',
+    headers: { 'x-korual-operator': '1', origin: ORIGIN, cookie: cookie, 'content-type': 'application/json', 'x-korual-csrf': csrf },
+    body: JSON.stringify({ status: 'notified' })
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.status, 'notified');
+  assert.equal(body.item.contact, 'bu***@example.com');
+  assert.equal(db.rows('restock_waitlist')[0].status, 'notified');
 });
