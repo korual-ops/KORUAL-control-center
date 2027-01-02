@@ -353,6 +353,9 @@ html[data-theme="dark"] .ks-superapp { background: transparent; }
 .new-category-domain-label strong { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; color: var(--ks-ink); white-space: nowrap; }
 /* Preparing category (전세기 예약) carries its own status tag on the card. */
 .new-category-status { display: inline-flex; align-items: center; margin-top: 8px; padding: 2px 8px; border: 1px solid currentColor; color: var(--gold-soft, #e2cd9e); font-style: normal; font-size: 11px; font-weight: 600; line-height: 1.5; letter-spacing: 0.02em; }
+/* Preparing service rows (집수리 · 숙소 예약 · 공항 이동 · 전세기 전용기) carry
+   the same kind of status tag. Uses --accent so it reads on a light surface. */
+.service-status { display: inline-flex; align-items: center; margin: 2px 0 4px; padding: 1px 7px; border: 1px solid currentColor; color: var(--accent, #6E5220); font-style: normal; font-size: 10px; font-weight: 600; line-height: 1.5; letter-spacing: 0.02em; }
 
 /* Every primary tab is a touch target and the tab bar now has six tabs
    (서비스 joins on mobile, as on the desktop nav). */

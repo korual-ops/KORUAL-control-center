@@ -17,9 +17,10 @@
 
    Loading order: this file is the first deferred script on the page, so the
    rows, cards and chips exist before site.js (behaviour), i18n.js (labels)
-   and ui-v3.js (moments) run. The same markup also stays in index.html as the
-   no-JS / first-paint snapshot — the drift guard in platform/test checks the
-   two are identical, so the definition cannot quietly diverge.
+   and ui-v3.js (moments) run. index.html keeps only the empty containers;
+   the drift guard in platform/test/category-navigation.test.js checks the
+   structure contract (ids, 3 domains / 5 categories / 13 services, data-*
+   counts) and that every name and scope matches the i18n dictionary.
    ========================================================================== */
 
 (function (global) {
@@ -39,14 +40,14 @@
     categories: [
       {
         id: 'life', domain: 'living', order: 1,
-        ko: '생활 서비스', en: 'Lifestyle', kicker: '01 · LIFESTYLE',
-        brief: '이사 · 청소 · 설치 · 공간', briefEn: 'Moving · cleaning · installation',
+        ko: '생활', en: 'Lifestyle', kicker: '01 · LIFESTYLE',
+        brief: '이사 · 청소 · 설치 · 공간', briefEn: 'Moving · cleaning · installation · space',
         chip: { ko: '생활', en: 'Life' },
         symbol: '⌂', scene: 'life'
       },
       {
         id: 'travel', domain: 'journey', order: 2,
-        ko: '여행 서비스', en: 'Travel', kicker: '02 · TRAVEL',
+        ko: '여행', en: 'Travel', kicker: '02 · TRAVEL',
         brief: '항공 · 숙박 · 공항 이동', briefEn: 'Flights · stays · airport transfer',
         chip: { ko: '여행', en: 'Travel' },
         symbol: '✈', scene: 'travel'
@@ -60,17 +61,17 @@
       },
       {
         id: 'charter', domain: 'journey', order: 4,
-        ko: '전세기 예약', en: 'Private charter', kicker: '04 · PRIVATE CHARTER',
-        brief: '예약 준비 중', briefEn: 'Booking in preparation',
-        chip: { ko: '전세기 예약', en: 'Charter' },
-        status: 'preparing', scene: 'charter'
+        ko: '전세기', en: 'Charter', kicker: '04 · CHARTER',
+        brief: '맞춤 항공 · 전세기 운항', briefEn: 'Private aviation · charter flights',
+        chip: { ko: '전세기', en: 'Charter' },
+        symbol: '✧', status: 'preparing', statusLabel: '예약 준비 중', scene: 'charter'
       },
       {
         id: 'business', domain: 'commerce', order: 5,
-        ko: '비즈니스 서비스', en: 'Business', kicker: '05 · BUSINESS',
+        ko: '비즈니스', en: 'Business', kicker: '05 · BUSINESS',
         brief: '커머스 운영 · AI 조건 분석', briefEn: 'Commerce operations · AI analysis',
         chip: { ko: '비즈니스', en: 'Business' },
-        scene: 'business'
+        symbol: '◈', scene: 'business'
       }
     ],
 
@@ -83,19 +84,19 @@
       { id: 'cleaning', category: 'life', order: 2, icon: 'CL', kicker: 'CLEANING', ko: '청소', en: 'Cleaning', scope: '입주 · 정기 · 에어컨 세척', scopeEn: 'Move-in · regular · AC cleaning', dataService: '입주청소' },
       { id: 'internet', category: 'life', order: 3, icon: 'NW', kicker: 'NETWORK', ko: '인터넷·설치', en: 'Internet & install', scope: '인터넷 · 가전 설치', scopeEn: 'Internet · appliance install', dataService: '인터넷 설치' },
       { id: 'interior', category: 'life', order: 4, icon: 'IN', kicker: 'INTERIOR', ko: '인테리어', en: 'Interior', scope: '공간 · 가구 · 수리·시공', scopeEn: 'Space · furniture · build', dataService: '인테리어' },
-      { id: 'aircon', category: 'life', order: 5, icon: 'AC', kicker: 'AC', ko: '에어컨 청소', en: 'AC cleaning', scope: '벽걸이 · 스탠드 · 시스템 에어컨', scopeEn: 'Wall · stand · system units', dataService: '에어컨 청소' },
-      { id: 'repair', category: 'life', order: 6, icon: 'RP', kicker: 'RP', ko: '집수리', en: 'Home repair', scope: '수리 범위 · 현장 조건 확인', scopeEn: 'Scope confirmed on site', dataPreparing: '집수리' },
-      { id: 'stay', category: 'travel', order: 7, icon: 'HT', kicker: 'HT', ko: '숙소 예약', en: 'Stays', scope: '호텔 · 리조트 · 예약 준비 중', scopeEn: 'Hotel · resort · preparing', dataPreparing: '숙소 예약' },
-      { id: 'airport-transfer', category: 'travel', order: 8, icon: 'AT', kicker: 'AT', ko: '공항 이동', en: 'Airport transfer', scope: '출발 공항 · 인원 · 예약 준비 중', scopeEn: 'Airport · party · preparing', dataPreparing: '공항 이동' },
-      { id: 'wellness', category: 'wellness', order: 9, icon: 'WL', kicker: 'WELLNESS', ko: '웰니스', en: 'Wellness', scope: '휴식 · 운동 · 생활 케어', scopeEn: 'Rest · exercise · daily care', dataService: '웰니스' },
-      { id: 'travel', category: 'travel', order: 10, icon: 'TR', kicker: 'TRAVEL', ko: 'KORUAL Travel', en: 'KORUAL Travel', scope: '항공 · 숙박 · 공항 이동', scopeEn: 'Flights · stays · transfer', dataService: '여행' },
-      { id: 'charter', category: 'charter', order: 11, icon: 'PV', kicker: 'PRIVATE CHARTER', ko: '전세기 예약', en: 'Private charter', scope: '맞춤 항공 이동 · 예약 준비 중', scopeEn: 'Custom air travel · preparing', domId: 'openCharter' },
+      { id: 'aircon', category: 'life', order: 5, icon: 'AC', kicker: 'AIR CONDITIONING', ko: '에어컨 청소', en: 'AC cleaning', scope: '벽걸이 · 스탠드 · 시스템 에어컨', scopeEn: 'Wall · stand · system units', dataService: '에어컨 청소' },
+      { id: 'repair', category: 'life', order: 6, icon: 'RP', kicker: 'HOME REPAIR', ko: '집수리', en: 'Home repair', scope: '수리 범위 · 현장 조건', scopeEn: 'Repair scope · site conditions', dataPreparing: '집수리', status: 'preparing' },
+      { id: 'travel', category: 'travel', order: 7, icon: 'TR', kicker: 'TRAVEL', ko: 'KORUAL Travel', en: 'KORUAL Travel', scope: '항공 · 숙박 · 공항 이동', scopeEn: 'Flights · stays · transfer', dataService: '여행' },
+      { id: 'stay', category: 'travel', order: 8, icon: 'HT', kicker: 'STAYS', ko: '숙소 예약', en: 'Stays', scope: '호텔 · 리조트 · 객실', scopeEn: 'Hotels · resorts · rooms', dataPreparing: '숙소 예약', status: 'preparing' },
+      { id: 'airport-transfer', category: 'travel', order: 9, icon: 'AT', kicker: 'AIRPORT TRANSFER', ko: '공항 이동', en: 'Airport transfer', scope: '출발 공항 · 인원 · 일정', scopeEn: 'Departure airport · passengers · schedule', dataPreparing: '공항 이동', status: 'preparing' },
+      { id: 'wellness', category: 'wellness', order: 10, icon: 'WL', kicker: 'WELLNESS', ko: '웰니스 케어', en: 'Wellness care', scope: '휴식 · 운동 · 생활 케어', scopeEn: 'Rest · exercise · daily care', dataService: '웰니스' },
+      { id: 'charter', category: 'charter', order: 11, icon: 'PV', kicker: 'PRIVATE CHARTER', ko: '전세기 전용기', en: 'Private jet', scope: '맞춤 노선 · 기종 · 인원', scopeEn: 'Custom route · aircraft · passengers', domId: 'openCharter', status: 'preparing' },
       { id: 'commerce', category: 'business', order: 12, icon: 'CM', kicker: 'COMMERCE', ko: 'KORUAL Commerce', en: 'KORUAL Commerce', scope: '상품 · 주문 · 공급처 · 배송', scopeEn: 'Products · orders · supply', dataService: '커머스 운영' },
       { id: 'ai', category: 'business', order: 13, icon: 'AI', kicker: 'INTELLIGENCE', ko: 'KORUAL AI', en: 'KORUAL AI', scope: '조건 분석 · 추천 · 자동화', scopeEn: 'Analysis · match · automation', dataService: 'AI 추천' }
     ],
 
     /* Filter chips, in the order the 서비스 screen shows them. */
-    filters: ['all', 'life', 'travel', 'charter', 'wellness', 'business'],
+    filters: ['all', 'life', 'travel', 'wellness', 'charter', 'business'],
 
     /* 4. Moment cards (situation-first entry points) ---------------------- */
     moments: [
@@ -177,9 +178,9 @@
       ? '<span class="new-category-symbol">' + escapeHtml(item.symbol) + '</span>'
       : '';
     /* A preparing category (charter) says so on the card itself; the brief
-       line is hidden by the home layout, so it gets its own labelled tag. */
-    var preparing = item.status === 'preparing' && item.brief
-      ? '<i class="new-category-status">' + escapeHtml(item.brief) + '</i>'
+       line is hidden by the home layout, so it gets its own statusLabel tag. */
+    var preparing = item.status === 'preparing' && item.statusLabel
+      ? '<i class="new-category-status">' + escapeHtml(item.statusLabel) + '</i>'
       : '';
     return '<button type="button" class="new-category new-category-' + item.id + '" data-open-category="' + item.id + '">' +
       '<span class="service-scene scene-' + item.scene + '" aria-hidden="true"></span>' + symbol +
@@ -208,9 +209,14 @@
       ? ' data-service="' + escapeHtml(row.dataService) + '"'
       : (row.dataPreparing ? ' data-preparing="' + escapeHtml(row.dataPreparing) + '"' : '');
     var idAttr = row.domId ? ' id="' + escapeHtml(row.domId) + '"' : '';
+    /* A service still in preparation says so on its own row, the same way a
+       preparing category carries its status tag. */
+    var preparing = row.status === 'preparing'
+      ? '<i class="service-status">준비 중</i>'
+      : '';
     return '<button type="button" class="service-row" data-category="' + row.category + '"' + filterAttr + idAttr + '>' +
       '<span class="service-icon">' + escapeHtml(row.icon) + '</span>' +
-      '<span><small>' + escapeHtml(row.kicker) + '</small><strong>' + escapeHtml(row.ko) + '</strong><em>' + escapeHtml(row.scope) + '</em></span>' +
+      '<span><small>' + escapeHtml(row.kicker) + '</small><strong>' + escapeHtml(row.ko) + '</strong>' + preparing + '<em>' + escapeHtml(row.scope) + '</em></span>' +
       '<b>→</b></button>';
   }
 
