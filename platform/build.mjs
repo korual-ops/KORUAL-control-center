@@ -25,6 +25,8 @@ const files = [
   'terms.html',
   'refund.html',
   'privacy.html',
+  // Brand page (/brand): brand DNA, line-up, gift-set contents and care tips.
+  'brand.html',
   // 404 page: Vercel answers any unmatched path with this file and HTTP 404
   // (2026-12-31, the catch-all rewrite to index.html was removed — it made
   // every unknown path answer 200 with the home page).

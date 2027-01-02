@@ -69,9 +69,9 @@ async function cssChain(htmlFile) {
 
 const pages = await pageList();
 
-test('every platform page is listed (12 shipped HTML documents)', () => {
-  // platform/*.html 10개 + public/cc/*.html 2개. 새 페이지가 생기면 이 테스트가 먼저 알려 준다.
-  assert.equal(pages.length, 12, 'expected 12 HTML pages, found: ' + pages.map((p) => path.relative(PLATFORM, p)).join(', '));
+test('every platform page is listed (13 shipped HTML documents)', () => {
+  // platform/*.html 11개 + public/cc/*.html 2개. 새 페이지가 생기면 이 테스트가 먼저 알려 준다.
+  assert.equal(pages.length, 13, 'expected 13 HTML pages, found: ' + pages.map((p) => path.relative(PLATFORM, p)).join(', '));
 });
 
 test('every page CSS chain keeps Korean words whole, breaks long tokens, and exempts code-like text', async () => {

@@ -154,6 +154,14 @@
       "destination": "/product.html"
     },
     {
+      "source": "/brand",
+      "destination": "/brand.html"
+    },
+    {
+      "source": "/brand/",
+      "destination": "/brand.html"
+    },
+    {
       "source": "/lab",
       "destination": "/lab.html"
     },
