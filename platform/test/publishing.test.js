@@ -50,17 +50,17 @@ test('robots.txt allows only the public product feed under /api/ and lists Allow
 
 test('the sitemap lists the public pages and none of the admin ones', () => {
   const urls = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-  assert.deepEqual(urls.map((url) => new URL(url).pathname), ['/', '/product', '/terms', '/refund', '/privacy']);
+  assert.deepEqual(urls.map((url) => new URL(url).pathname), ['/', '/product', '/brand', '/terms', '/refund', '/privacy']);
   for (const url of urls) assert.match(url, /^https:\/\//);
-  for (const url of urls) assert.match(url, /^https:\/\/korual-control-center\.vercel\.app(\/|\/product$|\/terms$|\/refund$|\/privacy$)/);
+  for (const url of urls) assert.match(url, /^https:\/\/korual-control-center\.vercel\.app(\/|\/product$|\/brand$|\/terms$|\/refund$|\/privacy$)/);
   // The comment above may name the admin screens; only <loc> values matter.
   assert.doesNotMatch(sitemap.replace(/<!--[\s\S]*?-->/g, ''), /\/cc|\/operator|\/api\//);
 });
 
-test('the sitemap lastmod is 2026-12-31 for all five public pages, not the stale 2026-12-27 or 2026-12-15', () => {
+test('the sitemap lastmod is 2027-01-02 for /brand and 2026-12-31 for the other five public pages, not the stale 2026-12-27 or 2026-12-15', () => {
   const lastmods = [...sitemap.matchAll(/<lastmod>([^<]+)<\/lastmod>/g)].map((match) => match[1]);
-  assert.equal(lastmods.length, 5);
-  assert.deepEqual(lastmods, ['2026-12-31', '2026-12-31', '2026-12-31', '2026-12-31', '2026-12-31']);
+  assert.equal(lastmods.length, 6);
+  assert.deepEqual(lastmods, ['2026-12-31', '2026-12-31', '2027-01-02', '2026-12-31', '2026-12-31', '2026-12-31']);
   assert.equal(sitemap.includes('2026-12-27'), false);
   assert.equal(sitemap.includes('2026-12-15'), false);
   // 호스트 안내 주석은 그대로 남아 있다.
@@ -153,6 +153,7 @@ test('every pretty route keeps its exact rewrite and its trailing-slash variant'
   const expected = {
     '/operator': '/operator.html', '/operator/': '/operator.html',
     '/product': '/product.html', '/product/': '/product.html',
+    '/brand': '/brand.html', '/brand/': '/brand.html',
     '/lab': '/lab.html', '/lab/': '/lab.html',
     '/terms': '/terms.html', '/terms/': '/terms.html',
     '/refund': '/refund.html', '/refund/': '/refund.html',
