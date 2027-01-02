@@ -75,13 +75,17 @@ code.gs.txt     (은퇴) 예전 Apps Script 서버 원본 — 배포하지 않�
 기존 패널 id와 API 호출은 그대로 두었고, 아직 데이터가 없는 항목은 숫자를 만들지 않고
 `준비 중`(또는 `일부 연결`)으로 적는다. 연결 상태의 정의는 `menu-model.js` 한 곳에 있다.
 
+- 영역 라벨 6개는 `홈 · 오늘` / `주문 · 물류 · 재고` / `매출 · 결산 · 경비` / `채널 · 마케팅` / `자료 · 서류함` / `시스템 · 보안`으로 유지한다.
+- 각 영역 안의 항목은 연결 상태 순(**live → partial → planned**)으로 정렬하고, 각 블록 첫머리에 상태 배지(`.cat-state` — `연결됨` / `일부 연결` / `준비 중`)를 표시한다(2027-01-02 정리). `dashboard.html`의 블록 순서는 `menu-model.js`의 `items` 순서와 같다.
+- 2026-12-27 폐쇄된 Shopify 스토어는 `Shopify 스토어(2026-12-27 폐쇄)` 라벨로 표시한다(상태는 `partial` 유지 — 폐쇄 직전 마지막 스냅샷만 읽음).
+
 | # | 카테고리 | 지금 실제 값이 오는 항목 | 준비 중·일부 연결 항목 |
 | --- | --- | --- | --- |
 | 01 | 홈 · 오늘 | 오늘 브리핑(오늘 주문·매출·공헌이익 + Briefing 탭 핵심 KPI), 결정 대기(운영시트 Decisions 탭 + 주문 파이프라인 주문 처리 할 일), 정기 자동화 상태(Sheets·BFF 연결 배지), 마감 알림(Briefing 탭 D-·마감 행) | — |
 | 02 | 주문 · 물류 · 재고 | 채널별 주문·출고 파이프라인, 송장 출력·등록, B2B 견적·정산(대기 견적 회신), SKU 재고·품절, 최근 주문 | 재입고 알림 대기(일부: 상품 페이지 품절 SKU 3종 신청 → Supabase `restock_waitlist` → `GET`·`PATCH /api/operator/restock-waitlist` — 행의 「알림 보냄」·「취소·삭제」 모두 즉시 삭제, 알림 자동 발송·180일 파기 실행은 연결 전), 송월샵·포장재 발주 |
 | 03 | 매출 · 결산 · 경비 | 이번 달 매출 | 일일 매출·매입(일부: 오늘 매출은 홈 · 오늘), 월별 손익(일부: `summary.monthly` 최근 6개월 — Apps Script v13 배포 후 표시, 현재 라이브는 v12), 고정지출(구독·호스팅), 사업용 카드·부가세 매입 증빙 |
-| 04 | 채널 · 마케팅 | — | 상품 상태·최근 업로드(일부: 운영시트 Content/Products), Cafe24 자사몰(일부: 공개 `/api/catalog` · Supabase catalog_inventory 30분 동기화 — 상품 13 옵션별 가격·품절 현황, 주문·결제 API는 연결 전 · 리마인드 Me 2027-01-20 종료 점검 메모), Shopify 스토어 연동 현황(일부: `shopify_status` 5분 동기화 → `/api/operator/shopify-status`였으나 2026-12-27 00:01 KST 체험 취소·폐쇄 + 00:54 KST 동기화 일시정지로 폐쇄 직전 마지막 스냅샷만 표시), 와디즈 2027 펀딩(준비중 · 2027-01-01 00:00 이후 오픈 예약 · 12/31 이전 클릭 금지 · 라이트 7% 요금제 · 실행킷 v3: 4장 3단 가격 59,000/69,000/79,000원 · 소액 CPA 테스트 게이트 · 새소식 10건 캘린더), 쓰레드·쿠팡파트너스 실적(일부: Content 탭 Threads 집계 — 2026-12-26 라이브 확인, 쿠팡파트너스 수익은 연결 전), 외부 자료·환율·피드 상태(일부: `market_snapshots` ← `work/collect_external.py`의 `market_YYYY-MM-DD.json`·`work/sync_market_snapshot.py` → `GET /api/operator/market-snapshots` 최근 7일 — 마이그레이션 적용·동기화 후 표시) |
-| 05 | 자료 · 서류함 | — | 사업자 서류함, KORUAL_CLOUD 구글 드라이브 허브(일부: 폴더 링크 · 본인 2계정 전용 · 비민감 사업 문서 22건(2026-12-26 기준) · 매일 23:00 자동 동기화, 실시간 건수 API는 연결 전), 거래처 연락처, B2B 제안서·견적 양식, B2B 웰컴키트·작업지시서 초안(승인 전 미발송) |
+| 04 | 채널 · 마케팅 | — | 상품 상태·최근 업로드(일부: 운영시트 Content/Products), Cafe24 자사몰(일부: 공개 `/api/catalog` · Supabase catalog_inventory 30분 동기화 — 상품 13 옵션별 가격·품절 현황, 주문·결제 API는 연결 전 · 리마인드 Me 2027-01-20 종료 점검 메모), Shopify 스토어(2026-12-27 폐쇄, 일부: `shopify_status` 5분 동기화 → `/api/operator/shopify-status`였으나 2026-12-27 00:01 KST 체험 취소·폐쇄 + 00:54 KST 동기화 일시정지로 폐쇄 직전 마지막 스냅샷만 표시), 쓰레드·쿠팡파트너스 실적(일부: Content 탭 Threads 집계 — 2026-12-26 라이브 확인, 쿠팡파트너스 수익은 연결 전), 외부 자료·환율·피드 상태(일부: `market_snapshots` ← `work/collect_external.py`의 `market_YYYY-MM-DD.json`·`work/sync_market_snapshot.py` → `GET /api/operator/market-snapshots` 최근 7일 — 마이그레이션 적용·동기화 후 표시), 와디즈 2027 펀딩(준비중 · 2027-01-01 00:00 이후 오픈 예약 · 12/31 이전 클릭 금지 · 라이트 7% 요금제 · 실행킷 v3: 4장 3단 가격 59,000/69,000/79,000원 · 소액 CPA 테스트 게이트 · 새소식 10건 캘린더) |
+| 05 | 자료 · 서류함 | — | 사업자 서류함, KORUAL_CLOUD 구글 드라이브 허브(일부: 폴더 링크 · 본인 2계정 전용 · 비민감 사업 문서 29건(2027-01-01 기준) · 매일 23:00 자동 동기화, 실시간 건수 API는 연결 전), 거래처 연락처, B2B 제안서·견적 양식, B2B 웰컴키트·작업지시서 초안(승인 전 미발송) |
 | 06 | 시스템 · 보안 | 자동실행 스케줄(Automations 탭), 자동화 파일럿 보드(pilot_log 최근 20건), 활동 로그(operator_audit_log 최근 20건), 운영시트·DB 연동(Sheets·Apps Script v12·BFF 세션) | 토큰·비밀번호 보관(일부: httpOnly 세션 쿠키 적용) |
 
 - 카테고리 이름·순서·항목 목록은 `dashboard.html`의 `data-category-tab`·`data-category-panel`·`data-item`과

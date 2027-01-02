@@ -101,6 +101,23 @@ body.wide { max-width: 1240px; }
   margin: 0;
 }
 .cat-block { margin-bottom: 24px; }
+/* Each block says which connection state it is in; blocks are ordered live -> partial -> planned. */
+.cat-state {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 0 8px;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: .08em;
+  line-height: 1.5;
+  color: var(--dim);
+}
+.cat-state[data-state="live"] { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, var(--line)); }
+.cat-state[data-state="partial"] { color: var(--gold); border-color: color-mix(in srgb, var(--gold) 45%, var(--line)); }
+.cat-state[data-state="planned"] { color: var(--dim); border-color: var(--line); }
 .block-note {
   font-size: 11.5px;
   color: var(--dim);

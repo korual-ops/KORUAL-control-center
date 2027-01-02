@@ -144,7 +144,7 @@ test('pilot-model.js stays pure', async () => {
 test('system category lists the pilot board next to the automation schedule', () => {
   const system = categoryById('system');
   assert.deepEqual(categoryItemKeys('system'), [
-    'automation-schedule', 'pilot-board', 'secrets', 'audit-log', 'sheet-db'
+    'automation-schedule', 'pilot-board', 'audit-log', 'sheet-db', 'secrets'
   ]);
   const item = system.items.find((entry) => entry.key === 'pilot-board');
   assert.equal(item.label, '자동화 파일럿 보드');

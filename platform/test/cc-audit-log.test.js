@@ -175,7 +175,7 @@ test('audit-model.js stays pure and carries no personal contact data', async () 
 test('system category lists audit-log as live with the exact source, and the menu totals match PR #110', () => {
   const system = categoryById('system');
   assert.deepEqual(categoryItemKeys('system'), [
-    'automation-schedule', 'pilot-board', 'secrets', 'audit-log', 'sheet-db'
+    'automation-schedule', 'pilot-board', 'audit-log', 'sheet-db', 'secrets'
   ]);
   const item = system.items.find((entry) => entry.key === 'audit-log');
   assert.equal(item.label, '활동 로그');

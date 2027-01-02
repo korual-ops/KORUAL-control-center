@@ -155,7 +155,7 @@ test('the model answers lookups and hash routes without touching the browser', (
   assert.deepEqual(resolveRoute('#pipeline'), { category: '', anchor: 'pipeline' });
   assert.deepEqual(resolveRoute('#unknown-anchor'), { category: '', anchor: 'unknown-anchor' });
 
-  assert.deepEqual(categoryItemKeys('orders'), ['pipeline', 'invoice', 'quotes', 'inventory', 'restock-waitlist', 'recent-orders', 'supplier-orders']);
+  assert.deepEqual(categoryItemKeys('orders'), ['pipeline', 'invoice', 'quotes', 'inventory', 'recent-orders', 'restock-waitlist', 'supplier-orders']);
   assert.deepEqual(categoryItemKeys('nope'), []);
   assert.deepEqual(categoryItemKeys(null), []);
 
@@ -221,6 +221,7 @@ test('each category has its own panel holding exactly that category\u2019s items
 
     const items = [...chunk.matchAll(/data-item="([^"]+)"/g)].map((m) => m[1]);
     assert.deepEqual([...new Set(items)].sort(), category.items.map((item) => item.key).sort(), category.id + ' items');
+    assert.deepEqual(items, category.items.map((item) => item.key), category.id + ' block order follows the model');
     assert.equal(items.length, new Set(items).size, category.id + ' has no duplicate data-item');
   });
 
@@ -229,6 +230,28 @@ test('each category has its own panel holding exactly that category\u2019s items
   for (const match of dashboard.matchAll(/data-item="([^"]+)"/g)) {
     assert.ok(knownKeys.has(match[1]), 'unknown data-item: ' + match[1]);
   }
+});
+
+test('items are sorted live -> partial -> planned and every block shows its state', () => {
+  const rank = { live: 0, partial: 1, planned: 2 };
+  for (const category of CATEGORIES) {
+    const ranks = category.items.map((item) => rank[item.state]);
+    assert.deepEqual(ranks, ranks.slice().sort((a, b) => a - b), category.id + ' items sorted by state');
+  }
+  const chunks = dashboard.split('<section class="cc-panel"').slice(1);
+  chunks.forEach((chunk, index) => {
+    const category = CATEGORIES[index];
+    for (const item of category.items) {
+      if (item.key === 'invoice') continue; // nested panel inside pipeline, already in the live group
+      const tag = new RegExp('<section[^>]*class="cat-block"[^>]*data-item="' + item.key + '"[^>]*>\\s*<span class="cat-state" data-state="' + item.state + '">' + STATE_LABELS[item.state] + '</span>');
+      assert.match(chunk, tag, item.key + ' shows its state');
+    }
+  });
+  assert.equal((dashboard.match(/class="cat-state"/g) || []).length, 31, 'every top-level block carries one state label');
+  // The Shopify store closed on 2026-12-27, so the menu and heading say so instead of reading as active.
+  const shopify = categoryById('channels').items.find((item) => item.key === 'shopify-store');
+  assert.equal(shopify.label, 'Shopify 스토어(2026-12-27 폐쇄)');
+  assert.match(dashboard, /<h2>Shopify 스토어\(2026-12-27 폐쇄\)<\/h2>/);
 });
 
 test('all live dashboard bindings keep their ids after the reorganisation', () => {
