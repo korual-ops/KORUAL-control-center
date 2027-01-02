@@ -510,7 +510,11 @@ body{
   font-feature-settings:"kern" 1,"liga" 1;
   font-kerning:normal;
   word-break:keep-all;
+  overflow-wrap:anywhere;
 }
+/* Korean words stay whole (keep-all); only an over-long token (URL·SKU·이메일) may
+   break to fit a narrow screen (anywhere). Code-like values keep normal breaking. */
+pre,code,kbd,samp,.mono,textarea[inputmode]{word-break:normal}
 .header-copy strong,
 .home-hero h1,
 .screen-heading h2,

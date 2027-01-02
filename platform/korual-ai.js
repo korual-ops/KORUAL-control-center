@@ -33,7 +33,7 @@
       '.kua-head small{color:#B9AD97;font-weight:400;display:block;font-size:11px;margin-top:2px}' +
       '.kua-close{background:none;border:0;color:#E8D7B0;font-size:18px;cursor:pointer}' +
       '.kua-body{flex:1;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:8px;font-size:13px;line-height:1.55}' +
-      '.kua-msg{max-width:88%;padding:9px 11px;border-radius:12px;white-space:pre-wrap;word-break:break-word}' +
+      '.kua-msg{max-width:88%;padding:9px 11px;border-radius:12px;white-space:pre-wrap;word-break:keep-all;overflow-wrap:anywhere}' +
       '.kua-user{align-self:flex-end;background:#16151A;color:#fff;border-bottom-right-radius:3px}' +
       '.kua-ai{align-self:flex-start;background:#EFEADF;border-bottom-left-radius:3px}' +
       '.kua-chips{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 8px}' +

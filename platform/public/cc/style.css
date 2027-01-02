@@ -13,7 +13,11 @@ html,body{margin:0;padding:0}
 body{
   background:var(--bg);color:var(--ink);font-family:var(--sans);
   -webkit-font-smoothing:antialiased;padding:22px 18px 40px;max-width:980px;margin:0 auto;
+  word-break:keep-all;overflow-wrap:anywhere;
 }
+/* Korean words stay whole (keep-all); only an over-long token (URL·SKU·이메일) may
+   break to fit the screen (anywhere). Code-like values keep normal breaking. */
+pre,code,kbd,samp,.mono,textarea[inputmode]{word-break:normal}
 a{color:var(--gold)}
 .brand{font-family:var(--serif);letter-spacing:.32em;font-size:19px;color:var(--gold)}
 .brand small{display:block;font-family:var(--sans);font-size:10px;letter-spacing:.22em;color:var(--dim);margin-top:6px}
