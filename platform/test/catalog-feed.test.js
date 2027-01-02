@@ -64,6 +64,26 @@ function feedRes() {
   };
 }
 
+/* 테스트가 주변 환경변수에 의존하지 않게 한다(hermetic).
+ * Vercel 빌드에는 실제 Supabase env가 들어 있어서, env를 주지 않고 process.env로
+ * 떨어지는 경로가 실제 pilot_log를 읽었다(2027-01-02 빌드 실패). 이 테스트가 끝나면
+ * 원래 값 그대로 되돌린다. */
+const SUPABASE_ENV_KEYS = ['SUPABASE_URL', 'NEXT_PUBLIC_SUPABASE_URL', 'SUPABASE_SECRET_KEY', 'SUPABASE_SERVICE_KEY'];
+
+function withoutSupabaseEnv(t) {
+  const saved = {};
+  for (const key of SUPABASE_ENV_KEYS) {
+    saved[key] = process.env[key];
+    delete process.env[key];
+  }
+  t.after(() => {
+    for (const key of SUPABASE_ENV_KEYS) {
+      if (saved[key] === undefined) delete process.env[key];
+      else process.env[key] = saved[key];
+    }
+  });
+}
+
 /* checked_at의 문구는 2시간 주기 통합 점검 기준을 정확히 말해야 한다.
  * 30분 실제 동기화는 pilot_log에 기록하지 않으므로 "마지막으로 확인한 시각"이라고만
  * 쓰면 최대 2시간 오래된 값을 방금 확인한 것처럼 읽힌다(2027-01-01 14차 연구). */
@@ -416,7 +436,8 @@ test('checked_at: pilot_log에서 sync_catalog_inventory.py의 최신 ok=true at
   });
 });
 
-test('checked_at reader: endpoint·service key·alternate env·기본값', async () => {
+test('checked_at reader: endpoint·service key·alternate env·기본값', async (t) => {
+  withoutSupabaseEnv(t);
   const calls = [];
   const reader = createPilotCheckReader({
     env: ENV,
@@ -459,9 +480,17 @@ test('checked_at reader: endpoint·service key·alternate env·기본값', async
     assert.deepEqual(await none.read(), { ok: false, code: 'PILOT_LOG_NOT_CONFIGURED', rows: [] });
     assert.equal(await loadLatestPilotOkAt({ env: env }), null);
   }
-  // env를 주지 않으면 process.env를 보고, SUPABASE_URL이 없는 테스트 환경에선 설정 없음이다.
+  // env를 주지 않으면 process.env를 본다 — 주변 환경과 무관하게 고정해서 확인한다.
+  const unconfiguredDefault = createPilotCheckReader({ env: undefined });
+  assert.equal(unconfiguredDefault.configured, false);
+  assert.equal(unconfiguredDefault.endpoint, null);
+  process.env.SUPABASE_URL = ENV.SUPABASE_URL;
+  process.env.SUPABASE_SECRET_KEY = ENV.SUPABASE_SECRET_KEY;
   const defaultEnvReader = createPilotCheckReader({ env: undefined });
-  assert.equal(typeof defaultEnvReader.configured, 'boolean');
+  assert.equal(defaultEnvReader.configured, true);
+  assert.match(defaultEnvReader.endpoint, /^https:\/\/example\.supabase\.co\/rest\/v1\/pilot_log\?/);
+  delete process.env.SUPABASE_URL;
+  delete process.env.SUPABASE_SECRET_KEY;
 });
 
 test('checked_at: 행 없음·ok=false·깨진 at·다른 script·쓰레기 행·문자열 ok는 모두 null이다', async () => {
@@ -496,7 +525,8 @@ test('checked_at: 행 없음·ok=false·깨진 at·다른 script·쓰레기 행�
   }), CHECKED_AT);
 });
 
-test('checked_at: 미설정·네트워크 오류·타임아웃·HTTP 500·깨진 JSON·비배열은 null이고 피드는 200이다', async () => {
+test('checked_at: 미설정·네트워크 오류·타임아웃·HTTP 500·깨진 JSON·비배열은 null이고 피드는 200이다', async (t) => {
+  withoutSupabaseEnv(t);
   const timeout = new Error('timed out'); timeout.name = 'TimeoutError';
   const aborted = new Error('aborted'); aborted.name = 'AbortError';
   const cases = [
