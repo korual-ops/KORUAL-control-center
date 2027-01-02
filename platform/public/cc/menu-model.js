@@ -46,7 +46,7 @@ export const CATEGORIES = Object.freeze([
       Object.freeze({ key: 'invoice', label: '송장 출력·등록', state: 'live', source: '운영자 BFF automation/updateRecord — Orders.송장번호' }),
       Object.freeze({ key: 'quotes', label: 'B2B 견적·정산', state: 'live', source: 'public.b2b_quote_requests — GET·PATCH /api/operator/b2b-quotes · 행의 「견적서 출력」으로 KORUAL B2B 견적서 인쇄·PDF 저장(quote-print-model.js·quote-sheet.js, 2026-12-27)' }),
       Object.freeze({ key: 'inventory', label: 'SKU 재고·품절', state: 'live', source: '운영시트 summary — 품절·부족 SKU 수' }),
-      Object.freeze({ key: 'restock-waitlist', label: '재입고 알림 대기', state: 'partial', source: 'Supabase restock_waitlist → POST /api/restock-waitlist(상품 페이지 품절 SKU 3종 신청)·GET /api/operator/restock-waitlist(ADMIN·MANAGER, 연락처 마스킹) — 마이그레이션 20261227_restock_waitlist_v1.sql 운영 적용·플래그 KORUAL_RESTOCK_WAITLIST_ENABLED 켜짐(2027-01-01 신청 1건 확인). 신청·조회는 연결됨, 상태 변경(waiting→notified/cancelled)·알림 발송·180일 파기는 아직 연결 전' }),
+      Object.freeze({ key: 'restock-waitlist', label: '재입고 알림 대기', state: 'partial', source: 'Supabase restock_waitlist → POST /api/restock-waitlist(상품 페이지 품절 SKU 3종 신청)·GET /api/operator/restock-waitlist(ADMIN·MANAGER, 연락처 마스킹)·PATCH /api/operator/restock-waitlist/:id(행의 「알림 보냄」·「취소·삭제」 모두 행 즉시 삭제 — 처리방침, ADMIN·MANAGER, 감사 로그) — 마이그레이션 20261227_restock_waitlist_v1.sql 운영 적용·플래그 KORUAL_RESTOCK_WAITLIST_ENABLED 켜짐(2027-01-01 신청 1건 확인). 신청·조회·상태 변경은 연결됨, 알림 자동 발송(이메일·문자)과 180일 파기 실행(purge_expired_restock_waitlist)은 아직 연결 전' }),
       Object.freeze({ key: 'recent-orders', label: '최근 주문', state: 'live', source: '운영시트 summary — 최근 주문 10건' }),
       Object.freeze({ key: 'supplier-orders', label: '송월샵·포장재 발주', state: 'planned', source: '' })
     ])

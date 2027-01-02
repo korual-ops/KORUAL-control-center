@@ -24,7 +24,7 @@ import { auditLogView } from './audit-model.js';
 import { shopifyStatusView } from './shopify-model.js';
 import { cafe24StoreView } from './cafe24-model.js';
 import { marketSnapshotsView } from './market-model.js';
-import { restockWaitlistView } from './restock-model.js';
+import { restockWaitlistView, restockRowActions, restockActionOutcome } from './restock-model.js';
 import { integrationStatusView } from './integration-model.js';
 import { buildQuoteSheet } from './quote-print-model.js';
 import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
@@ -641,10 +641,14 @@ import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
   }
 
   /* 재입고 알림 대기 (2026-12-27) — `GET /api/operator/restock-waitlist`.
-   * 대기·알림 발송·취소 건수, SKU별 대기 인원, 최근 신청 목록(연락처는 서버가 마스킹).
-   * available:false(테이블 미적용·DB 미연결)면 0으로 채우지 않고 KPI는 '—'다. */
+   * 대기·알림 보냄·취소 건수, SKU별 대기 인원, 최근 신청 목록(연락처는 서버가 마스킹).
+   * available:false(테이블 미적용·DB 미연결)면 0으로 채우지 않고 KPI는 '—'다.
+   * 2027-01-02: 행의 「처리」 버튼은 PATCH /api/operator/restock-waitlist/:id —
+   * 알림 보냄(notified)·취소(cancelled) 둘 다 연락처를 즉시 삭제한다(처리방침).
+   * 버튼과 결과 문구(확인 상자 포함)는 restock-model.js가 정한다. */
   var RESTOCK_SKU_COLS = ["구성", "SKU", "대기"];
-  var RESTOCK_COLS = ["신청 시각", "구성", "연락처(마스킹)", "유형", "상태"];
+  var RESTOCK_COLS = ["신청 시각", "구성", "연락처(마스킹)", "유형", "상태", "처리"];
+  var restockActing = false;
 
   function renderRestockWaitlist(body) {
     var view = restockWaitlistView(body);
@@ -656,17 +660,7 @@ import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
       return { "구성": row.label, "SKU": row.sku, "대기": row.waiting == null ? dash : num(row.waiting) + "명" };
     });
     renderTable("#restockSkuRows", skuRows, RESTOCK_SKU_COLS, view.message || "SKU별 대기 현황이 없습니다.");
-
-    var rows = view.items.map(function (it) {
-      return {
-        "신청 시각": formatShopifyTime(it.createdAt),
-        "구성": it.label,
-        "연락처(마스킹)": it.contact || dash,
-        "유형": it.contactLabel || dash,
-        "상태": it.statusLabel
-      };
-    });
-    renderTable("#restockWaitlistRows", rows, RESTOCK_COLS, view.message || "아직 재입고 알림 신청이 없습니다.");
+    renderRestockRows(view);
 
     var parts = [];
     if (!view.hasData) {
@@ -675,10 +669,81 @@ import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
     } else {
       parts.push("대기 " + num(view.kpis.waiting) + "명 · 전체 " + num(view.kpis.total) + "건");
       if (view.truncated) parts.push("최근 200건 기준 집계");
-      parts.push("연락처는 서버에서 마스킹해 표시합니다");
+      parts.push("연락처는 서버에서 마스킹해 표시하며, 알림 보냄·취소 처리 시 즉시 삭제합니다");
     }
     if (view.checkedAt) parts.push("마지막 확인 " + formatShopifyTime(view.checkedAt));
     setText("#restockWaitlistNote", parts.join(" · "));
+  }
+
+  function renderRestockRows(view) {
+    var tb = $("#restockWaitlistRows");
+    if (!tb) return;
+    while (tb.firstChild) tb.removeChild(tb.firstChild);
+    if (!view.items.length) {
+      var emptyRow = document.createElement("tr");
+      var emptyCell = document.createElement("td");
+      emptyCell.colSpan = RESTOCK_COLS.length;
+      emptyCell.className = "empty";
+      emptyCell.textContent = view.message || "아직 재입고 알림 신청이 없습니다.";
+      emptyRow.appendChild(emptyCell);
+      tb.appendChild(emptyRow);
+      return;
+    }
+    view.items.forEach(function (it) {
+      var tr = document.createElement("tr");
+      [formatShopifyTime(it.createdAt), it.label, it.contact || dash, it.contactLabel || dash, it.statusLabel].forEach(function (value) {
+        tr.appendChild(rowCells([value])[0]);
+      });
+      var actionCell = document.createElement("td");
+      actionCell.className = "restock-action-cell";
+      var actions = it.id == null ? [] : restockRowActions(it.status);
+      actions.forEach(function (action) {
+        var button = document.createElement("button");
+        button.type = "button";
+        button.className = action.destructive ? "ghost restock-danger" : "ghost";
+        button.textContent = action.label;
+        button.setAttribute("data-restock-action", action.status);
+        button.setAttribute("data-restock-id", String(it.id));
+        button.addEventListener("click", function () { submitRestockAction(it.id, action, button); });
+        actionCell.appendChild(button);
+      });
+      tr.appendChild(actionCell);
+      tb.appendChild(tr);
+    });
+  }
+
+  function setRestockAction(message, kind) {
+    var el = $("#restockActionNote");
+    if (!el) return;
+    el.textContent = message || "";
+    el.dataset.kind = kind || "";
+  }
+
+  function submitRestockAction(id, action, button) {
+    if (restockActing) return;
+    // 알림 보냄·취소 둘 다 연락처를 즉시 삭제하므로 확인 상자 뒤에만 보낸다.
+    if (action.destructive && !window.confirm(action.confirm || "연락처를 즉시 삭제할까요? 되돌릴 수 없습니다.")) return;
+    restockActing = true;
+    button.disabled = true;
+    setRestockAction(action.status === "cancelled" ? "취소·삭제 처리 중…" : "알림 보냄 처리 중…", "");
+    request("/restock-waitlist/" + encodeURIComponent(String(id)), { method: "PATCH", body: { status: action.status } })
+      .then(function (res) {
+        var body = res.body || {};
+        if (res.status === 401) return backToLogin();
+        var outcome = restockActionOutcome(res.status, body);
+        restockActing = false;
+        if (outcome.ok) {
+          setRestockAction(outcome.message, "ok");
+          loadRestockWaitlist();
+          return;
+        }
+        button.disabled = false;
+        setRestockAction(outcome.message, "bad");
+      }).catch(function () {
+        restockActing = false;
+        button.disabled = false;
+        setRestockAction("서버에 연결하지 못했습니다. 반영됐는지 확실하지 않으니 새로고침해 확인하세요.", "bad");
+      });
   }
 
   function loadRestockWaitlist() {

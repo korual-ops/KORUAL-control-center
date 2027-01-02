@@ -4,9 +4,13 @@
  * P000000N-4)이 모두 품절(sold_out)이라 상품 페이지 방문자가 구매 대신 이탈한다.
  * 품절 중에 「재입고 알림 신청」을 받아 두면 입고되는 날 연락할 리드가 남는다.
  *
- * 두 표면이 이 모듈 하나를 공유한다:
+ * 세 표면이 이 모듈 하나를 공유한다:
  *   - 공개 신청 `POST /api/restock-waitlist` (platform/api/restock-waitlist.js)
  *   - 운영자 조회 `GET /api/operator/restock-waitlist` (operator-router.mjs)
+ *   - 운영자 상태 변경 `PATCH /api/operator/restock-waitlist/:id` (operator-router.mjs)
+ *     — `waiting` → `notified`(알림 보냄) 또는 `cancelled`(취소): 둘 다 행을 즉시 삭제한다.
+ *     처리방침: "알림 발송을 마치거나 신청을 취소하면 그때 바로 삭제합니다."
+ *     허용된 전이만 받고, 응답에는 마스킹된 연락처만 싣는다.
  *
  * 이 모듈이 지키는 것
  *  - 허용 SKU는 카탈로그의 B2C 구성 3종뿐이다(B2B 견적 SKU·모르는 값은 거부).
@@ -42,6 +46,23 @@ export const RETENTION_DAYS = 180;
 
 export const RESTOCK_WAITLIST_STATUSES = Object.freeze(['waiting', 'notified', 'cancelled']);
 export const RESTOCK_WAITLIST_CONTACT_TYPES = Object.freeze(['email', 'phone']);
+
+/** 운영자 상태 변경(PATCH)이 받는 목표 상태 — `waiting`으로 되돌리거나 새 행을 만드는 값은 받지 않는다. */
+export const RESTOCK_ACTION_STATUSES = Object.freeze(['notified', 'cancelled']);
+/** PATCH 본문에서 허용하는 유일한 필드. 다른 필드를 이름으로 보내면 조용히 무시하지 않고 거부한다. */
+export const RESTOCK_ACTION_FIELDS = Object.freeze(['status']);
+/**
+ * 현재 상태별로 409 응답의 `allowed`에 싣는 목표 상태.
+ *  - waiting   → notified(알림 보냄 — 즉시 삭제) | cancelled(취소 — 즉시 삭제)
+ *  - notified  → cancelled(즉시 삭제) — 이전 코드가 남긴 notified 행의 정리
+ *  - cancelled → cancelled(즉시 삭제) — 이전 코드가 남긴 cancelled 행의 정리
+ * notified·cancelled 행은 이제 만들어지지 않지만, 이전에 남은 행이 있으면 삭제로만 정리한다.
+ */
+export const RESTOCK_ALLOWED_TRANSITIONS = Object.freeze({
+  waiting: Object.freeze(['notified', 'cancelled']),
+  notified: Object.freeze(['cancelled']),
+  cancelled: Object.freeze(['cancelled'])
+});
 
 /** 허용 SKU — 카탈로그의 B2C 구성(quote_only가 아닌 variant) 3종. */
 export const RESTOCK_WAITLIST_SKUS = Object.freeze(
@@ -427,6 +448,69 @@ export function normalizeRestockRows(rows) {
     if (out.length >= RESTOCK_WAITLIST_LIMIT) break;
   }
   return out;
+}
+
+/* ---- 운영자 상태 변경 (PATCH /api/operator/restock-waitlist/:id) ---------- */
+
+/**
+ * 경로의 행 id — 1부터 12자리 정수만 받는다(bigserial). 0·음수·소수·문자·빈 값은 null.
+ * @returns {number|null}
+ */
+export function parseRestockId(value) {
+  if (typeof value === 'number') {
+    return Number.isSafeInteger(value) && value >= 1 && value <= 999999999999 ? value : null;
+  }
+  const raw = text(value, 20);
+  if (!/^[1-9]\d{0,11}$/.test(raw)) return null;
+  return Number(raw);
+}
+
+/**
+ * PATCH 본문 검증 — `{ status: 'notified' | 'cancelled' }`만 받는다.
+ * 연락처·SKU 같은 다른 필드를 이름으로 보내면 조용히 버리지 않고 FIELD_NOT_ALLOWED로 거부한다.
+ * @returns {{ok:true, status:string} | {ok:false, code:string, accepted?:string[], fields?:string[], allowed?:string[]}}
+ */
+export function parseRestockActionBody(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, code: 'INVALID_BODY' };
+  const unknown = Object.keys(body).filter(function (key) { return RESTOCK_ACTION_FIELDS.indexOf(key) === -1; });
+  if (unknown.length) {
+    return {
+      ok: false, code: 'FIELD_NOT_ALLOWED',
+      fields: unknown.slice(0, 10).map(function (key) { return text(key, 40); }),
+      allowed: RESTOCK_ACTION_FIELDS.slice()
+    };
+  }
+  const status = text(body.status, 20).toLowerCase();
+  if (RESTOCK_ACTION_STATUSES.indexOf(status) === -1) {
+    return { ok: false, code: 'INVALID_STATUS', accepted: RESTOCK_ACTION_STATUSES.slice() };
+  }
+  return { ok: true, status: status };
+}
+
+/**
+ * 현재 행 상태(currentStatus)와 목표(targetStatus)로 무엇을 할지 정한다 — DB를 건드리지 않는 순수 함수.
+ * 처리방침(platform/privacy.html): "알림 발송을 마치거나 신청을 취소하면 그때 바로 삭제합니다."
+ *  - waiting  → notified : delete (알림 보냄 — 연락처를 즉시 삭제)
+ *  - (waiting|notified|cancelled) → cancelled : delete (취소 — 연락처를 즉시 삭제, 남은 옛 행의 정리 포함)
+ *  - notified → notified : 거부(409, allowed: ['cancelled']) — 남아 있던 옛 notified 행은 취소·삭제로만 지운다
+ *  - cancelled → notified : 거부(409, allowed: ['cancelled'])
+ *  - 모르는 현재 상태나 허용 밖 전이 : 거부(409)
+ * @returns {{ok:true, action:'delete', changed:boolean, status:string}
+ *         | {ok:false, code:'INVALID_STATUS'|'INVALID_STATUS_TRANSITION', from:string, to:string, allowed?:string[], accepted?:string[]}}
+ */
+export function planRestockTransition(currentStatus, targetStatus) {
+  const from = text(currentStatus, 20).toLowerCase();
+  const to = text(targetStatus, 20).toLowerCase();
+  if (RESTOCK_ACTION_STATUSES.indexOf(to) === -1) {
+    return { ok: false, code: 'INVALID_STATUS', from: from, to: to, accepted: RESTOCK_ACTION_STATUSES.slice() };
+  }
+  const allowed = Object.prototype.hasOwnProperty.call(RESTOCK_ALLOWED_TRANSITIONS, from)
+    ? RESTOCK_ALLOWED_TRANSITIONS[from] : [];
+  if (allowed.indexOf(to) === -1) {
+    return { ok: false, code: 'INVALID_STATUS_TRANSITION', from: from, to: to, allowed: allowed.slice() };
+  }
+  // 알림 보냄(notified)이든 취소(cancelled)든 상태만 바꾸지 않고 행을 지운다 — 개인정보를 남기지 않는다.
+  return { ok: true, action: 'delete', changed: true, status: to };
 }
 
 function unavailable(reason, checkedAt) {
