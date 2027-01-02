@@ -110,14 +110,47 @@
     return { row: row, bubble: bubble };
   }
 
+  /* AI 견적 도우미: 대화에서 B2B 견적 의도와 수량을 읽으면 상품 페이지의
+   * 기존 B2B 견적 폼으로 가는 링크를 대화 아래에 보여 준다. 접수는 기존
+   * 견적 폼(/api/b2b-quote)이 그대로 맡는다 — 여기서 보내거나 저장하는 것은 없다.
+   * 링크는 같은 탭에서 열리는 평범한 상대 경로(href)다. */
+  function renderQuoteCta() {
+    var box = document.getElementById('aiQuoteCta');
+    if (!box) return;
+    while (box.firstChild) box.removeChild(box.firstChild);
+    var helper = globalThis.KorualQuoteHelper;
+    var texts = [];
+    messages.forEach(function (m) { if (m.role === 'user') texts.push(m.content); });
+    var offer = helper ? helper.detectQuoteOpportunity(texts) : null;
+    if (!offer) { box.hidden = true; return; }
+    box.hidden = false;
+    var link = el('a', 'ai-quote-link', 'B2B 견적 폼 열기' + (offer.quantity ? ' — ' + offer.quantity + '장 선택됨' : ''));
+    link.href = offer.url;
+    box.appendChild(link);
+    var note = '내용을 확인하고 직접 제출해 주세요.';
+    if (offer.quantity_raw && !offer.quantity) {
+      note = '대화의 ' + offer.quantity_raw + ' 요청은 단가표(10장부터) 밖이라 수량 선택 없이 견적 폼만 엽니다. ' + note;
+    } else if (offer.quantity_raw && offer.quantity_raw !== offer.quantity + '장') {
+      note = '대화의 ' + offer.quantity_raw + ' 요청은 단가표의 ' + offer.quantity + '장 옵션으로 선택됩니다. ' + note;
+    }
+    var filled = [];
+    if (offer.quantity) filled.push(offer.quantity + '장');
+    if (offer.memo_hint) filled.push("메모 '" + offer.memo_hint + "'");
+    note = filled.length
+      ? '상품 페이지의 B2B 견적 요청 폼에 ' + filled.join(', ') + ' 미리 채워집니다. ' + note
+      : '상품 페이지의 B2B 견적 요청 폼으로 이동합니다. ' + note;
+    box.appendChild(el('span', 'ai-quote-note', note));
+  }
+
   function render() {
     var box = document.getElementById('aiMessages');
     while (box.firstChild) box.removeChild(box.firstChild);
     if (!messages.length) {
       addRow('ai', '안녕하세요, KORUAL AI입니다. 호텔 타월 구성·가격, B2B 단가, 재입고 알림을 안내해 드릴게요.');
-      return;
+    } else {
+      messages.forEach(function (m) { addRow(m.role === 'user' ? 'user' : 'ai', m.content, false, m.meta); });
     }
-    messages.forEach(function (m) { addRow(m.role === 'user' ? 'user' : 'ai', m.content, false, m.meta); });
+    renderQuoteCta();
   }
 
   function setBusy(v) {

@@ -624,6 +624,37 @@
     };
   }
 
+  /* AI 견적 도우미(/ai)가 넘긴 query(quantity, memo)를 견적 폼에 미리 채운다.
+   * 값은 quote-helper.js의 허용 목록으로 다시 검증한다. 보내지 않는다 —
+   * 사용자가 내용과 동의를 확인한 뒤 [견적 요청 보내기]를 직접 누른다. */
+  function applyQuotePrefill(search, select, memoField, formNode) {
+    const helper = globalThis.KorualQuoteHelper;
+    const result = { applied: false, quantity: null, memo: null };
+    if (!helper) return result;
+    const prefill = helper.parseQuotePrefill(search);
+    if (prefill.quantity !== null && select) {
+      const exists = Array.prototype.some.call(select.options, function (option) {
+        return option.value === String(prefill.quantity);
+      });
+      if (exists) {
+        select.value = String(prefill.quantity);
+        // change를 보내야 옆의 수량 요약(장당 단가·절감)이 같은 값으로 다시 계산된다.
+        select.dispatchEvent(new globalThis.Event('change'));
+        result.quantity = prefill.quantity;
+        result.applied = true;
+      }
+    }
+    if (prefill.memo && memoField && !memoField.value) {
+      memoField.value = prefill.memo.slice(0, helper.MEMO_MAX_LENGTH);
+      result.memo = prefill.memo;
+      result.applied = true;
+    }
+    if (result.applied && formNode && typeof formNode.scrollIntoView === 'function') {
+      formNode.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    return result;
+  }
+
   /* ---- DOM wiring (skipped when there is no document: Node tests) --------- */
 
   function cell(tag, textValue, className) {
@@ -683,6 +714,9 @@
     // call to sort out, and the quote endpoint has no idempotency key of its own.
     let submitting = false;
     let restockSubmitting = false;
+    // AI 견적 도우미(/ai)의 링크로 들어온 수량·메모는 카탈로그가 선택지를 채운 뒤
+    // 한 번만 채운다. 다시 render()가 불려도 사용자가 고른 값을 덮지 않는다.
+    let prefillApplied = false;
 
     function restockOpen() {
       return Boolean(restockForm && restockConsent && restockConsent.checked && catalogState(catalog).ok && soldOutVariants(catalog).length > 0);
@@ -912,6 +946,12 @@
         });
         updateQuantityLine();
       }
+      if (!prefillApplied) {
+        const search = globalThis.location && typeof globalThis.location.search === 'string' ? globalThis.location.search : '';
+        const memoField = form && form.elements ? form.elements.memo : null;
+        const prefilled = applyQuotePrefill(search, quantitySelect, memoField, form);
+        if (prefilled.applied) prefillApplied = true;
+      }
       setFormEnabled();
     }
 
@@ -1123,6 +1163,7 @@
     termsLines: termsLines,
     quotePayload: quotePayload,
     quoteOutcome: quoteOutcome,
+    applyQuotePrefill: applyQuotePrefill,
     consentBlock: consentBlock,
     soldOutVariants: soldOutVariants,
     normalizeRestockContact: normalizeRestockContact,
