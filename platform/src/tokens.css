@@ -1,0 +1,64 @@
+/* KORUAL design tokens — one source for colour, type, spacing, radius, shadow
+ * and the Korean line-break base rule shared by the public pages.
+ *
+ * Layers (see docs/platform-source-structure.md):
+ *   src/tokens.css → src/legal.css (shared components) → src/partials/* → src/pages/* → build → dist
+ * Change a value here, not inside a page; pages only reference var(--…).
+ * Linked into the built page as /tokens.css by the head partial.
+ */
+
+@font-face {
+  font-family: "KORUAL Serif";
+  src: url("/assets/fonts/nanum-myeongjo-regular.woff2") format("woff2");
+  font-weight: 400; font-style: normal; font-display: swap;
+}
+@font-face {
+  font-family: "KORUAL Serif";
+  src: url("/assets/fonts/nanum-myeongjo-bold.woff2") format("woff2");
+  font-weight: 700; font-style: normal; font-display: swap;
+}
+
+:root {
+  /* colour — current public pages (black-marble / champagne-gold family) */
+  --ink: #0B0B0C; --ink-soft: #141416; --ink-line: #2A2A2E;
+  --gold: #C8A96A; --gold-soft: #E4D2A6; --line: rgba(200, 169, 106, .26);
+  --paper: #F5F1E8; --muted: #BDB7AC; --muted-2: #948E84;
+
+  /* brand reference (2027-01 brand criteria: matte black · gold · ivory).
+     Shared by /brand and later migrations; the pilot legal pages keep the
+     values above so this step changes no pixel. */
+  --brand-black: #141414; --brand-gold: #B08A4E; --brand-ivory: #F2EEE5;
+
+  /* type */
+  --serif: "KORUAL Serif", "Nanum Myeongjo", "AppleMyungjo", "Batang", Georgia, "Times New Roman", serif;
+  --sans: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", system-ui, sans-serif;
+
+  /* spacing (4px base) */
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
+  --space-5: 24px; --space-6: 32px; --space-7: 48px; --space-8: 84px;
+
+  /* radius */
+  --radius-sm: 2px; --radius-md: 6px; --radius-pill: 999px;
+
+  /* shadow */
+  --shadow-soft: 0 10px 30px rgba(0, 0, 0, .35);
+}
+
+/* base reset */
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: radial-gradient(900px 460px at 82% -8%, rgba(200, 169, 106, .10) 0%, transparent 60%) no-repeat, var(--ink);
+  color: var(--paper); font-family: var(--sans); line-height: 1.72; letter-spacing: -.004em;
+  -webkit-font-smoothing: antialiased;
+  /* Korean words stay whole; only an over-long token breaks to fit the screen. */
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+pre, code, kbd, samp, .mono, textarea[inputmode] { word-break: normal; }
+h1, h2, h3 { text-wrap: balance; }
+p { text-wrap: pretty; }
+::selection { background: rgba(200, 169, 106, .35); color: var(--paper); }
+a { color: var(--gold-soft); }
+a:hover { color: var(--gold); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }

@@ -1,5 +1,7 @@
 import { rm, mkdir, cp, copyFile, readFile, writeFile } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { toBrowserModule } from '../shared/quote-trust-build.mjs';
+import { assemblePages } from './src/assemble.mjs';
 
 const base = new URL('./', import.meta.url);
 const dist = new URL('./dist/', import.meta.url);
@@ -21,10 +23,8 @@ const files = [
   // the two scripts they call. Kept as plain files so a deployment serves them
   // without a bundler.
   'product.html',
-  // Public legal pages: terms, refund/exchange policy, privacy policy.
-  'terms.html',
-  'refund.html',
-  'privacy.html',
+  // Public legal pages (terms, refund, privacy) are NOT copied: they are assembled
+  // from src/pages + src/partials below (docs/platform-source-structure.md).
   // 404 page: Vercel answers any unmatched path with this file and HTTP 404
   // (2026-12-31, the catch-all rewrite to index.html was removed — it made
   // every unknown path answer 200 with the home page).
@@ -102,6 +102,15 @@ for (const file of files) {
   await copyFile(new URL(file, base), new URL(file, dist));
 }
 
+// Pilot page assembly (2027-01-02): the three legal pages are built from
+// platform/src/pages/*.html with <!-- include: partials/… --> markers expanded,
+// sharing the design tokens and the legal-family CSS instead of copying inline
+// styles into every page. The output is still a complete standalone HTML file.
+await mkdir(new URL('./dist/', base), { recursive: true });
+const assembledPages = await assemblePages({ outDir: fileURLToPath(dist) });
+await copyFile(new URL('./src/tokens.css', base), new URL('./dist/tokens.css', base));
+await copyFile(new URL('./src/legal.css', base), new URL('./dist/legal.css', base));
+
 // Product photography used by the home plate and the product page.
 const assets = [
   'assets/product-13-bath-towel.jpg',
@@ -140,4 +149,4 @@ for (const file of publicRootFiles) {
 const trust = await readFile(new URL('../shared/quote-trust.mjs', import.meta.url), 'utf8');
 await writeFile(new URL('./dist/quote-trust.js', base), toBrowserModule(trust));
 
-console.log(`KORUAL production build complete: ${files.length} assets + cc app + ${publicRootFiles.length} public root files + quote-trust.js + ${assets.length} images`); // success-flow-2026-10-02
+console.log(`KORUAL production build complete: ${files.length} assets + ${assembledPages.length} assembled pages (${assembledPages.join(', ')}) + tokens.css/legal.css + cc app + ${publicRootFiles.length} public root files + quote-trust.js + ${assets.length} images`); // success-flow-2026-10-02
