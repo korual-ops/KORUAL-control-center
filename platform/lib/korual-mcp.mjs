@@ -27,7 +27,7 @@ export const MCP_TOOLS = Object.freeze([
   },
   {
     name: 'korual_quote_estimate',
-    description: '수량(장)을 주면 공개 B2B 단가표에서 해당 수량의 단가·총액을 계산해 준다. 단가표에 없는 수량은 견적 요청을 안내한다.',
+    description: '수량(장)을 주면 공개 B2B 단가표에서 해당 수량의 단가·총액을 계산해 준다. 단가표에 없는 수량은 가까운 아래·위 단가표 수량(lower_tier·higher_tier)을 참고로 알려 주고 견적 요청을 안내한다.',
     inputSchema: {
       type: 'object',
       properties: { quantity: { type: 'integer', minimum: 1, description: '호텔 타월 수량(장). 예: 100' } },
@@ -114,12 +114,28 @@ export function createKorualMcpHandler(options = {}) {
           quote_url: QUOTE_URL,
         });
       }
+      // 단가표 밖 수량: 가까운 아래·위 단가표 수량을 참고로만 알려 주고, 이 수량의
+      // 금액은 임의로 계산하지 않는다(가까운 수량으로 올리거나 내리지 않음).
+      const sorted = tiers.slice().sort((a, b) => a.quantity - b.quantity);
+      let lower = null;
+      let higher = null;
+      for (const tier of sorted) {
+        if (tier.quantity < quantity) lower = tier;
+        else if (tier.quantity > quantity && higher === null) higher = tier;
+      }
+      const tierRef = (tier) => (tier ? { quantity: tier.quantity, amount: tier.amount, per_unit: Math.round(tier.amount / tier.quantity) } : null);
+      const tierTable = sorted.map((tier) => tier.quantity).join('·');
+      const message = tierTable
+        ? '단가표(' + tierTable + '장)에 없는 수량입니다. 임의로 가까운 수량의 단가를 적용하지 않으며, 견적은 B2B 견적 요청으로 접수해 주세요.'
+        : '단가표를 불러오지 못해 이 수량의 단가를 계산할 수 없습니다. B2B 견적 요청으로 접수해 주세요.';
       return textResult({
         ok: true,
         matched: false,
         quantity,
+        lower_tier: tierRef(lower),
+        higher_tier: tierRef(higher),
         available_tiers: tiers,
-        message: '단가표에 없는 수량입니다. B2B 견적 요청으로 접수해 주세요.',
+        message,
         quote_url: QUOTE_URL,
       });
     }

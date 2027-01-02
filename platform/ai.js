@@ -117,7 +117,12 @@
    *
    * 2단계: 링크 문구에 수량별 예상 단가를 보여 준다. 금액은 공개 카탈로그
    * GET /api/catalog의 b2b.tiers에서만 읽고(하드코딩 없음), 페이지 메모리에 한 번만
-   * 불러 캐시한다. 실패하면 조용히 1단계 문구를 그대로 둔다. */
+   * 불러 캐시한다. 실패하면 조용히 1단계 문구를 그대로 둔다.
+   *
+   * 정직한 수량 규칙: 단가표에 정확히 있는 수량만 선택·금액 표시. 단가표 밖 수량
+   * (75장, 1000장 …)은 가장 가까운 수량으로 바꾸지 않고 금액도 보여 주지 않으며
+   * "별도 견적"이라고 적고 요청 수량을 메모에 적어 보낸다. 10장 미만은 수량 없이
+   * 견적 폼만 연다. */
   var QUOTE_CATALOG_URL = '/api/catalog';
   var quoteTiers = null;        // null=아직 모름, 배열=불러온 공개 단가표
   var quoteTiersLoading = false;
@@ -155,15 +160,26 @@
     var link = el('a', 'ai-quote-link', label);
     link.href = offer.url;
     box.appendChild(link);
+    var tiers = helper && helper.QUOTE_QUANTITIES ? helper.QUOTE_QUANTITIES : [];
+    var minTier = tiers.length ? Math.min.apply(null, tiers) : null;
+    var tierRange = tiers.length ? tiers.join('·') + '장' : '';
+    var requested = typeof offer.requested === 'number' ? offer.requested : null;
+    var offTier = !offer.quantity && requested !== null && minTier !== null && requested >= minTier;
+    var memoText = offTier && helper && helper.requestMemo ? helper.requestMemo(requested, offer.memo_hint) : null;
     var note = '내용을 확인하고 직접 제출해 주세요.';
     if (offer.quantity_raw && !offer.quantity) {
-      note = '대화의 ' + offer.quantity_raw + ' 요청은 단가표(10장부터) 밖이라 수량 선택 없이 견적 폼만 엽니다. ' + note;
+      if (offTier) {
+        note = '대화의 ' + offer.quantity_raw + ' 요청은 단가표(' + tierRange + ') 밖이라 수량을 선택하지 않고, 요청 수량을 메모에 적어 견적 폼을 엽니다. 금액은 표시하지 않습니다. ' + note;
+      } else {
+        note = '대화의 ' + offer.quantity_raw + ' 요청은 단가표(' + minTier + '장부터) 밖이라 수량 선택 없이 견적 폼만 엽니다. ' + note;
+      }
     } else if (offer.quantity_raw && offer.quantity_raw !== offer.quantity + '장') {
       note = '대화의 ' + offer.quantity_raw + ' 요청은 단가표의 ' + offer.quantity + '장 옵션으로 선택됩니다. ' + note;
     }
     var filled = [];
     if (offer.quantity) filled.push(offer.quantity + '장');
-    if (offer.memo_hint) filled.push("메모 '" + offer.memo_hint + "'");
+    if (memoText) filled.push("메모 '" + memoText + "'");
+    else if (offer.memo_hint) filled.push("메모 '" + offer.memo_hint + "'");
     note = filled.length
       ? '상품 페이지의 B2B 견적 요청 폼에 ' + filled.join(', ') + ' 미리 채워집니다. ' + note
       : '상품 페이지의 B2B 견적 요청 폼으로 이동합니다. ' + note;
