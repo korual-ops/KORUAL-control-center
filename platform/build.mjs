@@ -30,6 +30,8 @@ const files = [
   // every unknown path answer 200 with the home page).
   '404.html',
   'storefront.js',
+  // AI 견적 도우미: /ai(ai.js)와 /product(storefront.js)가 함께 쓰는 수량·메모 규칙.
+  'quote-helper.js',
   'korual-ai.js',
   'ai.html',
   'ai.js',

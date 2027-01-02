@@ -57,6 +57,7 @@
       <button id="aiClear" class="ai-text-btn" type="button">대화 지우기</button>
     </div>
     <div id="aiMessages" class="ai-messages" role="log" aria-live="polite" aria-label="대화 내용"></div>
+    <div id="aiQuoteCta" class="ai-quote-cta" role="region" aria-label="AI 견적 도우미" hidden></div>
     <div class="ai-cats" id="aiCats" role="tablist" aria-label="상담 카테고리">
       <button type="button" role="tab" class="active" data-cat="all" aria-selected="true">전체</button>
       <button type="button" role="tab" data-cat="product" aria-selected="false">제품·가격</button>
@@ -86,6 +87,7 @@
     <p class="ai-disclaimer">AI 답변은 참고용이며, 실제 견적·재고는 상품 페이지와 담당자 안내를 기준으로 합니다.</p>
   </section>
 </main>
+<script src="/quote-helper.js" defer></script>
 <script src="/ai.js" defer></script>
 </body>
 </html>
