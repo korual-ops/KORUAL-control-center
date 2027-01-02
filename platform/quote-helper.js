@@ -154,6 +154,63 @@
     return { quantity: quantity, memo: sanitizeMemo(params.get('memo')) };
   }
 
+  /* ---- 2단계: 견적 도우미 링크에 예상 단가 표시 --------------------------
+   * 금액은 페이지가 /api/catalog에서 한 번 불러온 공개 B2B 단가표(b2b.tiers)에서만
+   * 읽는다. 이 파일에는 단가 숫자가 없고, 단가표에 정확히 있는 수량일 때만 금액을
+   * 붙인다. 단가표를 못 불러왔거나(no catalog) 없는 수량이면 1단계 문구 그대로. */
+
+  var QUOTE_CTA_BASE = 'B2B 견적 폼 열기';
+
+  /** 원 단위 금액에 천 단위 쉼표를 넣는다(800000 → "800,000"). 양의 정수가 아니면 null. */
+  function formatWon(amount) {
+    var number = Number(amount);
+    if (!Number.isSafeInteger(number) || number < 1) return null;
+    return String(number).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  }
+
+  /** /api/catalog 공개 응답에서 B2B 단가표만 [{quantity, amount}]로 추린다.
+   *  배열이 아니거나 모양이 맞지 않으면 null(단가 없음으로 취급).
+   *  금액·수량은 양의 정수만 남기고, 원가·마진 같은 내부 필드는 아예 읽지 않는다. */
+  function extractQuoteTiers(catalog) {
+    if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) return null;
+    var tiers = catalog.b2b && Array.isArray(catalog.b2b.tiers) ? catalog.b2b.tiers : null;
+    if (!tiers) return null;
+    var out = [];
+    for (var i = 0; i < tiers.length; i++) {
+      var tier = tiers[i];
+      if (!tier || typeof tier !== 'object') continue;
+      var quantity = Number(tier.quantity);
+      var amount = Number(tier.amount);
+      if (!Number.isSafeInteger(quantity) || quantity < 1) continue;
+      if (!Number.isSafeInteger(amount) || amount < 1) continue;
+      out.push({ quantity: quantity, amount: amount });
+    }
+    return out;
+  }
+
+  /** 견적 도우미 링크 문구를 만든다.
+   *  @param {{quantity:number|null}} opportunity detectQuoteOpportunity 결과
+   *  @param {Array<{quantity:number, amount:number}>|null} tiers 공개 단가표(없으면 null)
+   *  @returns {string} 단가표에 정확히 있는 수량이면
+   *    "B2B 견적 폼 열기 — 100장 · 800,000원 (VAT 별도)", 아니면 기존 문구
+   *    ("B2B 견적 폼 열기 — 100장 선택됨" 또는 "B2B 견적 폼 열기"). */
+  function formatQuoteCtaLabel(opportunity, tiers) {
+    var offer = opportunity && typeof opportunity === 'object' ? opportunity : null;
+    var requested = offer ? Number(offer.quantity) : NaN;
+    var quantity = Number.isSafeInteger(requested) && requested >= 1 ? requested : null;
+    var fallback = QUOTE_CTA_BASE + (quantity ? ' — ' + quantity + '장 선택됨' : '');
+    if (!quantity || QUOTE_QUANTITIES.indexOf(quantity) === -1) return fallback;
+    var list = Array.isArray(tiers) ? tiers : [];
+    for (var i = 0; i < list.length; i++) {
+      var tier = list[i];
+      if (!tier || typeof tier !== 'object') continue;
+      if (Number(tier.quantity) !== quantity) continue;
+      var won = formatWon(tier.amount);
+      if (won !== null) return QUOTE_CTA_BASE + ' — ' + quantity + '장 · ' + won + '원 (VAT 별도)';
+    }
+    return fallback;
+  }
+
   /** 대화의 사용자 메시지들에서 견적 도우미 제안을 만든다.
    *  B2B 견적 의도가 없으면 null.
    *  @param {string[]} userMessages 사용자가 보낸 메시지 내용(시간순)
@@ -194,6 +251,9 @@
     sanitizeMemo: sanitizeMemo,
     buildQuoteUrl: buildQuoteUrl,
     parseQuotePrefill: parseQuotePrefill,
-    detectQuoteOpportunity: detectQuoteOpportunity
+    detectQuoteOpportunity: detectQuoteOpportunity,
+    formatWon: formatWon,
+    extractQuoteTiers: extractQuoteTiers,
+    formatQuoteCtaLabel: formatQuoteCtaLabel
   };
 });

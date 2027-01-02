@@ -255,6 +255,66 @@ test('개인정보는 메모·링크로 옮겨지지 않는다', () => {
   assert.equal(onlyPii.url, '/product?quantity=30#quoteForm');
 });
 
+/* ---- 2단계: 견적 도우미 링크의 예상 단가 ---------------------------------- */
+
+test('formatWon: 천 단위 쉼표를 넣고, 양의 정수가 아니면 null', () => {
+  assert.equal(helper.formatWon(800000), '800,000');
+  assert.equal(helper.formatWon(85000), '85,000');
+  assert.equal(helper.formatWon(8000), '8,000');
+  assert.equal(helper.formatWon(500), '500');
+  assert.equal(helper.formatWon(1000000), '1,000,000');
+  for (const bad of [0, -1, -800000, 1.5, NaN, Infinity, -Infinity, null, undefined, '', 'abc', {}, []]) {
+    assert.equal(helper.formatWon(bad), null, JSON.stringify(bad));
+  }
+});
+
+test('extractQuoteTiers: /api/catalog 공개 응답에서 수량·금액만 추린다', () => {
+  assert.deepEqual(plain(helper.extractQuoteTiers(CATALOG)), [
+    { quantity: 10, amount: 85000 },
+    { quantity: 30, amount: 249000 },
+    { quantity: 50, amount: 405000 },
+    { quantity: 100, amount: 800000 }
+  ]);
+  // 응답에 내부 필드(원가·마진)가 섞여 있어도 수량·금액만 남긴다.
+  const dirty = helper.extractQuoteTiers({
+    price_source: 'x',
+    b2b: { tiers: [{ quantity: 100, amount: 800000, unit_cost: 51000, margin_pct: 40, contribution: 1 }] }
+  });
+  assert.deepEqual(plain(dirty), [{ quantity: 100, amount: 800000 }]);
+  // 모양이 맞지 않거나 값이 이상한 행은 버린다.
+  assert.deepEqual(plain(helper.extractQuoteTiers({
+    b2b: { tiers: [null, 42, { quantity: 0, amount: 100 }, { quantity: 10, amount: -1 }, { quantity: 'x', amount: 1 }, { quantity: 30, amount: 249000 }] }
+  })), [{ quantity: 30, amount: 249000 }]);
+  for (const bad of [null, undefined, '', 'x', 42, [], {}, { b2b: null }, { b2b: {} }, { b2b: { tiers: 'nope' } }]) {
+    assert.equal(helper.extractQuoteTiers(bad), null, JSON.stringify(bad));
+  }
+});
+
+test('formatQuoteCtaLabel: 단가표에 정확히 있는 수량만 예상 단가를 붙인다', () => {
+  // 정확한 단가표 수량 — "B2B 견적 폼 열기 — 100장 · 800,000원 (VAT 별도)"
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 100 }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기 — 100장 · 800,000원 (VAT 별도)');
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 10 }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기 — 10장 · 85,000원 (VAT 별도)');
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 30 }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기 — 30장 · 249,000원 (VAT 별도)');
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 50 }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기 — 50장 · 405,000원 (VAT 별도)');
+  // 금액은 전달받은 단가표에서만 나온다(하드코딩 없음).
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 100 }, [{ quantity: 100, amount: 123000 }]), 'B2B 견적 폼 열기 — 100장 · 123,000원 (VAT 별도)');
+
+  // 카탈로그 없음/모양 이상 → 1단계 문구 그대로(금액 없음).
+  for (const none of [null, undefined, [], {}, 'x']) {
+    assert.equal(helper.formatQuoteCtaLabel({ quantity: 100 }, none), 'B2B 견적 폼 열기 — 100장 선택됨', JSON.stringify(none));
+  }
+  // 단가표에 없는 수량 → 기존 문구 그대로.
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 30 }, [{ quantity: 100, amount: 800000 }]), 'B2B 견적 폼 열기 — 30장 선택됨');
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 25 }, [{ quantity: 25, amount: 999999 }]), 'B2B 견적 폼 열기 — 25장 선택됨');
+  // 금액이 이상한 행은 건너뛴다.
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 100 }, [null, { quantity: 100, amount: 0 }, { quantity: 100, amount: '<b>' }]), 'B2B 견적 폼 열기 — 100장 선택됨');
+  // 수량 없는 상담·제안 없음 → "B2B 견적 폼 열기".
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: null }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기');
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 'abc' }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기');
+  assert.equal(helper.formatQuoteCtaLabel(null, CATALOG.b2b.tiers), 'B2B 견적 폼 열기');
+  assert.equal(helper.formatQuoteCtaLabel(undefined, null), 'B2B 견적 폼 열기');
+});
+
 /* ---- 상품 페이지: 미리 채우기 -------------------------------------------- */
 
 function fakeSelect(values, initial) {
@@ -417,11 +477,12 @@ const flush = async () => {
 
 const AI_IDS = ['aiMessages', 'aiSessionList', 'aiSend', 'aiInput', 'aiStatus', 'aiCount', 'aiNewChat', 'aiForm', 'aiClear', 'aiQuoteCta', 'aiSuggest', 'aiCats'];
 
-async function openAiPage({ stored = null } = {}) {
+async function openAiPage({ stored = null, catalog = undefined, catalogStatus = 200 } = {}) {
   const nodes = new Map(AI_IDS.map((id) => [id, new StubNode('div')]));
   const store = new Map();
   if (stored !== null) store.set('korual_ai_messages_v1', JSON.stringify(stored));
   let docReady = null;
+  const fetchCalls = [];
   const sandbox = {
     console,
     URLSearchParams,
@@ -436,12 +497,29 @@ async function openAiPage({ stored = null } = {}) {
       createTextNode: (text) => ({ textContent: String(text) }),
       querySelectorAll: () => []
     },
-    fetch: async () => ({
-      ok: true,
-      status: 200,
-      headers: { get: () => 'application/json' },
-      json: async () => ({ ok: true, reply: 'B2B 100장 단가는 800,000원(VAT 별도)입니다.', provider: 'fake' })
-    }),
+    fetch: async (url) => {
+      fetchCalls.push(String(url));
+      if (String(url).indexOf('/api/catalog') === 0) {
+        // 2단계: 견적 도우미가 예상 단가를 읽는 공개 카탈로그 응답 스텁.
+        if (catalog === 'throw') throw new Error('offline');
+        if (catalogStatus !== 200) {
+          return { ok: false, status: catalogStatus, headers: { get: () => 'application/json' }, json: async () => ({ ok: false }) };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: { get: () => 'application/json' },
+          // catalog를 주지 않으면 카탈로그가 아닌 응답(단가표 없음)이 온 것으로 본다.
+          json: async () => (catalog === undefined ? { ok: true, reply: 'no catalog' } : catalog)
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        headers: { get: () => 'application/json' },
+        json: async () => ({ ok: true, reply: 'B2B 100장 단가는 800,000원(VAT 별도)입니다.', provider: 'fake' })
+      };
+    },
     setTimeout,
     clearTimeout
   };
@@ -454,6 +532,7 @@ async function openAiPage({ stored = null } = {}) {
   return {
     cta,
     nodes,
+    fetchCalls,
     async send(text) {
       const input = nodes.get('aiInput');
       input.value = text;
@@ -528,3 +607,67 @@ test('AI 견적 도우미 카드: 저장된 대화를 다시 열 때도 같은 �
   const notQuote = await openAiPage({ stored: [{ role: 'user', content: '배송과 출고 기간은 얼마나 걸려?' }] });
   assert.equal(notQuote.cta.hidden, true);
 });
+
+/* ---- 2단계: 공개 카탈로그로 예상 단가를 보여 주는 /ai 카드 ------------------ */
+
+test('AI 견적 도우미 카드(2단계): 공개 카탈로그 단가표를 한 번만 불러 예상 단가를 보여 준다', async () => {
+  const page = await openAiPage({ catalog: CATALOG });
+  await page.send('호텔 100장 견적');
+  const link = page.cta.children[0];
+  assert.equal(link.tagName, 'A');
+  assert.equal(link.textContent, 'B2B 견적 폼 열기 — 100장 · 800,000원 (VAT 별도)');
+  assert.equal(link.href, '/product?quantity=100&memo=' + encodeURIComponent('호텔') + '#quoteForm');
+  assert.equal(link.target, undefined);
+  assert.match(page.cta.children[1].textContent, /100장/);
+  // 카탈로그는 한 번만 요청하고, 대화가 이어져 다시 그릴 때는 캐시를 쓴다.
+  assert.equal(page.fetchCalls.filter((u) => u.indexOf('/api/catalog') === 0).length, 1);
+
+  await page.send('아니 50장으로 할게요');
+  assert.equal(page.cta.children[0].textContent, 'B2B 견적 폼 열기 — 50장 · 405,000원 (VAT 별도)');
+  assert.equal(page.cta.children[0].href, '/product?quantity=50&memo=' + encodeURIComponent('호텔') + '#quoteForm');
+  assert.equal(page.fetchCalls.filter((u) => u.indexOf('/api/catalog') === 0).length, 1);
+  // 카탈로그 GET은 /api/ai와 다른 주소로, 같은 탭 평범한 링크만 만들고 제출은 없다.
+  assert.equal(page.fetchCalls.filter((u) => u === '/api/catalog').length, 1);
+  assert.equal(aiSource.includes('innerHTML'), false);
+  assert.equal(aiSource.includes('800000'), false, '단가를 ai.js에 하드코딩하지 않는다');
+  assert.equal(aiSource.includes('800,000'), false, '단가를 ai.js에 하드코딩하지 않는다');
+  assert.match(aiSource, /formatQuoteCtaLabel\(offer, quoteTiers\)/);
+  assert.match(aiSource, /'\/api\/catalog'/);
+});
+
+test('AI 견적 도우미 카드(2단계): 저장된 대화를 다시 열 때도 단가표가 있으면 금액을 보여 준다', async () => {
+  const reopened = await openAiPage({ stored: [{ role: 'user', content: '모텔 30장 견적 부탁해요' }], catalog: CATALOG });
+  await flush();
+  assert.equal(reopened.cta.children[0].textContent, 'B2B 견적 폼 열기 — 30장 · 249,000원 (VAT 별도)');
+  assert.equal(reopened.cta.children[0].href, '/product?quantity=30&memo=' + encodeURIComponent('모텔') + '#quoteForm');
+});
+
+test('AI 견적 도우미 카드(2단계): 카탈로그 실패·비정상 응답·단가표에 없는 수량이면 1단계 문구 그대로', async () => {
+  for (const opts of [{ catalogStatus: 500 }, { catalog: 'throw' }, { catalog: null }, { catalog: {} }]) {
+    const page = await openAiPage(opts);
+    await page.send('호텔 100장 견적');
+    assert.equal(page.cta.hidden, false, JSON.stringify(opts));
+    assert.equal(page.cta.children[0].textContent, 'B2B 견적 폼 열기 — 100장 선택됨', JSON.stringify(opts));
+    assert.equal(page.cta.children[0].href, '/product?quantity=100&memo=' + encodeURIComponent('호텔') + '#quoteForm');
+    // 실패해도 한 번만 시도하고 다시 요청하지 않는다.
+    assert.equal(page.fetchCalls.filter((u) => u.indexOf('/api/catalog') === 0).length, 1, JSON.stringify(opts));
+  }
+
+  // 수량이 단가표에 없으면 금액 없이 기존 문구.
+  const partial = await openAiPage({ catalog: { b2b: { tiers: [{ quantity: 50, amount: 405000 }] } } });
+  await partial.send('호텔 100장 견적');
+  assert.equal(partial.cta.children[0].textContent, 'B2B 견적 폼 열기 — 100장 선택됨');
+
+  // 수량 없는 상담·10장 미만은 카탈로그를 아예 부르지 않고 기존 문구.
+  const consult = await openAiPage({ catalog: CATALOG });
+  await consult.send('호텔·숙소에 납품하려면 어떻게 해?');
+  assert.equal(consult.cta.children[0].textContent, 'B2B 견적 폼 열기');
+  assert.equal(consult.fetchCalls.filter((u) => u.indexOf('/api/catalog') === 0).length, 0);
+
+  const small = await openAiPage({ catalog: CATALOG });
+  await small.send('5장 견적');
+  assert.equal(small.cta.children[0].textContent, 'B2B 견적 폼 열기');
+  assert.equal(small.cta.children[0].href, '/product#quoteForm');
+  assert.equal(small.fetchCalls.filter((u) => u.indexOf('/api/catalog') === 0).length, 0);
+});
+
