@@ -127,6 +127,9 @@ await cp(new URL('./public/cc/', base), new URL('./dist/cc/', base), { recursive
 const publicRootFiles = [
   'tiktokZErLh9tfVV3EEDJpLZScv1lIWkjmGtx7.txt',
   'korual-tiktok-icon-1024.png',
+  // RSS feed for AI crawlers / feed readers (2027-01-02 GEO/AEO): a static
+  // list of the real public pages. Head <link rel="alternate"> points here.
+  'feed.xml',
 ];
 for (const file of publicRootFiles) {
   await copyFile(new URL(`./public/${file}`, base), new URL(file, dist));

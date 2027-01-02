@@ -124,8 +124,13 @@ test('the product page has a complete Twitter Card and keeps its OG/canonical ta
 
 test('the product page carries a Product JSON-LD that is valid, sold out, and holds no price of its own', () => {
   const raw = jsonLdBlocks(product);
-  assert.equal(raw.length, 1);
-  const block = JSON.parse(raw[0]);
+  // 2027-01-02: a FAQPage block was added next to the Product block for the
+  // GEO/AEO audit. The Product block stays first (storefront.js reads
+  // #productJsonLd by id); FAQPage has its own block and its own test.
+  assert.ok(raw.length >= 1);
+  assert.equal(JSON.parse(raw[0])['@type'], 'Product');
+  const rawProduct = raw[0];
+  const block = JSON.parse(rawProduct);
   assert.equal(block['@context'], 'https://schema.org');
   assert.equal(block['@type'], 'Product');
   assert.equal(block.name, 'KORUAL BATH TOWEL');
@@ -139,7 +144,7 @@ test('the product page carries a Product JSON-LD that is valid, sold out, and ho
   assert.equal(block.offers.priceCurrency, 'KRW');
   // Current catalogue: every B2C variant is sold out. Never InStock.
   assert.equal(block.offers.availability, 'https://schema.org/OutOfStock');
-  assert.equal(raw[0].includes('InStock'), false);
+  assert.equal(rawProduct.includes('InStock'), false);
   // The static page holds no price literal; storefront.js fills it from /api/catalog.
   assert.equal(block.offers.price, undefined);
   // JSON-LD sits in <head>, and the script is findable by storefront.js.

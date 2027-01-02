@@ -1737,3 +1737,15 @@ html[data-theme="dark"] .booking-confirmation-notice[data-state="declined"]{back
   .lab-entry{grid-template-columns:minmax(0,1fr)}
   .lab-entry-visual{border-left:0;padding-left:0;margin-top:4px}
 }
+
+/* 18. Home internal-link footer (2027-01-02, GEO/AEO audit) ---------------- */
+
+.site-footer{
+  margin:18px 0 8px;padding-top:14px;
+  border-top:1px solid var(--line);
+  font-size:12px;line-height:1.8;color:var(--muted);
+}
+.site-footer nav{display:flex;flex-wrap:wrap;gap:6px 14px}
+.site-footer a{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
+.site-footer p{margin:8px 0 0}
+

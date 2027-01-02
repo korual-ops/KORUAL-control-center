@@ -67,14 +67,19 @@ test('the sitemap lastmod is 2026-12-31 for all five public pages, not the stale
   assert.match(sitemap, /When korual\.shop starts serving this platform the <loc> values move to that host/);
 });
 
-test('both public pages advertise the product feed with an alternate JSON link in <head>', () => {
+test('both public pages advertise the product feed and the RSS feed with alternate links in <head>', () => {
+  // 2027-01-02: the RSS alternate (<link rel="alternate" type="application/rss+xml">)
+  // joins the product JSON feed link, so the guard now counts each type on its own.
   for (const [name, html] of [['index.html', index], ['product.html', product]]) {
     const head = html.slice(0, html.indexOf('</head>'));
     const links = [...head.matchAll(/<link\b[^>]*>/g)].map((m) => m[0]);
     const alternates = links.filter((tag) => /rel="alternate"/.test(tag));
-    assert.equal(alternates.length, 1, name + ' must carry exactly one alternate link');
-    assert.match(alternates[0], /type="application\/json"/, name + ' alternate type');
-    assert.match(alternates[0], new RegExp('href="' + FEED_PATH + '"'), name + ' alternate href');
+    const json = alternates.filter((tag) => /type="application\/json"/.test(tag));
+    assert.equal(json.length, 1, name + ' must carry exactly one JSON alternate link');
+    assert.match(json[0], new RegExp('href="' + FEED_PATH + '"'), name + ' alternate href');
+    const rss = alternates.filter((tag) => /type="application\/rss\+xml"/.test(tag));
+    assert.equal(rss.length, 1, name + ' must carry exactly one RSS alternate link');
+    assert.match(rss[0], /href="https:\/\/korual-control-center\.vercel\.app\/feed\.xml"/, name + ' RSS alternate href');
     assert.equal((html.match(new RegExp(FEED_PATH, 'g')) || []).length >= 1, true);
   }
 });
