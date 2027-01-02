@@ -270,3 +270,18 @@ test('the build ships the page and its script', () => {
   assert.match(build, /'operator\.html'/);
   assert.match(build, /'operator-ui\.js'/);
 });
+
+test('동의 안내 표(.privacy)의 값 열은 가격표 nowrap 규칙을 물려받지 않는다 (2027-01-02 모바일 가로 넘침)', () => {
+  // 가격표용 `tbody td:nth-child(2)` 규칙에 white-space: nowrap이 남아 있으면
+  // .privacy 안내 표의 값 열(td)까지 한 줄(최대 704px)로 늘어나 모바일 390px에서
+  // 동의 상자·폼·문서가 뷰포트 밖으로 넘쳤다(scrollWidth 792px > 390px).
+  assert.match(html, /<table class="privacy">/);
+  const rules = [...html.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), body: m[2] }));
+  const nowrapOnSecondColumn = rules.filter((r) => /td:nth-child\(2\)/.test(r.sel) && /white-space\s*:\s*nowrap/.test(r.body));
+  assert.equal(nowrapOnSecondColumn.length, 1, 'only the scoped price-column rule may set nowrap on the 2nd column');
+  assert.match(nowrapOnSecondColumn[0].sel, /table:not\(\.privacy\)\s+tbody\s+td:nth-child\(2\)/);
+  // 동의 안내 표 안의 td 규칙에는 nowrap이 없어야 한다.
+  for (const r of rules.filter((x) => /\.privacy\s+(td|th)/.test(x.sel))) {
+    assert.doesNotMatch(r.body, /white-space\s*:\s*nowrap/);
+  }
+});

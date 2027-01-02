@@ -75,14 +75,21 @@ CI에서는 `render-check-report` 아티팩트로 14일 보관한다. 종료 코
 
 로컬 Chromium(Playwright 1.49.1)으로 `platform/dist`와 프로덕션을 점검한 결과, 16개 중 15개 통과.
 **모바일 `/product`에서 가로 넘침 402px 발견** (`scrollWidth 792px > 기준 폭 390px`) — 프로덕션에서도 동일.
-원인은 `platform/product.html`의 `form { display: grid; }`가 열 Track을 내용 크기로 잡아
-`.grid`(auto-fit, minmax(220px,1fr))·`.consent`·`.privacy` 표가 743px 폭으로 늘어난 것.
-후속 수정안: `form { grid-template-columns: minmax(0, 1fr); }`(및 필요시 `.grid`의 `minmax(min(220px,100%),1fr)`).
+원인 분석과 수정은 아래 '같은 PR에서 수정' 참고.
 
 GitHub Actions 첫 실행(PR #154 head `d8a461f`, run 53297832182): 체크아웃·npm ci·Playwright Chromium·한글 폰트 설치·
 `npm run build`·아티팩트 업로드(`render-check-report`, 약 14MB)까지 모두 성공. 렌더 점검은 15/16 통과로
 `product [mobile]` 1건만 실패 — `scrollWidth 811px > 기준 폭 390px`(+421px), 콘솔 0·네트워크 0·한글 넘침 26건.
 CI 러너의 Noto Sans CJK 폰트 메트릭 차이로 로컬(402px)보다 넘침이 421px로 조금 더 크게 측정됐다.
+
+**같은 PR에서 수정(2027-01-02)**: 실제 지배 요소는 `platform/product.html`의
+`tbody td:nth-child(2) { white-space: nowrap; }`였다. 가격표의 가격·금액 열만을 위한 규칙인데
+`.privacy` 동의 안내 표의 값 열(td)까지 덮어 값이 한 줄(최대 704px)로 늘어났고, 그 min-content가
+`.consent`의 `1fr` 트랙과 `form`의 암묵적 열을 타고 770px로 번져 문서 폭이 792~811px가 됐다.
+규칙을 `table:not(.privacy) tbody td:nth-child(2)`로 한정해 `.privacy` 값 열은 정상 줄바꿈이 되게 하자
+모바일 `/product`가 390px 안에 들어왔다(폼 열 346px, 동의 상자 346px, 표 280px).
+데스크톱 `/product` 스크린샷은 수정 전과 픽셀 단위로 동일했고(변경 0px), 로컬 재점검은 16/16 통과.
+회귀 방지 테스트: `platform/test/storefront.test.js`의 `.privacy` nowrap 규칙 검사.
 
 ## 트러블슈팅
 
