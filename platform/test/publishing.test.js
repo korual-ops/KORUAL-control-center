@@ -92,6 +92,21 @@ test('the build ships both crawler files and the 404 page, so they are served in
   }
 });
 
+test('the build ships the TikTok verification file and app icon at the site root', async () => {
+  // 2027-01-02: both files were committed under public/, but build.mjs only
+  // copied public/cc into dist, so production answered 404 for each of them
+  // and TikTok's URL-prefix ownership check could not read its file. They are
+  // copied to dist as-is and checked after the build.
+  const files = ['tiktokZErLh9tfVV3EEDJpLZScv1lIWkjmGtx7.txt', 'korual-tiktok-icon-1024.png'];
+  for (const file of files) {
+    const source = await read('public/' + file);
+    assert.ok(source.length > 0, 'public/' + file + ' must exist');
+    assert.equal(build.includes(`'./public/${file}'`) || build.includes(file), true, 'build must copy public/' + file);
+    assert.equal(postbuild.includes("'" + file + "'"), true, 'postbuild must verify dist/' + file);
+  }
+  assert.equal(await read('public/tiktokZErLh9tfVV3EEDJpLZScv1lIWkjmGtx7.txt'), 'tiktok-developers-site-verification=ZErLh9tfVV3EEDJpLZScv1lIWkjmGtx7');
+});
+
 test('the pages describe themselves to a link preview', () => {
   for (const [name, html] of [['index.html', index], ['product.html', product]]) {
     for (const tag of ['og:title', 'og:description', 'og:image', 'og:url']) {

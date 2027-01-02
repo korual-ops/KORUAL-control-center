@@ -34,7 +34,9 @@ const byRel = new Map(files.map((f) => [f.rel, f]));
 const requiredDist = [
   'index.html', 'product.html', 'operator.html', 'simulator.html', 'lab.html',
   'terms.html', 'refund.html', 'privacy.html', '404.html',
-  'robots.txt', 'sitemap.xml', 'llms.txt', 'product.md', 'manifest.webmanifest', 'site.css', 'site.js'
+  'robots.txt', 'sitemap.xml', 'llms.txt', 'product.md', 'manifest.webmanifest', 'site.css', 'site.js',
+  // TikTok developer app files served from the site root (2027-01-02).
+  'tiktokZErLh9tfVV3EEDJpLZScv1lIWkjmGtx7.txt', 'korual-tiktok-icon-1024.png'
 ];
 for (const f of requiredDist) {
   if (!byRel.has(f)) problems.push(`missing dist file: ${f}`);
