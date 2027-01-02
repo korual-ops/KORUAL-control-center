@@ -36,7 +36,9 @@ const requiredDist = [
   'terms.html', 'refund.html', 'privacy.html', '404.html',
   'robots.txt', 'sitemap.xml', 'llms.txt', 'product.md', 'manifest.webmanifest', 'site.css', 'site.js',
   // TikTok developer app files served from the site root (2027-01-02).
-  'tiktokZErLh9tfVV3EEDJpLZScv1lIWkjmGtx7.txt', 'korual-tiktok-icon-1024.png'
+  'tiktokZErLh9tfVV3EEDJpLZScv1lIWkjmGtx7.txt', 'korual-tiktok-icon-1024.png',
+  // RSS feed served at /feed.xml (2027-01-02 GEO/AEO).
+  'feed.xml'
 ];
 for (const f of requiredDist) {
   if (!byRel.has(f)) problems.push(`missing dist file: ${f}`);

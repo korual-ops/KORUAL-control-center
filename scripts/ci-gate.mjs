@@ -106,6 +106,7 @@ const required = [
   'platform/sitemap.xml',
   'platform/llms.txt',
   'platform/product.md',
+  'platform/public/feed.xml',
   'platform/build.mjs',
   'platform/apps-script/Code.gs',
   'platform/apps-script/Macros.gs',
