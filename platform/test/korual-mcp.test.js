@@ -67,3 +67,20 @@ test('MCP catalog filters by sku and B2B returns tiers', async () => {
   const bp = JSON.parse(b.body.result.content[0].text);
   assert.equal(bp.b2b.tiers[0].amount, 800000);
 });
+
+test('MCP b2b guide points at the real quote form and site status lists public endpoints', async () => {
+  const h = createDefaultMcpHandler({ loadCatalog: async () => ({ product: { name: 'KORUAL' } }) });
+  const b = await call(h, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'korual_b2b_guide', arguments: {} } });
+  const bp = JSON.parse(b.body.result.content[0].text);
+  assert.equal(bp.url, 'https://korual-control-center.vercel.app/product#quoteForm');
+  assert.equal(JSON.stringify(bp).includes('#match'), false);
+  const s = await call(h, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'korual_site_status', arguments: {} } });
+  const sp = JSON.parse(s.body.result.content[0].text);
+  assert.equal(sp.ok, true);
+  assert.equal(sp.pages.product, 'https://korual-control-center.vercel.app/product');
+  assert.equal(sp.pages.ai, 'https://korual-control-center.vercel.app/ai');
+  assert.equal(sp.pages.llms, 'https://korual-control-center.vercel.app/llms.txt');
+  assert.equal(sp.endpoints.catalog, 'https://korual-control-center.vercel.app/api/catalog');
+  assert.equal(sp.endpoints.feed, 'https://korual-control-center.vercel.app/api/catalog/feed');
+  assert.equal(sp.endpoints.ai, 'https://korual-control-center.vercel.app/api/ai');
+});

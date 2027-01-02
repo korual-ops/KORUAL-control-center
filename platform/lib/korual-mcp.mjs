@@ -7,6 +7,7 @@ import { createApiRateLimiter } from './api-rate-limit.mjs';
 import { clientIp } from './api-contract.mjs';
 
 export const MCP_SERVER = Object.freeze({ name: 'korual-mcp', version: '1.0.0' });
+export const SITE_URL = 'https://korual-control-center.vercel.app';
 
 export const MCP_TOOLS = Object.freeze([
   {
@@ -72,7 +73,7 @@ export function createKorualMcpHandler(options = {}) {
         brand: 'KORUAL',
         summary: '호텔·숙소용 호텔 타월 B2B 납품. 수량별 단가표와 견적 접수는 공식 사이트의 B2B 견적 폼을 이용합니다.',
         b2b: catalog.b2b || null,
-        url: 'https://korual-control-center.vercel.app/#match',
+        url: SITE_URL + '/product#quoteForm',
         notice: '정확한 단가·납기·재고는 담당자 확인 후 확정됩니다.',
       });
     }
@@ -80,7 +81,17 @@ export function createKorualMcpHandler(options = {}) {
       return textResult({
         ok: true,
         service: 'korual',
-        url: 'https://korual-control-center.vercel.app/',
+        url: SITE_URL + '/',
+        pages: {
+          product: SITE_URL + '/product',
+          ai: SITE_URL + '/ai',
+          llms: SITE_URL + '/llms.txt',
+        },
+        endpoints: {
+          catalog: SITE_URL + '/api/catalog',
+          feed: SITE_URL + '/api/catalog/feed',
+          ai: SITE_URL + '/api/ai',
+        },
       });
     }
     throw new Error('UNKNOWN_TOOL');

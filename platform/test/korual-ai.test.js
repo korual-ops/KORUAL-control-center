@@ -40,6 +40,47 @@ test('korual-ai: catalog facts contain public prices/stock and no cost fields', 
   assert.match(prompt, /추측하거나 만들어 내지 않는다/);
 });
 
+test('korual-ai: facts include the policy/FAQ block behind the /ai suggested questions', () => {
+  const facts = buildCatalogFacts();
+  const prompt = buildKorualAiSystemPrompt();
+  // 환불·교환 (platform/refund.html)
+  assert.match(facts, /7일 이내 청약철회/);
+  assert.match(facts, /이용자 부담/);
+  assert.match(facts, /3개월 이내 또는 그 사실을 알게 된 날부터 30일 이내/);
+  assert.match(facts, /배송비는 판매자 부담/);
+  assert.match(facts, /3영업일 이내에 결제에 사용한 수단과 같은 방법/);
+  assert.match(facts, /출고 전에는 구매 채널 또는 문의처로 취소/);
+  assert.match(facts, /B2B 견적 주문은 견적서와 계약에서 정한/);
+  assert.match(facts, /korual@naver\.com · 0507-1342-7713/);
+  // 재입고 알림 (platform/privacy.html·product.html)
+  assert.match(facts, /재입고 알림 신청/);
+  assert.match(facts, /이메일 또는 휴대폰 번호/);
+  assert.match(facts, /접수일부터 180일 보관 후 파기/);
+  assert.match(facts, /알림 발송을 마치거나 신청을 취소하면 그때 바로 삭제/);
+  // 구매·배송·B2B 견적 (platform/product.md·llms.txt)
+  assert.match(facts, /이 사이트에서는 결제가 이루어지지 않습니다/);
+  assert.match(facts, /https:\/\/korual\.cafe24\.com\/product\/detail\.html\?product_no=13/);
+  assert.match(facts, /\/product#quoteForm/);
+  assert.match(facts, /3영업일 출고/);
+  assert.match(facts, /VAT 별도·배송비 포함/);
+  assert.match(facts, /대한민국 브랜드/);
+  // 사실 밖 추측 금지·개인정보 규칙은 그대로 남는다.
+  assert.match(prompt, /추측하거나 만들어 내지 않는다/);
+  assert.match(prompt, /확인이 필요합니다/);
+  assert.match(prompt, /개인정보/);
+});
+
+test('ai page nav links to the real B2B quote form, not the hidden home match screen', async () => {
+  const aiHtml = await readFile(new URL('../ai.html', import.meta.url), 'utf8');
+  const productHtml = await readFile(new URL('../product.html', import.meta.url), 'utf8');
+  const metaJs = await readFile(new URL('../meta.js', import.meta.url), 'utf8');
+  assert.equal(aiHtml.includes('/#match'), false);
+  assert.match(aiHtml, /<a href="\/product#quoteForm">B2B 견적<\/a>/);
+  assert.match(productHtml, /id="quoteForm"/);
+  assert.equal(metaJs.includes("href: '/#match'"), false);
+  assert.match(metaJs, /\{ id: 'quote', label: 'B2B 견적', href: '\/product#quoteForm' \}/);
+});
+
 test('korual-ai: normalizeAiMessages validates shape, length, role and last message', () => {
   assert.equal(normalizeAiMessages({}).error, 'MESSAGES_REQUIRED');
   assert.equal(normalizeAiMessages({ messages: [] }).error, 'MESSAGES_REQUIRED');
