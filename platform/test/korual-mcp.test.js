@@ -33,6 +33,8 @@ test('MCP exposes read-only tools', async () => {
   assert.deepEqual(r.body.result.tools.map(t => t.name), ['korual_catalog', 'korual_site_status', 'korual_b2b_guide', 'korual_quote_estimate']);
   const estimate = r.body.result.tools.find(t => t.name === 'korual_quote_estimate');
   assert.match(estimate.description, /단가표/);
+  assert.match(estimate.description, /lower_tier/);
+  assert.match(estimate.description, /higher_tier/);
   assert.equal(estimate.inputSchema.type, 'object');
   assert.equal(estimate.inputSchema.properties.quantity.type, 'integer');
   assert.equal(estimate.inputSchema.properties.quantity.minimum, 1);
@@ -125,25 +127,57 @@ test('korual_quote_estimate: 실제 공개 카탈로그의 단가표 수량이�
   }
 });
 
-test('korual_quote_estimate: 단가표에 없는 수량은 견적 요청을 안내한다', async () => {
+test('korual_quote_estimate: 단가표에 없는 수량은 가장 가까운 아래·위 단가표 수량과 안내를 돌려준다', async () => {
   const h = createDefaultMcpHandler({ loadCatalog: async () => publicCatalog() });
-  for (const quantity of [1, 5, 25, 75, 200]) {
+  const tiers = [
+    { quantity: 10, amount: 85000 },
+    { quantity: 30, amount: 249000 },
+    { quantity: 50, amount: 405000 },
+    { quantity: 100, amount: 800000 },
+  ];
+  const cases = [
+    // [요청 수량, 가장 가까운 아래, 가장 가까운 위]
+    [1, null, { quantity: 10, amount: 85000, per_unit: 8500 }],
+    [5, null, { quantity: 10, amount: 85000, per_unit: 8500 }],
+    [25, { quantity: 10, amount: 85000, per_unit: 8500 }, { quantity: 30, amount: 249000, per_unit: 8300 }],
+    [75, { quantity: 50, amount: 405000, per_unit: 8100 }, { quantity: 100, amount: 800000, per_unit: 8000 }],
+    [200, { quantity: 100, amount: 800000, per_unit: 8000 }, null],
+    [500, { quantity: 100, amount: 800000, per_unit: 8000 }, null],
+    [1000, { quantity: 100, amount: 800000, per_unit: 8000 }, null],
+  ];
+  for (const [quantity, lower, higher] of cases) {
     const r = await callTool(h, 'korual_quote_estimate', { quantity });
+    assert.equal(r.status, 200);
     assert.equal(r.isError, false);
     assert.deepEqual(r.payload, {
       ok: true,
       matched: false,
       quantity,
-      available_tiers: [
-        { quantity: 10, amount: 85000 },
-        { quantity: 30, amount: 249000 },
-        { quantity: 50, amount: 405000 },
-        { quantity: 100, amount: 800000 },
-      ],
-      message: '단가표에 없는 수량입니다. B2B 견적 요청으로 접수해 주세요.',
+      lower_tier: lower,
+      higher_tier: higher,
+      available_tiers: tiers,
+      message: '단가표(10·30·50·100장)에 없는 수량입니다. 임의로 가까운 수량의 단가를 적용하지 않으며, 견적은 B2B 견적 요청으로 접수해 주세요.',
       quote_url: QUOTE_URL,
-    });
+    }, String(quantity));
+    // 이 수량의 금액(amount)은 돌려주지 않는다 — 아래·위 수량의 참고 금액만 있다.
+    assert.equal(Object.prototype.hasOwnProperty.call(r.payload, 'amount'), false, String(quantity));
+    assert.equal(Object.prototype.hasOwnProperty.call(r.payload, 'per_unit'), false, String(quantity));
   }
+});
+
+test('korual_quote_estimate: 단가표 행 순서가 달라도 가장 가까운 아래·위 수량을 고른다', async () => {
+  const reversed = [
+    { quantity: 100, amount: 800000 },
+    { quantity: 50, amount: 405000 },
+    { quantity: 30, amount: 249000 },
+    { quantity: 10, amount: 85000 },
+  ];
+  const h = createDefaultMcpHandler({ loadCatalog: async () => ({ b2b: { tiers: reversed } }) });
+  const r = await callTool(h, 'korual_quote_estimate', { quantity: 75 });
+  assert.equal(r.payload.matched, false);
+  assert.deepEqual(r.payload.lower_tier, { quantity: 50, amount: 405000, per_unit: 8100 });
+  assert.deepEqual(r.payload.higher_tier, { quantity: 100, amount: 800000, per_unit: 8000 });
+  assert.deepEqual(r.payload.available_tiers, reversed);
 });
 
 test('korual_quote_estimate: 잘못된 수량은 카탈로그를 부르지 않고 INVALID_QUANTITY 오류', async () => {
@@ -184,9 +218,12 @@ test('korual_quote_estimate: 응답에 원가·마진 같은 내부 필드를 �
 
   const missed = await callTool(h, 'korual_quote_estimate', { quantity: 25 });
   assert.deepEqual(missed.payload.available_tiers, [{ quantity: 100, amount: 800000 }]);
+  assert.equal(missed.payload.lower_tier, null);
+  assert.deepEqual(missed.payload.higher_tier, { quantity: 100, amount: 800000, per_unit: 8000 });
   for (const secret of ['unit_cost', 'margin', 'contribution', 'price_source', 'economics', 'cost', 'savings']) {
     assert.equal(missed.raw.includes(secret), false, secret + ' must not leak: ' + missed.raw);
   }
+  assert.deepEqual(Object.keys(missed.payload).sort(), ['available_tiers', 'higher_tier', 'lower_tier', 'matched', 'message', 'ok', 'quantity', 'quote_url']);
 });
 
 test('korual_quote_estimate: 카탈로그에 단가표가 없거나 행이 이상하면 버리고, 로드 실패는 오류로 돌려준다', async () => {
@@ -199,6 +236,9 @@ test('korual_quote_estimate: 카탈로그에 단가표가 없거나 행이 이�
   const r2 = await callTool(h, 'korual_quote_estimate', { quantity: 50 });
   assert.equal(r2.payload.matched, false);
   assert.deepEqual(r2.payload.available_tiers, [{ quantity: 30, amount: 249000 }]);
+  assert.deepEqual(r2.payload.lower_tier, { quantity: 30, amount: 249000, per_unit: 8300 });
+  assert.equal(r2.payload.higher_tier, null);
+  assert.match(r2.payload.message, /^단가표\(30장\)에 없는 수량입니다\./);
 
   for (const empty of [{}, { b2b: {} }, { b2b: { tiers: 'nope' } }, { b2b: { tiers: null } }]) {
     const h2 = createDefaultMcpHandler({ loadCatalog: async () => empty });
@@ -206,6 +246,9 @@ test('korual_quote_estimate: 카탈로그에 단가표가 없거나 행이 이�
     assert.equal(e.isError, false);
     assert.equal(e.payload.matched, false);
     assert.deepEqual(e.payload.available_tiers, []);
+    assert.equal(e.payload.lower_tier, null);
+    assert.equal(e.payload.higher_tier, null);
+    assert.equal(e.payload.message, '단가표를 불러오지 못해 이 수량의 단가를 계산할 수 없습니다. B2B 견적 요청으로 접수해 주세요.');
   }
 
   // 카탈로그 로드 실패 → 공통 catch의 오류 결과.

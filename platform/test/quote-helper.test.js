@@ -2,8 +2,9 @@
  *
  * 지켜야 할 것:
  *  1. 견적 제안은 B2B 견적 의도가 분명할 때만 뜬다(일반 가격·구성 질문에는 뜨지 않는다).
- *  2. 수량은 단가표 선택지(10·30·50·100장)에 있는 값만 고르고, 모자라면 요청 이하 최대값.
- *  3. 링크로 옮기는 메모는 허용 목록 낱말뿐 — 이메일·전화번호·임의의 대화 내용은 URL에 없다.
+ *  2. 단가표에 정확히 있는 수량(10·30·50·100장)만 선택한다. 밖의 수량은 가장 가까운
+ *     수량으로 바꾸지 않고 선택·금액 없이 "요청 수량 N장"만 메모로 옮긴다(10장 미만은 수량 없음).
+ *  3. 링크로 옮기는 메모는 허용 목록 낱말과 숫자로만 만든 요청 수량 문구뿐 — 이메일·전화번호·임의의 대화 내용은 URL에 없다.
  *  4. 상품 페이지는 같은 허용 목록으로 다시 검증하고, 미리 채우기만 한다(자동 제출 없음).
  */
 
@@ -75,18 +76,31 @@ test('수량 표기: 숫자·한글 수사·pcs를 읽고, 수량이 아니면 n
   }
 });
 
-test('요청 수량은 단가표에서 요청 이하 가장 큰 값으로, 10장 미만이면 선택 없음', () => {
-  assert.equal(helper.mapQuantity(100), 100);
-  assert.equal(helper.mapQuantity(30), 30);
-  assert.equal(helper.mapQuantity(75), 50);
-  assert.equal(helper.mapQuantity(49), 30);
-  assert.equal(helper.mapQuantity(10), 10);
-  assert.equal(helper.mapQuantity(9), null);
-  assert.equal(helper.mapQuantity(5), null);
-  assert.equal(helper.mapQuantity(1000), 100);
-  assert.equal(helper.mapQuantity(300), 100);
-  assert.equal(helper.mapQuantity('abc'), null);
-  assert.equal(helper.mapQuantity(NaN), null);
+test('수량 분류: 단가표와 정확히 같은 수량만 선택하고, 밖의 수량(10장 이상)은 별도 요청이다', () => {
+  assert.equal(helper.tierQuantity(100), 100);
+  assert.equal(helper.tierQuantity(30), 30);
+  assert.equal(helper.tierQuantity(50), 50);
+  assert.equal(helper.tierQuantity(10), 10);
+  assert.equal(helper.tierQuantity('30'), 30);
+  for (const off of [75, 49, 120, 500, 1000, 1000000]) {
+    assert.equal(helper.tierQuantity(off), null, off + ' must not be rounded to a tier');
+  }
+  for (const bad of [9, 5, 0, -30, 1.5, NaN, 'abc', null, undefined]) {
+    assert.equal(helper.tierQuantity(bad), null, String(bad));
+  }
+
+  for (const off of [75, 49, 120, 500, 1000, 1000000]) {
+    assert.equal(helper.isOffTierRequest(off), true, off);
+  }
+  for (const notOff of [10, 30, 50, 100, 9, 5, 0, -75, 1.5, 1000001, NaN, 'abc', null, undefined]) {
+    assert.equal(helper.isOffTierRequest(notOff), false, String(notOff));
+  }
+
+  // tierQuantity와 isOffTierRequest는 단가표 목록(QUOTE_QUANTITIES)에서만 파생한다.
+  for (const q of helper.QUOTE_QUANTITIES) {
+    assert.equal(helper.tierQuantity(q), q);
+    assert.equal(helper.isOffTierRequest(q), false);
+  }
 });
 
 /* ---- 견적 의도 판단 ----------------------------------------------------- */
@@ -130,19 +144,72 @@ test('sanitizeMemo: 허용 목록 밖의 글자·개인정보가 섞이면 통�
   assert.equal(helper.sanitizeMemo(null), null);
   assert.equal(helper.sanitizeMemo(undefined), null);
   assert.equal(helper.sanitizeMemo(100), null);
+  // 단가표 밖 수량의 표준 문구(숫자만, 허용 낱말과 함께)는 통과한다.
+  assert.equal(helper.sanitizeMemo('요청 수량 75장'), '요청 수량 75장');
+  assert.equal(helper.sanitizeMemo('호텔 요청 수량 75장'), '호텔 요청 수량 75장');
+  assert.equal(helper.sanitizeMemo('호텔·숙소 납품 요청 수량 120장'), '호텔·숙소 납품 요청 수량 120장');
+  assert.equal(helper.sanitizeMemo('  모텔 요청 수량 1000000장  '), '모텔 요청 수량 1000000장');
+  // 단가표 수량·10장 미만·임의 문장·개인정보가 섞인 요청 수량 문구는 버린다.
+  for (const bad of [
+    '요청 수량 100장', '호텔 요청 수량 30장', '요청 수량 50장', '요청 수량 5장', '요청 수량 0장',
+    '요청 수량 75장 010-1234-5678', '010-1234-5678 요청 수량 75장', '요청 수량 75장 견적',
+    '호텔 요청 수량 75개', '요청 수량 10000000장', '요청 수량 75장 요청 수량 75장'
+  ]) {
+    assert.equal(helper.sanitizeMemo(bad), null, bad);
+  }
+});
+
+test('requestMemo: 단가표 밖 수량만 "요청 수량 N장" 문구를 만들고 숫자만 쓴다', () => {
+  assert.equal(helper.requestMemo(75, null), '요청 수량 75장');
+  assert.equal(helper.requestMemo(75, '호텔'), '호텔 요청 수량 75장');
+  assert.equal(helper.requestMemo(120, '호텔·숙소 납품'), '호텔·숙소 납품 요청 수량 120장');
+  assert.equal(helper.requestMemo(1000000, undefined), '요청 수량 1000000장');
+  // 정확한 단가표 수량·10장 미만은 요청 수량 문구를 만들지 않는다.
+  assert.equal(helper.requestMemo(100, '호텔'), null);
+  assert.equal(helper.requestMemo(30, '호텔'), null);
+  assert.equal(helper.requestMemo(5, '호텔'), null);
+  assert.equal(helper.requestMemo('abc', '호텔'), null);
+  // 허용 밖 힌트는 문구에 붙이지 않는다(숫자만 남는다).
+  assert.equal(helper.requestMemo(75, '홍길동 010-1234-5678'), '요청 수량 75장');
+  assert.equal(helper.requestMemo(75, '호텔 100장 견적'), '요청 수량 75장');
+  // 만든 문구는 받는 쪽 검증을 그대로 통과한다.
+  for (const value of ['요청 수량 75장', '호텔 요청 수량 75장', '호텔·숙소 납품 요청 수량 120장']) {
+    assert.equal(helper.sanitizeMemo(value), value);
+  }
 });
 
 /* ---- 링크 만들기 -------------------------------------------------------- */
 
-test('견적 링크는 상대 경로이고 단가표 수량·허용 메모만 싣는다', () => {
+test('견적 링크: 정확한 단가표 수량만 quantity로, 단가표 밖 수량은 "요청 수량 N장" 메모로 싣는다', () => {
   assert.equal(helper.buildQuoteUrl({ quantity: 100 }), '/product?quantity=100#quoteForm');
   assert.equal(helper.buildQuoteUrl({ quantity: 30, memo: '호텔' }), '/product?quantity=30&memo=' + encodeURIComponent('호텔') + '#quoteForm');
   assert.equal(helper.buildQuoteUrl({ memo: '호텔·숙소 납품' }), '/product?memo=' + encodeURIComponent('호텔·숙소 납품') + '#quoteForm');
   assert.equal(helper.buildQuoteUrl({}), '/product#quoteForm');
   assert.equal(helper.buildQuoteUrl(), '/product#quoteForm');
-  // 단가표에 없는 수량·허용 밖 메모는 링크에 들어가지 않는다.
-  assert.equal(helper.buildQuoteUrl({ quantity: 25, memo: '홍길동 010-1234-5678' }), '/product#quoteForm');
   assert.equal(helper.buildQuoteUrl({ quantity: '100' }), '/product?quantity=100#quoteForm');
+
+  // 단가표 밖 수량(10장 이상): 수량 선택 없이, 숫자로만 만든 요청 수량 문구만 메모로.
+  assert.equal(helper.buildQuoteUrl({ quantity: 75 }), '/product?memo=' + encodeURIComponent('요청 수량 75장') + '#quoteForm');
+  assert.equal(helper.buildQuoteUrl({ quantity: 75, memo: '호텔' }), '/product?memo=' + encodeURIComponent('호텔 요청 수량 75장') + '#quoteForm');
+  assert.equal(helper.buildQuoteUrl({ quantity: 120, memo: '호텔·숙소 납품' }), '/product?memo=' + encodeURIComponent('호텔·숙소 납품 요청 수량 120장') + '#quoteForm');
+  assert.equal(helper.buildQuoteUrl({ quantity: 1000 }), '/product?memo=' + encodeURIComponent('요청 수량 1000장') + '#quoteForm');
+  assert.equal(helper.buildQuoteUrl({ quantity: 500 }), '/product?memo=' + encodeURIComponent('요청 수량 500장') + '#quoteForm');
+  for (const url of [helper.buildQuoteUrl({ quantity: 75, memo: '호텔' }), helper.buildQuoteUrl({ quantity: 1000 }), helper.buildQuoteUrl({ quantity: 500 })]) {
+    assert.equal(url.includes('quantity='), false, url);
+    assert.equal(url.startsWith('/product?memo='), true, url);
+    assert.equal(url.includes('//'), false);
+    assert.equal(url.includes('#quoteForm'), true);
+  }
+
+  // 단가표 밖 수량이라도 대화의 임의 글자·개인정보는 메모에 들어가지 않는다.
+  const pii = helper.buildQuoteUrl({ quantity: 25, memo: '홍길동 010-1234-5678' });
+  assert.equal(pii, '/product?memo=' + encodeURIComponent('요청 수량 25장') + '#quoteForm');
+  for (const leaked of ['010', '5678', '%ED%99%8D', '홍길동']) assert.equal(pii.includes(leaked), false, leaked);
+
+  // 10장 미만은 수량도 요청 수량 문구도 없이(허용 메모만) 연다.
+  assert.equal(helper.buildQuoteUrl({ quantity: 5 }), '/product#quoteForm');
+  assert.equal(helper.buildQuoteUrl({ quantity: 5, memo: '호텔' }), '/product?memo=' + encodeURIComponent('호텔') + '#quoteForm');
+
   for (const url of [helper.buildQuoteUrl({ quantity: 100, memo: '호텔' }), helper.buildQuoteUrl({})]) {
     assert.equal(url.startsWith('/product'), true);
     assert.equal(url.includes('//'), false);
@@ -150,7 +217,7 @@ test('견적 링크는 상대 경로이고 단가표 수량·허용 메모만 �
   }
 });
 
-test('받는 쪽 parseQuotePrefill: 정확한 수량만, 허용 메모만 통과시킨다', () => {
+test('받는 쪽 parseQuotePrefill: 정확한 수량만, 허용 메모(요청 수량 문구 포함)만 통과시킨다', () => {
   assert.deepEqual(plain(helper.parseQuotePrefill('?quantity=100&memo=' + encodeURIComponent('호텔 납품'))), { quantity: 100, memo: '호텔 납품' });
   assert.deepEqual(plain(helper.parseQuotePrefill('?quantity=30')), { quantity: 30, memo: null });
   assert.deepEqual(plain(helper.parseQuotePrefill('?memo=' + encodeURIComponent('호텔·로비'))), { quantity: null, memo: '호텔·로비' });
@@ -158,10 +225,14 @@ test('받는 쪽 parseQuotePrefill: 정확한 수량만, 허용 메모만 통과
   assert.deepEqual(plain(helper.parseQuotePrefill('')), { quantity: null, memo: null });
   assert.deepEqual(plain(helper.parseQuotePrefill(undefined)), { quantity: null, memo: null });
   assert.deepEqual(plain(helper.parseQuotePrefill(null)), { quantity: null, memo: null });
+  // 단가표 밖 수량 링크: 수량은 선택하지 않고 요청 수량 문구만 메모로 통과한다.
+  assert.deepEqual(plain(helper.parseQuotePrefill('?memo=' + encodeURIComponent('요청 수량 75장') + '#quoteForm')), { quantity: null, memo: '요청 수량 75장' });
+  assert.deepEqual(plain(helper.parseQuotePrefill('?memo=' + encodeURIComponent('호텔·숙소 납품 요청 수량 120장'))), { quantity: null, memo: '호텔·숙소 납품 요청 수량 120장' });
+  assert.deepEqual(plain(helper.parseQuotePrefill('?quantity=75&memo=' + encodeURIComponent('요청 수량 75장'))), { quantity: null, memo: '요청 수량 75장' });
   for (const search of ['?quantity=25', '?quantity=5', '?quantity=100abc', '?quantity=-30', '?quantity=', '?quantity=1e2', '?quantity=010000']) {
     assert.equal(helper.parseQuotePrefill(search).quantity, null, search);
   }
-  for (const memo of ['홍길동 010-1234-5678', 'test@example.com', '<b>호텔</b>', '호텔 100장', '자유롭게 쓴 문장']) {
+  for (const memo of ['홍길동 010-1234-5678', 'test@example.com', '<b>호텔</b>', '호텔 100장', '자유롭게 쓴 문장', '요청 수량 100장', '요청 수량 5장', '요청 수량 75장 010-1234-5678']) {
     assert.equal(helper.parseQuotePrefill('?memo=' + encodeURIComponent(memo)).memo, null, memo);
   }
 });
@@ -170,40 +241,71 @@ test('받는 쪽 parseQuotePrefill: 정확한 수량만, 허용 메모만 통과
 
 test('대화에서 견적 의도·수량·메모를 읽어 링크를 만든다', () => {
   const offer = plain(helper.detectQuoteOpportunity(['호텔 100장 견적']));
-  assert.deepEqual(Object.keys(offer).sort(), ['memo_hint', 'quantity', 'quantity_raw', 'url']);
+  assert.deepEqual(Object.keys(offer).sort(), ['memo_hint', 'quantity', 'quantity_raw', 'requested', 'url']);
   assert.equal(offer.quantity, 100);
+  assert.equal(offer.requested, 100);
   assert.equal(offer.quantity_raw, '100장');
   assert.equal(offer.memo_hint, '호텔');
   assert.equal(offer.url, '/product?quantity=100&memo=' + encodeURIComponent('호텔') + '#quoteForm');
 
   const alone = plain(helper.detectQuoteOpportunity(['B2B 100장 단가는 얼마야?']));
   assert.equal(alone.quantity, 100);
+  assert.equal(alone.requested, 100);
   assert.equal(alone.memo_hint, null);
   assert.equal(alone.url, '/product?quantity=100#quoteForm');
 
   const noQty = plain(helper.detectQuoteOpportunity(['호텔·숙소에 납품하려면 어떻게 해?']));
   assert.equal(noQty.quantity, null);
+  assert.equal(noQty.requested, null);
   assert.equal(noQty.quantity_raw, null);
   assert.equal(noQty.memo_hint, '호텔·숙소 납품');
   assert.equal(noQty.url, '/product?memo=' + encodeURIComponent('호텔·숙소 납품') + '#quoteForm');
 
-  const korean = plain(helper.detectQuoteOpportunity(['천장 견적 주세요']));
-  assert.equal(korean.quantity, 100);
-  assert.equal(korean.quantity_raw, '천장');
-  assert.equal(korean.url, '/product?quantity=100#quoteForm');
+  // 한글 수사 "백장" = 100장 → 정확한 단가표 수량.
+  const koreanExact = plain(helper.detectQuoteOpportunity(['백장 견적']));
+  assert.equal(koreanExact.quantity, 100);
+  assert.equal(koreanExact.requested, 100);
+  assert.equal(koreanExact.quantity_raw, '백장');
+  assert.equal(koreanExact.url, '/product?quantity=100#quoteForm');
 
-  const pcs = plain(helper.detectQuoteOpportunity(['1000pcs 견적']));
-  assert.equal(pcs.quantity, 100);
-  assert.equal(pcs.quantity_raw, '1000pcs');
-  assert.equal(pcs.url, '/product?quantity=100#quoteForm');
+  // 단가표 밖 수량은 가장 가까운 수량으로 내리지 않는다(quantity null, 숫자만 요청 수량 메모로).
+  const off = plain(helper.detectQuoteOpportunity(['호텔 75장 견적']));
+  assert.equal(off.quantity, null);
+  assert.equal(off.requested, 75);
+  assert.equal(off.quantity_raw, '75장');
+  assert.equal(off.memo_hint, '호텔');
+  assert.equal(off.url, '/product?memo=' + encodeURIComponent('호텔 요청 수량 75장') + '#quoteForm');
+
+  for (const [text, number, raw] of [
+    ['120장 견적', 120, '120장'],
+    ['1000pcs 견적', 1000, '1000pcs'],
+    ['500장 견적', 500, '500장'],
+    ['천장 견적 주세요', 1000, '천장']
+  ]) {
+    const found = plain(helper.detectQuoteOpportunity([text]));
+    assert.equal(found.quantity, null, text);
+    assert.equal(found.requested, number, text);
+    assert.equal(found.quantity_raw, raw, text);
+    assert.equal(found.url, '/product?memo=' + encodeURIComponent('요청 수량 ' + number + '장') + '#quoteForm', text);
+  }
+  // 한글 수사 "천장"이 100장이 아니라 1000장으로 읽히는지(예전 100장 매핑으로 되돌아가지 않도록).
+  assert.equal(plain(helper.parseQuantity('천장')).number, 1000);
 
   const tooSmall = plain(helper.detectQuoteOpportunity(['5장 견적']));
   assert.equal(tooSmall.quantity, null);
+  assert.equal(tooSmall.requested, 5);
   assert.equal(tooSmall.quantity_raw, '5장');
   assert.equal(tooSmall.url, '/product#quoteForm');
 
+  // 10장 미만도 수량 없이 열되, 대화의 허용 메모 낱말은 그대로 둔다.
+  const smallHotel = plain(helper.detectQuoteOpportunity(['호텔 5장 견적']));
+  assert.equal(smallHotel.quantity, null);
+  assert.equal(smallHotel.requested, 5);
+  assert.equal(smallHotel.url, '/product?memo=' + encodeURIComponent('호텔') + '#quoteForm');
+
   const stayOnly = plain(helper.detectQuoteOpportunity(['호텔인데 50장 필요해요']));
   assert.equal(stayOnly.quantity, 50);
+  assert.equal(stayOnly.requested, 50);
   assert.equal(stayOnly.memo_hint, '호텔');
 });
 
@@ -253,6 +355,18 @@ test('개인정보는 메모·링크로 옮겨지지 않는다', () => {
   const onlyPii = plain(helper.detectQuoteOpportunity(['B2B 견적 30장, 연락은 010-9876-5432로']));
   assert.equal(onlyPii.memo_hint, null);
   assert.equal(onlyPii.url, '/product?quantity=30#quoteForm');
+
+  // 단가표 밖 수량도 마찬가지 — 숫자만 만든 요청 수량 문구 외에는 아무것도 옮기지 않는다.
+  const offPii = plain(helper.detectQuoteOpportunity([
+    '호텔 75장 견적 부탁드려요. 담당자 김지배 010-1234-5678, test@example.com, 인천 중구 운서동 1234'
+  ]));
+  assert.equal(offPii.quantity, null);
+  assert.equal(offPii.requested, 75);
+  assert.equal(offPii.memo_hint, '호텔');
+  assert.equal(offPii.url, '/product?memo=' + encodeURIComponent('호텔 요청 수량 75장') + '#quoteForm');
+  for (const leaked of ['010', '5678', '@', 'test', '김지배', '운서동', '%EA%B9%80']) {
+    assert.equal(offPii.url.includes(leaked), false, leaked + ' must not appear in ' + offPii.url);
+  }
 });
 
 /* ---- 2단계: 견적 도우미 링크의 예상 단가 ---------------------------------- */
@@ -266,6 +380,9 @@ test('formatWon: 천 단위 쉼표를 넣고, 양의 정수가 아니면 null', 
   for (const bad of [0, -1, -800000, 1.5, NaN, Infinity, -Infinity, null, undefined, '', 'abc', {}, []]) {
     assert.equal(helper.formatWon(bad), null, JSON.stringify(bad));
   }
+  // 표준 숫자 서식(Intl.NumberFormat)을 쓰고 손으로 쉼표를 찍지 않는다.
+  assert.match(source, /new Intl\.NumberFormat\('ko-KR'/);
+  assert.equal(source.includes('(?='), false);
 });
 
 test('extractQuoteTiers: /api/catalog 공개 응답에서 수량·금액만 추린다', () => {
@@ -290,12 +407,14 @@ test('extractQuoteTiers: /api/catalog 공개 응답에서 수량·금액만 추�
   }
 });
 
-test('formatQuoteCtaLabel: 단가표에 정확히 있는 수량만 예상 단가를 붙인다', () => {
+test('formatQuoteCtaLabel: 정확한 단가표 수량만 금액을 붙이고, 밖의 수량은 "별도 견적"만 적는다', () => {
   // 정확한 단가표 수량 — "B2B 견적 폼 열기 — 100장 · 800,000원 (VAT 별도)"
   assert.equal(helper.formatQuoteCtaLabel({ quantity: 100 }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기 — 100장 · 800,000원 (VAT 별도)');
   assert.equal(helper.formatQuoteCtaLabel({ quantity: 10 }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기 — 10장 · 85,000원 (VAT 별도)');
   assert.equal(helper.formatQuoteCtaLabel({ quantity: 30 }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기 — 30장 · 249,000원 (VAT 별도)');
   assert.equal(helper.formatQuoteCtaLabel({ quantity: 50 }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기 — 50장 · 405,000원 (VAT 별도)');
+  // detectQuoteOpportunity 결과처럼 requested와 quantity가 함께 와도 같다.
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 100, requested: 100 }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기 — 100장 · 800,000원 (VAT 별도)');
   // 금액은 전달받은 단가표에서만 나온다(하드코딩 없음).
   assert.equal(helper.formatQuoteCtaLabel({ quantity: 100 }, [{ quantity: 100, amount: 123000 }]), 'B2B 견적 폼 열기 — 100장 · 123,000원 (VAT 별도)');
 
@@ -305,11 +424,29 @@ test('formatQuoteCtaLabel: 단가표에 정확히 있는 수량만 예상 단가
   }
   // 단가표에 없는 수량 → 기존 문구 그대로.
   assert.equal(helper.formatQuoteCtaLabel({ quantity: 30 }, [{ quantity: 100, amount: 800000 }]), 'B2B 견적 폼 열기 — 30장 선택됨');
-  assert.equal(helper.formatQuoteCtaLabel({ quantity: 25 }, [{ quantity: 25, amount: 999999 }]), 'B2B 견적 폼 열기 — 25장 선택됨');
+
+  // 단가표 밖 수량: 가까운 수량의 금액을 빌려오지 않고 금액 없이 "별도 견적"만 적는다.
+  for (const n of [75, 120, 500, 1000]) {
+    assert.equal(helper.formatQuoteCtaLabel({ quantity: null, requested: n }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기 — ' + n + '장 · 별도 견적', String(n));
+    assert.equal(helper.formatQuoteCtaLabel({ quantity: n }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기 — ' + n + '장 · 별도 견적', String(n));
+    assert.equal(helper.formatQuoteCtaLabel({ quantity: null, requested: n }, null), 'B2B 견적 폼 열기 — ' + n + '장 · 별도 견적', String(n));
+  }
+  for (const label of [helper.formatQuoteCtaLabel({ requested: 75 }, CATALOG.b2b.tiers), helper.formatQuoteCtaLabel({ requested: 1000 }, null)]) {
+    assert.equal(label.includes('원'), false, label);
+    assert.equal(label.includes(','), false, label);
+  }
+  // 카탈로그에 있지도 않은 수량 행이 섞여 와도 단가표 수량이 아니면 금액을 쓰지 않는다.
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 25 }, [{ quantity: 25, amount: 999999 }]), 'B2B 견적 폼 열기 — 25장 · 별도 견적');
   // 금액이 이상한 행은 건너뛴다.
   assert.equal(helper.formatQuoteCtaLabel({ quantity: 100 }, [null, { quantity: 100, amount: 0 }, { quantity: 100, amount: '<b>' }]), 'B2B 견적 폼 열기 — 100장 선택됨');
+
+  // 10장 미만은 수량 선택도 금액도 없다(1단계와 동일).
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: null, requested: 5 }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기');
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: 9 }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기');
+
   // 수량 없는 상담·제안 없음 → "B2B 견적 폼 열기".
   assert.equal(helper.formatQuoteCtaLabel({ quantity: null }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기');
+  assert.equal(helper.formatQuoteCtaLabel({ quantity: null, requested: null }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기');
   assert.equal(helper.formatQuoteCtaLabel({ quantity: 'abc' }, CATALOG.b2b.tiers), 'B2B 견적 폼 열기');
   assert.equal(helper.formatQuoteCtaLabel(null, CATALOG.b2b.tiers), 'B2B 견적 폼 열기');
   assert.equal(helper.formatQuoteCtaLabel(undefined, null), 'B2B 견적 폼 열기');
@@ -346,6 +483,42 @@ test('상품 페이지: 수량 선택·메모를 채우고 change를 보내 요�
   assert.equal(fnBody.includes('fetch('), false);
   assert.equal(fnBody.includes('submit('), false);
   assert.equal(fnBody.includes('requestSubmit'), false);
+});
+
+test('상품 페이지: 단가표 밖 요청 링크는 수량을 바꾸지 않고 요청 수량 메모만 채운다', () => {
+  const store = storefrontContext();
+  // /ai가 만든 75장 링크를 상품 페이지가 그대로 받는다.
+  const offer = helper.detectQuoteOpportunity(['호텔 75장 견적']);
+  const search = offer.url.slice('/product'.length);
+  assert.equal(search, '?memo=' + encodeURIComponent('호텔 요청 수량 75장') + '#quoteForm');
+
+  const { select, changed } = fakeSelect([10, 30, 50, 100], 10);
+  const memoField = { value: '' };
+  const scrolls = [];
+  const result = plain(store.applyQuotePrefill(search, select, memoField, { scrollIntoView(o) { scrolls.push({ behavior: o.behavior, block: o.block }); } }));
+  assert.deepEqual(result, { applied: true, quantity: null, memo: '호텔 요청 수량 75장' });
+  // 수량 선택은 기본값 그대로 — 단가표 수량(50장·100장)으로 바꾸지 않는다.
+  assert.equal(select.value, '10');
+  assert.deepEqual(changed, [], '수량이 바뀌지 않았으므로 change 이벤트도 없다');
+  assert.equal(memoField.value, '호텔 요청 수량 75장');
+  assert.deepEqual(scrolls, [{ behavior: 'smooth', block: 'start' }]);
+
+  // 메모 낱말 없는 1000장 링크도 요청 수량만 메모로 채운다.
+  const big = fakeSelect([10, 30, 50, 100], 10);
+  const bigMemo = { value: '' };
+  const bigResult = plain(store.applyQuotePrefill(helper.buildQuoteUrl({ quantity: 1000 }).slice('/product'.length), big.select, bigMemo, null));
+  assert.deepEqual(bigResult, { applied: true, quantity: null, memo: '요청 수량 1000장' });
+  assert.equal(big.select.value, '10');
+  assert.deepEqual(big.changed, []);
+  assert.equal(bigMemo.value, '요청 수량 1000장');
+
+  // 10장 미만 링크는 메모도 수량도 없다.
+  const small = fakeSelect([10, 30, 50, 100], 10);
+  const smallMemo = { value: '' };
+  const smallResult = plain(store.applyQuotePrefill(helper.detectQuoteOpportunity(['5장 견적']).url.slice('/product'.length), small.select, smallMemo, null));
+  assert.deepEqual(smallResult, { applied: false, quantity: null, memo: null });
+  assert.equal(small.select.value, '10');
+  assert.equal(smallMemo.value, '');
 });
 
 test('상품 페이지: 이미 쓴 메모는 덮지 않고, 없는 선택지·허용 밖 값은 무시한다', () => {
@@ -582,14 +755,18 @@ test('AI 견적 도우미 카드: 수량 없는 상담·단가표 밖 수량·�
   assert.match(small.cta.children[1].textContent, /5장/);
   assert.match(small.cta.children[1].textContent, /단가표\(10장부터\)/);
 
-  // 단가표보다 많은 수량은 가장 큰 옵션으로 선택되고 그 사실을 알린다.
+  // 단가표 밖 수량(1000장)은 가장 큰 옵션으로 바꾸지 않고, 금액 없이 요청 수량만 메모로 적는다.
   const big = await openAiPage();
   await big.send('1000pcs 견적');
-  assert.equal(big.cta.children[0].textContent, 'B2B 견적 폼 열기 — 100장 선택됨');
-  assert.equal(big.cta.children[0].href, '/product?quantity=100#quoteForm');
+  assert.equal(big.cta.children[0].textContent, 'B2B 견적 폼 열기 — 1000장 · 별도 견적');
+  assert.equal(big.cta.children[0].href, '/product?memo=' + encodeURIComponent('요청 수량 1000장') + '#quoteForm');
   assert.match(big.cta.children[1].textContent, /1000pcs/);
-  assert.match(big.cta.children[1].textContent, /100장 옵션으로 선택/);
-  assert.doesNotMatch(big.cta.children[1].textContent, /메모/);
+  assert.match(big.cta.children[1].textContent, /단가표\(10·30·50·100장\) 밖/);
+  assert.match(big.cta.children[1].textContent, /메모 '요청 수량 1000장'/);
+  assert.match(big.cta.children[1].textContent, /금액은 표시하지 않습니다/);
+  assert.doesNotMatch(big.cta.children[1].textContent, /선택됩니다/);
+  assert.equal(big.cta.children[0].textContent.includes('원'), false);
+  assert.equal(big.fetchCalls.filter((u) => u.indexOf('/api/catalog') === 0).length, 0, '금액을 보여 주지 않으므로 카탈로그를 부르지 않는다');
 
   // 일반 질문: 카드는 숨김이다.
   const plainAsk = await openAiPage();
@@ -606,6 +783,39 @@ test('AI 견적 도우미 카드: 저장된 대화를 다시 열 때도 같은 �
 
   const notQuote = await openAiPage({ stored: [{ role: 'user', content: '배송과 출고 기간은 얼마나 걸려?' }] });
   assert.equal(notQuote.cta.hidden, true);
+});
+
+test('AI 견적 도우미 카드: 단가표 밖 수량(75장)은 가까운 수량·금액 없이 요청 수량 메모만 남긴다', async () => {
+  const page = await openAiPage({ catalog: CATALOG });
+  await page.send('호텔 75장 견적');
+  assert.equal(page.cta.hidden, false);
+  const link = page.cta.children[0];
+  assert.equal(link.textContent, 'B2B 견적 폼 열기 — 75장 · 별도 견적');
+  assert.equal(link.href, '/product?memo=' + encodeURIComponent('호텔 요청 수량 75장') + '#quoteForm');
+  // 50장·100장 등 가까운 단가표 수량의 금액을 빌려오지 않는다.
+  for (const amount of ['원', ',', '405,000', '800,000', '50장', '100장']) {
+    assert.equal(link.textContent.includes(amount), false, amount + ' must not appear in ' + link.textContent);
+  }
+  const note = page.cta.children[1].textContent;
+  assert.match(note, /메모 '호텔 요청 수량 75장'/);
+  assert.match(note, /단가표\(10·30·50·100장\) 밖/);
+  assert.match(note, /금액은 표시하지 않습니다/);
+  assert.match(note, /직접 제출해 주세요/);
+  assert.doesNotMatch(note, /50장 옵션|100장 옵션|선택됩니다/);
+  // 금액을 보여 주지 않으므로 공개 카탈로그를 부를 이유가 없다.
+  assert.equal(page.fetchCalls.filter((u) => u.indexOf('/api/catalog') === 0).length, 0);
+
+  // 대화에서 정확한 단가표 수량으로 바꾸면 그때만 카탈로그를 한 번 불러 금액을 보여 준다.
+  await page.send('아니 30장으로 할게요');
+  assert.equal(page.cta.children[0].textContent, 'B2B 견적 폼 열기 — 30장 · 249,000원 (VAT 별도)');
+  assert.equal(page.cta.children[0].href, '/product?quantity=30&memo=' + encodeURIComponent('호텔') + '#quoteForm');
+  assert.equal(page.fetchCalls.filter((u) => u.indexOf('/api/catalog') === 0).length, 1);
+
+  // 다시 단가표 밖 수량으로 바꾸면 금액 없는 문구로 돌아간다(캐시 재사용, 추가 호출 없음).
+  await page.send('역시 120장이요');
+  assert.equal(page.cta.children[0].textContent, 'B2B 견적 폼 열기 — 120장 · 별도 견적');
+  assert.equal(page.cta.children[0].href, '/product?memo=' + encodeURIComponent('호텔 요청 수량 120장') + '#quoteForm');
+  assert.equal(page.fetchCalls.filter((u) => u.indexOf('/api/catalog') === 0).length, 1);
 });
 
 /* ---- 2단계: 공개 카탈로그로 예상 단가를 보여 주는 /ai 카드 ------------------ */
