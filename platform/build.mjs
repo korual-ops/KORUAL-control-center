@@ -115,9 +115,24 @@ for (const file of assets) {
 // /cc by the rewrite in vercel.json; the files stay plain so no bundler runs.
 await cp(new URL('./public/cc/', base), new URL('./dist/cc/', base), { recursive: true });
 
+// TikTok developer app files, served from the site root (2027-01-02):
+//  - tiktokZErLh9tfVV3EEDJpLZScv1lIWkjmGtx7.txt — URL-prefix ownership check
+//    (contents: tiktok-developers-site-verification=...). TikTok fetches it at
+//    https://<host>/<file> and never follows a rewrite.
+//  - korual-tiktok-icon-1024.png — app icon uploaded in the developer console.
+// Both were committed under public/ (2027-01-01) but only public/cc was copied
+// into dist, so production answered 404 for each of them.
+const publicRootFiles = [
+  'tiktokZErLh9tfVV3EEDJpLZScv1lIWkjmGtx7.txt',
+  'korual-tiktok-icon-1024.png',
+];
+for (const file of publicRootFiles) {
+  await copyFile(new URL(`./public/${file}`, base), new URL(file, dist));
+}
+
 // The quote source/fee/expiry engine is shared with the Node tests and the edge
 // function; the browser gets a generated classic script (see shared/quote-trust.mjs).
 const trust = await readFile(new URL('../shared/quote-trust.mjs', import.meta.url), 'utf8');
 await writeFile(new URL('./dist/quote-trust.js', base), toBrowserModule(trust));
 
-console.log(`KORUAL production build complete: ${files.length} assets + cc app + quote-trust.js + ${assets.length} images`); // success-flow-2026-10-02
+console.log(`KORUAL production build complete: ${files.length} assets + cc app + ${publicRootFiles.length} public root files + quote-trust.js + ${assets.length} images`); // success-flow-2026-10-02
