@@ -46,7 +46,7 @@ body{display:flex;flex-direction:column}
 .ai-retry{margin-top:8px;font-size:12px;border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 9px;cursor:pointer}
 .ai-quote-cta{display:flex;flex-direction:column;gap:5px;margin:0 16px 8px;padding:11px 13px;border:1px solid rgba(167,138,91,.65);border-radius:12px;background:#F6EFE0}
 .ai-quote-cta[hidden]{display:none}
-.ai-quote-link{align-self:flex-start;display:inline-block;background:var(--ink);color:#E8D7B0;text-decoration:none;font-weight:700;font-size:13.5px;border-radius:9px;padding:9px 14px}
+.ai-quote-link{align-self:flex-start;display:inline-block;max-width:100%;background:var(--ink);color:#E8D7B0;text-decoration:none;font-weight:700;font-size:13.5px;line-height:1.45;border-radius:9px;padding:9px 14px;overflow-wrap:anywhere}
 .ai-quote-link:hover{background:#2A2820}
 .ai-quote-note{font-size:11px;color:#6C6254;line-height:1.55}
 .ai-cats{display:flex;gap:6px;overflow-x:auto;padding:10px 16px 2px;scrollbar-width:none}

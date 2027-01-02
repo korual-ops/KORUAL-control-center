@@ -22,8 +22,17 @@ export const MCP_TOOLS = Object.freeze([
   },
   {
     name: 'korual_b2b_guide',
-    description: 'KORUAL B2B 호텔·숙소 납품의 안내와 견적 요청 방법을 확인한다.',
+    description: 'KORUAL B2B 호텔·숙소 납품의 안내와 견적 요청 방법을 확인한다. 수량별 예상 금액은 korual_quote_estimate로 계산할 수 있다.',
     inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'korual_quote_estimate',
+    description: '수량(장)을 주면 공개 B2B 단가표에서 해당 수량의 단가·총액을 계산해 준다. 단가표에 없는 수량은 견적 요청을 안내한다.',
+    inputSchema: {
+      type: 'object',
+      properties: { quantity: { type: 'integer', minimum: 1, description: '호텔 타월 수량(장). 예: 100' } },
+      required: ['quantity'],
+    },
   },
 ]);
 
@@ -42,6 +51,24 @@ function pickCatalog(catalog) {
   delete copy.margin;
   delete copy.cost;
   return copy;
+}
+
+const QUOTE_URL = SITE_URL + '/product#quoteForm';
+const QUOTE_NOTICE = '정확한 견적·납기는 담당자 확인 후 확정됩니다.';
+
+/** [quantity, amount]만 양의 정수로 추린 공개 B2B 단가표. 원가·마진은 읽지 않는다. */
+function publicTiers(catalog) {
+  const raw = Array.isArray(catalog?.b2b?.tiers) ? catalog.b2b.tiers : [];
+  const tiers = [];
+  for (const tier of raw) {
+    if (!tier || typeof tier !== 'object') continue;
+    const quantity = Number(tier.quantity);
+    const amount = Number(tier.amount);
+    if (!Number.isSafeInteger(quantity) || quantity < 1) continue;
+    if (!Number.isSafeInteger(amount) || amount < 1) continue;
+    tiers.push({ quantity, amount });
+  }
+  return tiers;
 }
 
 export function createKorualMcpHandler(options = {}) {
@@ -66,12 +93,42 @@ export function createKorualMcpHandler(options = {}) {
       }
       return textResult({ ok: true, catalog });
     }
+    if (name === 'korual_quote_estimate') {
+      const quantity = args.quantity;
+      if (typeof quantity !== 'number' || !Number.isSafeInteger(quantity) || quantity < 1) {
+        return textResult({ ok: false, error: 'INVALID_QUANTITY' }, true);
+      }
+      const catalog = pickCatalog(await loadCatalog());
+      const tiers = publicTiers(catalog);
+      const match = tiers.find((tier) => tier.quantity === quantity);
+      if (match) {
+        return textResult({
+          ok: true,
+          matched: true,
+          quantity: match.quantity,
+          amount: match.amount,
+          per_unit: Math.round(match.amount / match.quantity),
+          vat: '별도',
+          shipping: '포함',
+          notice: QUOTE_NOTICE,
+          quote_url: QUOTE_URL,
+        });
+      }
+      return textResult({
+        ok: true,
+        matched: false,
+        quantity,
+        available_tiers: tiers,
+        message: '단가표에 없는 수량입니다. B2B 견적 요청으로 접수해 주세요.',
+        quote_url: QUOTE_URL,
+      });
+    }
     if (name === 'korual_b2b_guide') {
       const catalog = pickCatalog(await loadCatalog());
       return textResult({
         ok: true,
         brand: 'KORUAL',
-        summary: '호텔·숙소용 호텔 타월 B2B 납품. 수량별 단가표와 견적 접수는 공식 사이트의 B2B 견적 폼을 이용합니다.',
+        summary: '호텔·숙소용 호텔 타월 B2B 납품. 수량별 단가표와 견적 접수는 공식 사이트의 B2B 견적 폼을 이용합니다. 수량별 예상 금액은 korual_quote_estimate 도구로 계산할 수 있습니다.',
         b2b: catalog.b2b || null,
         url: SITE_URL + '/product#quoteForm',
         notice: '정확한 단가·납기·재고는 담당자 확인 후 확정됩니다.',

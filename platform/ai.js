@@ -113,7 +113,31 @@
   /* AI 견적 도우미: 대화에서 B2B 견적 의도와 수량을 읽으면 상품 페이지의
    * 기존 B2B 견적 폼으로 가는 링크를 대화 아래에 보여 준다. 접수는 기존
    * 견적 폼(/api/b2b-quote)이 그대로 맡는다 — 여기서 보내거나 저장하는 것은 없다.
-   * 링크는 같은 탭에서 열리는 평범한 상대 경로(href)다. */
+   * 링크는 같은 탭에서 열리는 평범한 상대 경로(href)다.
+   *
+   * 2단계: 링크 문구에 수량별 예상 단가를 보여 준다. 금액은 공개 카탈로그
+   * GET /api/catalog의 b2b.tiers에서만 읽고(하드코딩 없음), 페이지 메모리에 한 번만
+   * 불러 캐시한다. 실패하면 조용히 1단계 문구를 그대로 둔다. */
+  var QUOTE_CATALOG_URL = '/api/catalog';
+  var quoteTiers = null;        // null=아직 모름, 배열=불러온 공개 단가표
+  var quoteTiersLoading = false;
+  var quoteTiersFailed = false;
+
+  function loadQuoteTiers() {
+    if (quoteTiers !== null || quoteTiersLoading || quoteTiersFailed) return;
+    quoteTiersLoading = true;
+    fetch(QUOTE_CATALOG_URL, { headers: { Accept: 'application/json' } })
+      .then(function (r) { return r && r.ok ? r.json() : null; })
+      .then(function (data) {
+        quoteTiersLoading = false;
+        var helper = globalThis.KorualQuoteHelper;
+        var tiers = helper && helper.extractQuoteTiers ? helper.extractQuoteTiers(data) : null;
+        if (tiers) { quoteTiers = tiers; renderQuoteCta(); }
+        else quoteTiersFailed = true;
+      })
+      .catch(function () { quoteTiersLoading = false; quoteTiersFailed = true; });
+  }
+
   function renderQuoteCta() {
     var box = document.getElementById('aiQuoteCta');
     if (!box) return;
@@ -124,7 +148,11 @@
     var offer = helper ? helper.detectQuoteOpportunity(texts) : null;
     if (!offer) { box.hidden = true; return; }
     box.hidden = false;
-    var link = el('a', 'ai-quote-link', 'B2B 견적 폼 열기' + (offer.quantity ? ' — ' + offer.quantity + '장 선택됨' : ''));
+    if (offer.quantity && quoteTiers === null && !quoteTiersFailed) loadQuoteTiers();
+    var label = helper && helper.formatQuoteCtaLabel
+      ? helper.formatQuoteCtaLabel(offer, quoteTiers)
+      : ('B2B 견적 폼 열기' + (offer.quantity ? ' — ' + offer.quantity + '장 선택됨' : ''));
+    var link = el('a', 'ai-quote-link', label);
     link.href = offer.url;
     box.appendChild(link);
     var note = '내용을 확인하고 직접 제출해 주세요.';
