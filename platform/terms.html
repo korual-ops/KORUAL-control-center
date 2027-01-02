@@ -35,7 +35,13 @@
       background: radial-gradient(900px 460px at 82% -8%, rgba(200, 169, 106, .10) 0%, transparent 60%) no-repeat, var(--ink);
       color: var(--paper); font-family: var(--sans); line-height: 1.72; letter-spacing: -.004em;
       -webkit-font-smoothing: antialiased;
+      /* Korean words stay whole; only an over-long token breaks to fit the screen. */
+      word-break: keep-all;
+      overflow-wrap: anywhere;
     }
+    pre, code, kbd, samp, .mono, textarea[inputmode] { word-break: normal; }
+    h1, h2, h3 { text-wrap: balance; }
+    p { text-wrap: pretty; }
     ::selection { background: rgba(200, 169, 106, .35); color: var(--paper); }
     a { color: var(--gold-soft); }
     a:hover { color: var(--gold); }

@@ -83,7 +83,13 @@
       line-height: 1.68;
       letter-spacing: -.004em;
       -webkit-font-smoothing: antialiased;
+      /* Korean words stay whole; only an over-long token breaks to fit the screen. */
+      word-break: keep-all;
+      overflow-wrap: anywhere;
     }
+    pre, code, kbd, samp, .mono, textarea[inputmode] { word-break: normal; }
+    h1, h2, h3 { text-wrap: balance; }
+    p { text-wrap: pretty; }
     ::selection { background: rgba(200, 169, 106, .35); color: var(--paper); }
     .wrap { max-width: 1080px; margin: 0 auto; padding: 0 22px 84px; }
 

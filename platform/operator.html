@@ -16,7 +16,8 @@
       --warn: #e0a06a; --bad: #e0949a; --good: #86c79a;
     }
     * { box-sizing: border-box; }
-    body { margin: 0; background: var(--ink); color: var(--paper); font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; line-height: 1.55; -webkit-font-smoothing: antialiased; }
+    body { margin: 0; background: var(--ink); color: var(--paper); font-family: "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", system-ui, sans-serif; line-height: 1.55; -webkit-font-smoothing: antialiased; word-break: keep-all; overflow-wrap: anywhere; }
+    pre, code, kbd, samp, .mono, textarea[inputmode] { word-break: normal; }
     .wrap { max-width: 1180px; margin: 0 auto; padding: 26px 20px 80px; }
     header.top { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; border-bottom: 1px solid var(--line); padding-bottom: 16px; }
     .brand { font-weight: 700; letter-spacing: .32em; text-transform: uppercase; color: var(--gold-soft); font-size: 13px; }
