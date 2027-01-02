@@ -8,8 +8,8 @@
  *   - 공개 신청 `POST /api/restock-waitlist` (platform/api/restock-waitlist.js)
  *   - 운영자 조회 `GET /api/operator/restock-waitlist` (operator-router.mjs)
  *   - 운영자 상태 변경 `PATCH /api/operator/restock-waitlist/:id` (operator-router.mjs)
- *     — `waiting` → `notified`(상태 변경, 180일 파기까지 보관) 또는
- *     → `cancelled`(행을 즉시 삭제 — 처리방침: 신청을 취소하면 그때 바로 삭제).
+ *     — `waiting` → `notified`(알림 보냄) 또는 `cancelled`(취소): 둘 다 행을 즉시 삭제한다.
+ *     처리방침: "알림 발송을 마치거나 신청을 취소하면 그때 바로 삭제합니다."
  *     허용된 전이만 받고, 응답에는 마스킹된 연락처만 싣는다.
  *
  * 이 모듈이 지키는 것
@@ -53,9 +53,10 @@ export const RESTOCK_ACTION_STATUSES = Object.freeze(['notified', 'cancelled']);
 export const RESTOCK_ACTION_FIELDS = Object.freeze(['status']);
 /**
  * 현재 상태별로 409 응답의 `allowed`에 싣는 목표 상태.
- *  - waiting   → notified(알림 발송 표시) | cancelled(즉시 삭제)
- *  - notified  → cancelled(즉시 삭제). notified→notified는 전이가 아니라 변경 없는 재시도(noop)다.
- *  - cancelled → cancelled(남아 있는 취소 행을 지우는 정리)
+ *  - waiting   → notified(알림 보냄 — 즉시 삭제) | cancelled(취소 — 즉시 삭제)
+ *  - notified  → cancelled(즉시 삭제) — 이전 코드가 남긴 notified 행의 정리
+ *  - cancelled → cancelled(즉시 삭제) — 이전 코드가 남긴 cancelled 행의 정리
+ * notified·cancelled 행은 이제 만들어지지 않지만, 이전에 남은 행이 있으면 삭제로만 정리한다.
  */
 export const RESTOCK_ALLOWED_TRANSITIONS = Object.freeze({
   waiting: Object.freeze(['notified', 'cancelled']),
@@ -488,12 +489,13 @@ export function parseRestockActionBody(body) {
 
 /**
  * 현재 행 상태(currentStatus)와 목표(targetStatus)로 무엇을 할지 정한다 — DB를 건드리지 않는 순수 함수.
- *  - waiting  → notified : update (status='notified', 180일 파기까지 보관)
- *  - (waiting|notified|cancelled) → cancelled : delete (행을 즉시 삭제 — 처리방침의 즉시 파기)
- *  - notified → notified : noop (변경 없음 — 같은 버튼을 두 번 눌러도 한 번만 바뀐다)
+ * 처리방침(platform/privacy.html): "알림 발송을 마치거나 신청을 취소하면 그때 바로 삭제합니다."
+ *  - waiting  → notified : delete (알림 보냄 — 연락처를 즉시 삭제)
+ *  - (waiting|notified|cancelled) → cancelled : delete (취소 — 연락처를 즉시 삭제, 남은 옛 행의 정리 포함)
+ *  - notified → notified : 거부(409, allowed: ['cancelled']) — 남아 있던 옛 notified 행은 취소·삭제로만 지운다
  *  - cancelled → notified : 거부(409, allowed: ['cancelled'])
  *  - 모르는 현재 상태나 허용 밖 전이 : 거부(409)
- * @returns {{ok:true, action:'update'|'delete'|'noop', changed:boolean, status:string}
+ * @returns {{ok:true, action:'delete', changed:boolean, status:string}
  *         | {ok:false, code:'INVALID_STATUS'|'INVALID_STATUS_TRANSITION', from:string, to:string, allowed?:string[], accepted?:string[]}}
  */
 export function planRestockTransition(currentStatus, targetStatus) {
@@ -502,18 +504,13 @@ export function planRestockTransition(currentStatus, targetStatus) {
   if (RESTOCK_ACTION_STATUSES.indexOf(to) === -1) {
     return { ok: false, code: 'INVALID_STATUS', from: from, to: to, accepted: RESTOCK_ACTION_STATUSES.slice() };
   }
-  // 같은 상태로 다시 "알림 발송" — 두 번째 클릭은 아무것도 바꾸지 않는다.
-  if (from === 'notified' && to === 'notified') {
-    return { ok: true, action: 'noop', changed: false, status: 'notified' };
-  }
   const allowed = Object.prototype.hasOwnProperty.call(RESTOCK_ALLOWED_TRANSITIONS, from)
     ? RESTOCK_ALLOWED_TRANSITIONS[from] : [];
   if (allowed.indexOf(to) === -1) {
     return { ok: false, code: 'INVALID_STATUS_TRANSITION', from: from, to: to, allowed: allowed.slice() };
   }
-  // 취소는 상태만 바꾸지 않고 행을 지운다. 남아 있는 cancelled 행도 같은 방식으로 정리한다.
-  if (to === 'cancelled') return { ok: true, action: 'delete', changed: true, status: 'cancelled' };
-  return { ok: true, action: 'update', changed: true, status: 'notified' };
+  // 알림 보냄(notified)이든 취소(cancelled)든 상태만 바꾸지 않고 행을 지운다 — 개인정보를 남기지 않는다.
+  return { ok: true, action: 'delete', changed: true, status: to };
 }
 
 function unavailable(reason, checkedAt) {

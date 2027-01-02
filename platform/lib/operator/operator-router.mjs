@@ -32,7 +32,6 @@ import {
   parseRestockId,
   parseRestockActionBody,
   planRestockTransition,
-  normalizeRestockRows,
   RESTOCK_WAITLIST_TABLE,
   RESTOCK_WAITLIST_SELECT
 } from '../restock-waitlist.mjs';
@@ -668,17 +667,22 @@ export function createOperatorRouter(options) {
 
   /* 재입고 알림 대기 상태 변경 (2027-01-02) — PATCH /api/operator/restock-waitlist/:id
    * The console's follow-up for a waiting row. Body is exactly `{ status }`:
-   *   - `notified`  : waiting → notified (kept until the 180-day purge).
-   *   - `cancelled` : the row is deleted immediately — the privacy notice promises
-   *                   that a cancelled request is erased right away, so no
-   *                   'cancelled' row is left behind by this route.
+   *   - `notified`  (알림 보냄) : the operator has sent the alert → the row is
+   *                   deleted immediately, as the privacy notice promises
+   *                   ("알림 발송을 마치거나 신청을 취소하면 그때 바로 삭제합니다").
+   *   - `cancelled` (취소)      : the row is deleted immediately too.
+   * Neither leaves a row behind; only the audit log keeps the action (action:
+   * updateRestockWaitlist, entity: restock_waitlist, record_id, changed_keys
+   * ['deleted','notified'] / ['deleted','cancelled']). Legacy `notified` or
+   * `cancelled` rows left by earlier code can only be cleared with `cancelled`.
    * Same pipeline as every other operator write (flag → origin → header → session
    * → CSRF → rate limit), ADMIN·MANAGER only (GUEST 403). Only the transitions in
-   * restock-waitlist.mjs's planRestockTransition are allowed; notified→notified is
-   * a no-op retry. The response carries the masked row only (normalizeRestockRows),
-   * never the raw contact, and every outcome — allowed, denied, invalid — writes an
-   * operator_audit_log row. A delete is fail-closed: it does not run unless the
-   * audit row was stored first (like deleteRecord).
+   * restock-waitlist.mjs's planRestockTransition are allowed. A missing id (already
+   * deleted or never existed) is 404; the response never carries a contact — a
+   * delete answers only `{ ok, id, status, action:'delete', changed:true, deleted:true }`
+   * (plus `notified:true` for notified). Every outcome — allowed, denied, invalid —
+   * writes an operator_audit_log row. The delete is fail-closed: it does not run
+   * unless the audit row was stored first (like deleteRecord).
    */
   const RESTOCK_WAITLIST_ACTION = 'updateRestockWaitlist';
   const RESTOCK_WAITLIST_ENTITY = RESTOCK_WAITLIST_TABLE;
@@ -755,88 +759,43 @@ export function createOperatorRouter(options) {
         outcome: 'allowed',
         statusCode: 200,
         payload: { status: plan.status, action: plan.action },
-        changedKeys: plan.action === 'noop' ? [] : (plan.action === 'delete' ? ['deleted'] : ['status'])
+        changedKeys: plan.status === 'notified' ? ['deleted', 'notified'] : ['deleted', 'cancelled']
       });
 
-      if (plan.action === 'noop') {
-        // Already notified: an idempotent retry, not a second write.
-        await writeAudit(db, auditInput);
-        return res.json({
-          ok: true, id: id, status: 'notified', action: 'noop', changed: false,
-          item: normalizeRestockRows([current])[0] || null
-        });
-      }
-
-      if (plan.action === 'delete') {
-        // Deleting a contact is irreversible: it must not happen unless the audit row is stored.
-        let audit;
-        try {
-          audit = await requireAudit(db, auditInput);
-        } catch (error) {
-          return res.status(503).json({ ok: false, error: 'AUDIT_UNAVAILABLE' });
-        }
-        const auditId = audit && audit.ok ? audit.id : null;
-        let deleteResult;
-        try {
-          deleteResult = await db.from(RESTOCK_WAITLIST_TABLE).delete().eq('id', id).select(RESTOCK_WAITLIST_SELECT);
-        } catch (error) {
-          log.error('KORUAL restock waitlist delete failed:', error && error.message ? error.message : 'unknown');
-          await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
-          return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_DELETE_FAILED' });
-        }
-        if (deleteResult.error) {
-          log.error('KORUAL restock waitlist delete failed:', deleteResult.error.message || 'unknown');
-          await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
-          return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_DELETE_FAILED' });
-        }
-        const removed = Array.isArray(deleteResult.data) ? deleteResult.data : (deleteResult.data ? [deleteResult.data] : []);
-        if (!removed.some(function (row) { return row && String(row.id) === String(id); })) {
-          await completeAudit(db, auditId, { statusCode: 404, outcome: 'invalid' });
-          return res.status(404).json({ ok: false, error: 'RESTOCK_WAITLIST_NOT_FOUND' });
-        }
-        await completeAudit(db, auditId, { statusCode: 200, outcome: 'allowed' });
-        // Success is only claimed for the row the database actually removed; no contact is echoed.
-        return res.json({ ok: true, id: id, status: 'cancelled', action: 'delete', changed: true, deleted: true });
-      }
-
-      // notified — only a row still waiting may change; if it was cancelled meanwhile nothing is updated.
-      const audit = await writeAudit(db, auditInput);
-      const auditId = audit && audit.ok ? audit.id : null;
-      let updateResult;
+      // Both notified(알림 보냄) and cancelled delete the row: deleting a contact is
+      // irreversible, so it must not happen unless the audit row is stored first.
+      let audit;
       try {
-        updateResult = await db.from(RESTOCK_WAITLIST_TABLE)
-          .update({ status: 'notified' })
-          .eq('id', id)
-          .eq('status', 'waiting')
-          .select(RESTOCK_WAITLIST_SELECT);
+        audit = await requireAudit(db, auditInput);
       } catch (error) {
-        log.error('KORUAL restock waitlist update failed:', error && error.message ? error.message : 'unknown');
-        await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
-        return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_UPDATE_FAILED' });
+        return res.status(503).json({ ok: false, error: 'AUDIT_UNAVAILABLE' });
       }
-      if (updateResult.error) {
-        log.error('KORUAL restock waitlist update failed:', updateResult.error.message || 'unknown');
+      const auditId = audit && audit.ok ? audit.id : null;
+      let deleteResult;
+      try {
+        deleteResult = await db.from(RESTOCK_WAITLIST_TABLE).delete().eq('id', id).select(RESTOCK_WAITLIST_SELECT);
+      } catch (error) {
+        log.error('KORUAL restock waitlist delete failed:', error && error.message ? error.message : 'unknown');
         await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
-        return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_UPDATE_FAILED' });
+        return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_DELETE_FAILED' });
       }
-      const updatedRows = Array.isArray(updateResult.data) ? updateResult.data : (updateResult.data ? [updateResult.data] : []);
-      const updated = updatedRows.find(function (row) { return row && String(row.id) === String(id); });
-      if (!updated) {
-        // Someone else cancelled (deleted) the row between the read and this update.
-        await completeAudit(db, auditId, { statusCode: 409, outcome: 'invalid' });
-        return res.status(409).json({ ok: false, error: 'RESTOCK_WAITLIST_CHANGED', allowed: ['cancelled'] });
-      }
-      // Claim success only for the row the database returned with the status that was asked for.
-      if (String(updated.status || '').toLowerCase() !== 'notified') {
-        log.error('KORUAL restock waitlist action verification failed');
+      if (deleteResult.error) {
+        log.error('KORUAL restock waitlist delete failed:', deleteResult.error.message || 'unknown');
         await completeAudit(db, auditId, { statusCode: 503, outcome: 'upstream_error' });
-        return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_UPDATE_UNCONFIRMED' });
+        return res.status(503).json({ ok: false, error: 'RESTOCK_WAITLIST_DELETE_FAILED' });
+      }
+      const removed = Array.isArray(deleteResult.data) ? deleteResult.data : (deleteResult.data ? [deleteResult.data] : []);
+      if (!removed.some(function (row) { return row && String(row.id) === String(id); })) {
+        // Someone else deleted the row between the read and this delete.
+        await completeAudit(db, auditId, { statusCode: 404, outcome: 'invalid' });
+        return res.status(404).json({ ok: false, error: 'RESTOCK_WAITLIST_NOT_FOUND' });
       }
       await completeAudit(db, auditId, { statusCode: 200, outcome: 'allowed' });
-      return res.json({
-        ok: true, id: id, status: 'notified', action: 'update', changed: true,
-        item: normalizeRestockRows([updated])[0] || null
-      });
+      // Success is only claimed for the row the database actually removed; no contact is echoed.
+      if (plan.status === 'notified') {
+        return res.json({ ok: true, id: id, status: 'notified', action: 'delete', changed: true, deleted: true, notified: true });
+      }
+      return res.json({ ok: true, id: id, status: 'cancelled', action: 'delete', changed: true, deleted: true });
     } catch (error) {
       return next(error);
     }

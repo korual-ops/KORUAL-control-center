@@ -641,10 +641,11 @@ import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
   }
 
   /* 재입고 알림 대기 (2026-12-27) — `GET /api/operator/restock-waitlist`.
-   * 대기·알림 발송·취소 건수, SKU별 대기 인원, 최근 신청 목록(연락처는 서버가 마스킹).
+   * 대기·알림 보냄·취소 건수, SKU별 대기 인원, 최근 신청 목록(연락처는 서버가 마스킹).
    * available:false(테이블 미적용·DB 미연결)면 0으로 채우지 않고 KPI는 '—'다.
    * 2027-01-02: 행의 「처리」 버튼은 PATCH /api/operator/restock-waitlist/:id —
-   * 알림 발송(notified) 또는 취소(즉시 삭제). 버튼과 결과 문구는 restock-model.js가 정한다. */
+   * 알림 보냄(notified)·취소(cancelled) 둘 다 연락처를 즉시 삭제한다(처리방침).
+   * 버튼과 결과 문구(확인 상자 포함)는 restock-model.js가 정한다. */
   var RESTOCK_SKU_COLS = ["구성", "SKU", "대기"];
   var RESTOCK_COLS = ["신청 시각", "구성", "연락처(마스킹)", "유형", "상태", "처리"];
   var restockActing = false;
@@ -668,7 +669,7 @@ import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
     } else {
       parts.push("대기 " + num(view.kpis.waiting) + "명 · 전체 " + num(view.kpis.total) + "건");
       if (view.truncated) parts.push("최근 200건 기준 집계");
-      parts.push("연락처는 서버에서 마스킹해 표시합니다");
+      parts.push("연락처는 서버에서 마스킹해 표시하며, 알림 보냄·취소 처리 시 즉시 삭제합니다");
     }
     if (view.checkedAt) parts.push("마지막 확인 " + formatShopifyTime(view.checkedAt));
     setText("#restockWaitlistNote", parts.join(" · "));
@@ -720,10 +721,11 @@ import { bindQuoteSheet, openQuoteSheet } from './quote-sheet.js';
 
   function submitRestockAction(id, action, button) {
     if (restockActing) return;
-    if (action.destructive && !window.confirm("이 신청을 취소하고 연락처를 즉시 삭제할까요? 되돌릴 수 없습니다.")) return;
+    // 알림 보냄·취소 둘 다 연락처를 즉시 삭제하므로 확인 상자 뒤에만 보낸다.
+    if (action.destructive && !window.confirm(action.confirm || "연락처를 즉시 삭제할까요? 되돌릴 수 없습니다.")) return;
     restockActing = true;
     button.disabled = true;
-    setRestockAction(action.status === "cancelled" ? "취소·삭제 처리 중…" : "알림 발송 표시 중…", "");
+    setRestockAction(action.status === "cancelled" ? "취소·삭제 처리 중…" : "알림 보냄 처리 중…", "");
     request("/restock-waitlist/" + encodeURIComponent(String(id)), { method: "PATCH", body: { status: action.status } })
       .then(function (res) {
         var body = res.body || {};
