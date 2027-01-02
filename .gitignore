@@ -6,4 +6,5 @@ node_modules/
 coverage/
 dist/
 platform/dist/
+artifacts/
 npm-debug.log*
